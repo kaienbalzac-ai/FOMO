@@ -72,9 +72,10 @@ async function playoffMoves(db, seasonId) {
 function settleSeason(pool, seasonId, now) {
   return transaction(pool, async (db) => {
     const season = (await db.query(
-      'SELECT starts_utc, settled_at_utc, playoffs_drawn_at_utc FROM seasons WHERE id=$1 FOR UPDATE', [seasonId])).rows[0];
+      'SELECT starts_utc, settled_at_utc, playoffs_drawn_at_utc, status FROM seasons WHERE id=$1 FOR UPDATE', [seasonId])).rows[0];
     const lastLeagueDay = config.calendar.leagueDays[1];
-    if (!season || season.settled_at_utc || now - season.starts_utc < lastLeagueDay * 86400000) return false;
+    if (!season || season.status !== 'ACTIVE' || season.settled_at_utc ||
+        now - season.starts_utc < lastLeagueDay * 86400000) return false;
     const open = async (competition) => (await db.query(
       "SELECT 1 FROM fixtures WHERE season_id=$1 AND competition=$2 AND status IN ('SCHEDULED','LIVE') LIMIT 1",
       [seasonId, competition])).rows.length > 0;
@@ -114,7 +115,7 @@ function settleSeason(pool, seasonId, now) {
         if (prize) await creditClub(db, club.user_id, prize, 'RANK_PRIZE');
       }
     }
-    await db.query('UPDATE seasons SET settled_at_utc=$2 WHERE id=$1', [seasonId, now.toISOString()]);
+    await db.query("UPDATE seasons SET settled_at_utc=$2, status='COMPLETE' WHERE id=$1", [seasonId, now.toISOString()]);
     return true;
   });
 }
@@ -138,7 +139,7 @@ async function openNextSeason(pool, season) {
 }
 
 async function rollover(pool, now = new Date()) {
-  const due = (await pool.query('SELECT id FROM seasons WHERE settled_at_utc IS NULL ORDER BY starts_utc')).rows;
+  const due = (await pool.query("SELECT id FROM seasons WHERE settled_at_utc IS NULL AND status='ACTIVE' ORDER BY starts_utc")).rows;
   const settled = [];
   for (const { id } of due) if (await settleSeason(pool, id, now)) settled.push(id);
   // Also finishes the job if a previous run stopped between settling and scheduling

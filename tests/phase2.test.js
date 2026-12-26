@@ -17,7 +17,11 @@ test.before(async () => {
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   base = `http://127.0.0.1:${server.address().port}`;
 });
-test.after(async () => { server.close(); await pool.end(); });
+test.after(async () => {
+  server.close();
+  await pool.query('TRUNCATE users, clubs, seasons CASCADE');
+  await pool.end();
+});
 
 async function call(path, { token, key, body, headers = {}, method = 'POST' } = {}) {
   const res = await fetch(base + path, {
@@ -146,4 +150,80 @@ test('a new club gets 25 players and 4 tier-1 staff, with hidden attributes neve
   const hidden = await pool.query(
     'SELECT count(*)::int AS n FROM player_hidden h JOIN players p ON p.id=h.player_id JOIN clubs c ON c.id=p.club_id WHERE c.user_id=$1', [u.userId]);
   assert.strictEqual(hidden.rows[0].n, 25);
+});
+
+test('admin tools require a hidden role and safely grant rewards, inspect abilities and start Season 1', async () => {
+  await pool.query('TRUNCATE users, clubs, seasons CASCADE');
+  const admin = await newUser();
+  const recipient = await newUser();
+  assert.strictEqual((await call('/admin/seasons', { token: admin.token, body: { year: 2040 } })).status, 403);
+  assert.strictEqual((await call('/admin/access', { token: admin.token, method: 'GET' })).status, 403);
+  assert.strictEqual(Object.hasOwn(await me(admin), 'role'), false);
+
+  await pool.query("UPDATE users SET role='ADMIN' WHERE id=$1", [admin.userId]);
+  assert.deepStrictEqual((await call('/admin/access', { token: admin.token, method: 'GET' })).body, { available: true });
+  const beforeFunds = Number((await pool.query('SELECT club_balance_cash FROM clubs WHERE user_id=$1', [recipient.userId])).rows[0].club_balance_cash);
+  const fundsPath = `/admin/users/${recipient.userId}/funds`;
+  const injected = await call(fundsPath, { token: admin.token, key: 'funds-once', body: { amount: 5000, reason: 'Launch fund' } });
+  assert.strictEqual(injected.status, 201);
+  assert.strictEqual(Number(injected.body.grant.amount), 5000);
+  assert.strictEqual((await call(fundsPath, { token: admin.token, key: 'funds-once', body: { amount: 5000, reason: 'Launch fund' } })).status, 409);
+  const afterFunds = Number((await pool.query('SELECT club_balance_cash FROM clubs WHERE user_id=$1', [recipient.userId])).rows[0].club_balance_cash);
+  assert.strictEqual(afterFunds, beforeFunds + 5000);
+  assert.strictEqual((await pool.query(
+    "SELECT count(*)::int AS n FROM cr_ledger WHERE club_id=(SELECT id FROM clubs WHERE user_id=$1) AND reason='ADMIN_FUND_INJECTION'",
+    [recipient.userId])).rows[0].n, 1);
+
+  const grantsPath = `/admin/users/${recipient.userId}/grants`;
+  assert.strictEqual((await call(grantsPath, {
+    token: admin.token, key: 'xp-once', body: { type: 'XP', amount: 250, reason: 'Personal XP bonus' },
+  })).status, 201);
+  assert.strictEqual((await pool.query(
+    "SELECT amount FROM xp_ledger WHERE user_id=$1 AND source='ADMIN_GRANT'", [recipient.userId])).rows[0].amount, 250);
+  assert.strictEqual((await call(grantsPath, {
+    token: admin.token, key: 'item-once',
+    body: { type: 'CUSTOM_ITEM', payload: { item: 'founders_pack' }, reason: 'Pre-launch item' },
+  })).status, 201);
+  const grantLog = (await call(grantsPath, { token: admin.token, method: 'GET' })).body.grants;
+  assert.strictEqual(grantLog.length, 3);
+  assert.deepStrictEqual(grantLog[0].payload, { item: 'founders_pack' });
+  assert.ok(grantLog[0].created_at_utc);
+
+  const player = (await pool.query(
+    'SELECT p.id FROM players p JOIN clubs c ON c.id=p.club_id WHERE c.user_id=$1 LIMIT 1', [recipient.userId])).rows[0];
+  const hiddenBefore = (await pool.query('SELECT * FROM player_hidden WHERE player_id=$1', [player.id])).rows[0];
+  assert.strictEqual((await call(`/admin/players/${player.id}/hidden-abilities`, { token: recipient.token, method: 'GET' })).status, 403);
+  const hidden = await call(`/admin/players/${player.id}/hidden-abilities`, { token: admin.token, method: 'GET' });
+  assert.strictEqual(hidden.status, 200);
+  assert.deepStrictEqual(hidden.body.abilities, {
+    consistency: hiddenBefore.consistency,
+    important_matches: hiddenBefore.important_matches,
+    injury_proneness: hiddenBefore.injury_proneness,
+    dirtiness: hiddenBefore.dirtiness,
+    versatility: hiddenBefore.versatility,
+  });
+  assert.strictEqual(JSON.stringify((await call('/squad', { token: recipient.token, method: 'GET' })).body).includes('consistency'), false);
+  assert.deepStrictEqual((await pool.query('SELECT * FROM player_hidden WHERE player_id=$1', [player.id])).rows[0], hiddenBefore);
+
+  const rolePath = `/admin/users/${recipient.userId}/role`;
+  assert.deepStrictEqual((await call(rolePath, { token: admin.token, method: 'PATCH', body: { role: 'ADMIN' } })).body.role, 'ADMIN');
+  assert.strictEqual((await call('/admin/seasons', { token: recipient.token, method: 'GET' })).status, 200);
+  assert.strictEqual(Object.hasOwn(await me(recipient), 'role'), false);
+  assert.deepStrictEqual((await call(rolePath, { token: admin.token, method: 'PATCH', body: { role: 'PLAYER' } })).body.role, 'PLAYER');
+  assert.strictEqual((await call(`/admin/users/${admin.userId}/role`, {
+    token: admin.token, method: 'PATCH', body: { role: 'PLAYER' },
+  })).status, 409);
+
+  const draft = await call('/admin/seasons', { token: admin.token, body: { year: 2040 } });
+  assert.deepStrictEqual([draft.status, draft.body.number, draft.body.status], [201, 1, 'DRAFT']);
+  const lateJoiner = await newUser();
+  assert.strictEqual((await pool.query('SELECT count(*)::int AS n FROM league_entries WHERE season_id=$1', [draft.body.id])).rows[0].n, 0);
+  const startPath = `/admin/seasons/${draft.body.id}/start`;
+  const started = await call(startPath, { token: admin.token, body: {} });
+  assert.deepStrictEqual([started.status, started.body.status], [200, 'ACTIVE']);
+  assert.ok((await pool.query('SELECT 1 FROM clubs WHERE user_id=$1', [lateJoiner.userId])).rows.length);
+  assert.ok((await pool.query('SELECT count(*)::int AS n FROM fixtures WHERE season_id=$1', [draft.body.id])).rows[0].n > 0);
+  const fixtureCount = (await pool.query('SELECT count(*)::int AS n FROM fixtures WHERE season_id=$1', [draft.body.id])).rows[0].n;
+  assert.strictEqual((await call(startPath, { token: admin.token, body: {} })).status, 409);
+  assert.strictEqual((await pool.query('SELECT count(*)::int AS n FROM fixtures WHERE season_id=$1', [draft.body.id])).rows[0].n, fixtureCount);
 });

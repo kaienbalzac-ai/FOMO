@@ -8,9 +8,9 @@ Match engine in engine/, live server, scheduler and rewards in server/. No game 
     npm install && DATABASE_URL=postgres:///fomo scripts/migrate.sh
     DATABASE_URL=postgres:///fomo DISCORD_HMAC_SECRET=change-me npm start
 
-Note: the `pg` driver could not be installed where this was built. Tests ran on real
-PostgreSQL 16 through a small test-only client (tests/support/pool.js). `npm start` has
-NOT been run. After `npm install`, `npm test` uses `pg` automatically; run it once.
+`npm test` uses `initdb` and starts a temporary local PostgreSQL cluster, then removes it.
+Install PostgreSQL server tools and run `npm install` before running the suite; the suite
+uses the real `pg` driver when available.
 
 ## API
 | Route | Notes |
@@ -29,15 +29,38 @@ NOT been run. After `npm install`, `npm test` uses `pg` automatically; run it on
 | GET /ulc | ULC groups and knockout |
 | GET /competitions | one-line league, cup and ULC status for Home |
 | GET /results | last 20 finished matches and what they paid |
+| GET /admin/access | Admin-only; private signal to show the Admin view toggle |
+| GET /admin/seasons | Admin-only season status |
+| POST /admin/seasons | Admin-only; create a Season 1 draft with `{ "year": 2040 }` before launch |
+| POST /admin/seasons/:id/start | Admin-only; atomically activate the draft and schedule leagues and cups |
+| PATCH /admin/users/:id/role | Admin-only; set the same account to `PLAYER` or `ADMIN` |
+| POST /admin/users/:id/funds | Admin-only; inject CR with `X-Idempotency-Key`, amount and reason |
+| POST /admin/users/:id/grants | Admin-only; grant CR, XP, or a custom typed payload with `X-Idempotency-Key` and reason |
+| GET /admin/users/:id/grants | Admin-only; latest 100 personal grants |
+| GET /admin/players/:id/hidden-abilities | Admin-only; view hidden abilities without scouting |
 | WS /live | live match feed and tactics, see below |
 | POST /discord/link | called by a Discord bot, HMAC signed |
+
+Admin routes require a valid session and `users.role = 'ADMIN'`; the role is not exposed in
+player profile responses. Bootstrap the first Admin out of band after registering that
+operator's account, for example:
+
+    UPDATE users SET role = 'ADMIN' WHERE username = 'operator';
+
+After bootstrap, an Admin can change account roles through the role endpoint. The last
+Admin cannot be demoted.
+
+Season 1 stays in `DRAFT` until the Admin start request. Starting it does not clear or
+replace pre-launch users, clubs, or players. Currency and XP grants also write their normal
+ledgers; other grant types are recorded in `admin_grants` for future inventory/reward
+integration. Admin grants and privileged reads are recorded in `admin_audit_log`.
 
 ## The app (app/)
 React Native with Expo SDK 58. Screens: Login, Register, Home, Squad / Tactics / Staff, Live match, League / LoC Cup / ULC,
 and Talent / Stadium / Shop as "Coming soon". Lineups are read-only.
 
 **Checked so far:** the screen code was drawn in a browser with a small stand-in for React Native, against the real server.
-It has **not** yet been built by Expo or run on a phone. The `pg` driver has **not** been run either.
+It has **not** yet been built by Expo or run on a phone.
 
 **Check both on GitHub (works from a phone):** push this folder to a repository. The `test` workflow (Actions tab) runs the
 server tests on the real `pg` driver and builds the app with Expo.

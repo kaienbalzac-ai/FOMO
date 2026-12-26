@@ -86,6 +86,11 @@ async function authenticate(pool, header, now) {
   return { userId: row.user_id, tokenHash: sha256(token) };
 }
 
+async function requireAdmin(pool, userId) {
+  const row = (await pool.query('SELECT role FROM users WHERE id=$1', [userId])).rows[0];
+  if (row?.role !== 'ADMIN') throw new HttpError(403, 'ADMIN_REQUIRED');
+}
+
 // Called by the Discord bot: signature = HMAC-SHA256(secret, "<unix seconds>.<raw body>")
 async function linkDiscord(pool, secret, headers, raw, now) {
   if (!secret) throw new HttpError(503, 'DISCORD_NOT_CONFIGURED');
@@ -106,4 +111,4 @@ async function linkDiscord(pool, secret, headers, raw, now) {
   return { linked: true };
 }
 
-module.exports = { register, login, authenticate, linkDiscord };
+module.exports = { register, login, authenticate, requireAdmin, linkDiscord };

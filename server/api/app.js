@@ -1,6 +1,7 @@
 'use strict';
 const http = require('node:http');
 const auth = require('../src/auth');
+const admin = require('../src/admin');
 const { claimDaily } = require('../src/claims');
 const { getSquad } = require('../src/squad');
 const views = require('../src/views');
@@ -44,6 +45,46 @@ function createApp({ pool, now = () => new Date(), discordSecret = process.env.D
     if (path === 'POST /auth/logout') {
       await pool.query('DELETE FROM sessions WHERE token_hash=$1', [me.tokenHash]);
       return { status: 200, body: {} };
+    }
+    if (req.url.startsWith('/admin/')) await auth.requireAdmin(pool, me.userId);
+    if (path === 'GET /admin/access') return { status: 200, body: { available: true } };
+    if (path === 'GET /admin/seasons') {
+      return { status: 200, body: await admin.listSeasons(pool) };
+    }
+    if (path === 'POST /admin/seasons') {
+      const body = await admin.createFirstSeasonDraft(pool, me.userId, parse(raw).year, at);
+      return { status: 201, body };
+    }
+    const seasonStart = /^POST \/admin\/seasons\/(\d+)\/start$/.exec(path);
+    if (seasonStart) {
+      return { status: 200, body: await admin.startFirstSeason(pool, me.userId, seasonStart[1], at) };
+    }
+    const role = /^PATCH \/admin\/users\/([0-9a-f-]{36})\/role$/i.exec(path);
+    if (role) {
+      return { status: 200, body: await admin.setUserRole(pool, me.userId, role[1], parse(raw).role, at) };
+    }
+    const funds = /^POST \/admin\/users\/([0-9a-f-]{36})\/funds$/i.exec(path);
+    if (funds) {
+      const body = parse(raw);
+      return {
+        status: 201,
+        body: await admin.issueGrant(pool, me.userId, funds[1], {
+          type: 'CR', amount: body.amount, reason: body.reason,
+        }, req.headers['x-idempotency-key'], at, true),
+      };
+    }
+    const grant = /^POST \/admin\/users\/([0-9a-f-]{36})\/grants$/i.exec(path);
+    if (grant) {
+      return {
+        status: 201,
+        body: await admin.issueGrant(pool, me.userId, grant[1], parse(raw), req.headers['x-idempotency-key'], at),
+      };
+    }
+    const grants = /^GET \/admin\/users\/([0-9a-f-]{36})\/grants$/i.exec(path);
+    if (grants) return { status: 200, body: await admin.listGrants(pool, grants[1]) };
+    const hidden = /^GET \/admin\/players\/([0-9a-f-]{36})\/hidden-abilities$/i.exec(path);
+    if (hidden) {
+      return { status: 200, body: await admin.hiddenAbilities(pool, me.userId, hidden[1], at) };
     }
     if (path === 'POST /daily/claim') {
       return claimDaily(pool, me.userId, req.headers['x-idempotency-key'], parse(raw).choice, at);

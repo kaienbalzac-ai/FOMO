@@ -32,11 +32,12 @@ function doubleRoundRobin(ids) {
   return [...first, ...first.map((round) => round.map(([h, a]) => [a, h]))];
 }
 
-async function createSeason(db, year, number) {
+async function createSeason(db, year, number, status = 'ACTIVE') {
   const days = config.calendar.season_days;
   const starts = new Date(Date.UTC(year, 0, 1 + (number - 1) * days));
   const { rows } = await db.query(
-    'INSERT INTO seasons(year, number, starts_utc, days) VALUES ($1,$2,$3,$4) RETURNING id', [year, number, starts.toISOString(), days]);
+    'INSERT INTO seasons(year, number, starts_utc, days, status) VALUES ($1,$2,$3,$4,$5) RETURNING id',
+    [year, number, starts.toISOString(), days, status]);
   return rows[0].id;
 }
 
@@ -84,34 +85,38 @@ async function composeGroups(db, continentId) {
 }
 
 // Writes the season's groups and all 26 matchdays for one continent.
-function scheduleLeagues(pool, seasonId, continentId) {
+async function scheduleLeaguesInTransaction(db, seasonId, continentId) {
   const continent = config.continents.find((c) => c.id === continentId);
-  return transaction(pool, async (db) => {
-    await lockSlots(db, continentId);
-    const season = (await db.query('SELECT starts_utc FROM seasons WHERE id=$1', [seasonId])).rows[0];
-    let leagues = 0;
-    for (const { division, groups } of await composeGroups(db, continentId)) {
-      for (const [g, members] of groups.entries()) {
-        const order = shuffle(members);
-        // UNIQUE(season, continent, division, group) makes a second run fail and roll back
-        const leagueId = (await db.query(
-          'INSERT INTO leagues(season_id, continent, division, group_no) VALUES ($1,$2,$3,$4) RETURNING id',
-          [seasonId, continentId, division.id, g + 1])).rows[0].id;
-        for (const [i, id] of order.entries()) {
-          await db.query('INSERT INTO league_entries(league_id, season_id, continent, club_id, slot) VALUES ($1,$2,$3,$4,$5)',
-            [leagueId, seasonId, continentId, id, i + 1]);
-        }
-        for (const [r, round] of doubleRoundRobin(order).entries()) {
-          for (const [home, away] of round) {
-            await insertFixture(db, { seasonId, competition: 'LEAGUE', leagueId, matchday: r + 1, home, away,
-              kickoffUtc: kickoff(season.starts_utc, r + 1, continent.domesticKickoffUtc) });
-          }
-        }
-        leagues++;
+  if (!continent) throw new Error(`Unknown continent: ${continentId}`);
+  await lockSlots(db, continentId);
+  const season = (await db.query('SELECT starts_utc, status FROM seasons WHERE id=$1', [seasonId])).rows[0];
+  if (!season || season.status !== 'ACTIVE') throw new Error('Cannot schedule an inactive season');
+  let leagues = 0;
+  for (const { division, groups } of await composeGroups(db, continentId)) {
+    for (const [g, members] of groups.entries()) {
+      const order = shuffle(members);
+      // UNIQUE(season, continent, division, group) makes a second run fail and roll back
+      const leagueId = (await db.query(
+        'INSERT INTO leagues(season_id, continent, division, group_no) VALUES ($1,$2,$3,$4) RETURNING id',
+        [seasonId, continentId, division.id, g + 1])).rows[0].id;
+      for (const [i, id] of order.entries()) {
+        await db.query('INSERT INTO league_entries(league_id, season_id, continent, club_id, slot) VALUES ($1,$2,$3,$4,$5)',
+          [leagueId, seasonId, continentId, id, i + 1]);
       }
+      for (const [r, round] of doubleRoundRobin(order).entries()) {
+        for (const [home, away] of round) {
+          await insertFixture(db, { seasonId, competition: 'LEAGUE', leagueId, matchday: r + 1, home, away,
+            kickoffUtc: kickoff(season.starts_utc, r + 1, continent.domesticKickoffUtc) });
+        }
+      }
+      leagues++;
     }
-    return leagues;
-  });
+  }
+  return leagues;
+}
+
+function scheduleLeagues(pool, seasonId, continentId) {
+  return transaction(pool, (db) => scheduleLeaguesInTransaction(db, seasonId, continentId));
 }
 
 function cupDay(round, totalRounds) {
@@ -120,42 +125,48 @@ function cupDay(round, totalRounds) {
 }
 
 // Draws the next LoC Cup round once the previous one is finished. Safe to call repeatedly.
-function drawCupRound(pool, seasonId, continentId) {
+async function drawCupRoundInTransaction(db, seasonId, continentId) {
   const continent = config.continents.find((c) => c.id === continentId);
-  return transaction(pool, async (db) => {
-    await db.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`cup:${seasonId}:${continentId}`]);
-    const entrants = (await db.query(
-      `SELECT e.club_id AS id, l.division FROM league_entries e JOIN leagues l ON l.id = e.league_id
-        WHERE e.season_id=$1 AND e.continent=$2`, [seasonId, continentId])).rows;
-    if (entrants.length < 2) return 0;
-    const played = (await db.query(
-      `SELECT f.status, f.matchday, f.home_club_id, f.away_club_id, m.winner_club_id
-         FROM fixtures f JOIN clubs c ON c.id = f.home_club_id LEFT JOIN matches m ON m.fixture_id = f.id
-        WHERE f.season_id=$1 AND f.competition='LOC_CUP' AND c.continent=$2`, [seasonId, continentId])).rows;
-    if (played.some((f) => f.status !== 'FINISHED')) return 0;
+  if (!continent) throw new Error(`Unknown continent: ${continentId}`);
+  await db.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`cup:${seasonId}:${continentId}`]);
+  const entrants = (await db.query(
+    `SELECT e.club_id AS id, l.division FROM league_entries e JOIN leagues l ON l.id = e.league_id
+      WHERE e.season_id=$1 AND e.continent=$2`, [seasonId, continentId])).rows;
+  if (entrants.length < 2) return 0;
+  const played = (await db.query(
+    `SELECT f.status, f.matchday, f.home_club_id, f.away_club_id, m.winner_club_id
+       FROM fixtures f JOIN clubs c ON c.id = f.home_club_id LEFT JOIN matches m ON m.fixture_id = f.id
+      WHERE f.season_id=$1 AND f.competition='LOC_CUP' AND c.continent=$2`, [seasonId, continentId])).rows;
+  if (played.some((f) => f.status !== 'FINISHED')) return 0;
 
-    const out = new Set(played.map((f) => (f.winner_club_id === f.home_club_id ? f.away_club_id : f.home_club_id)));
-    const alive = entrants.filter((e) => !out.has(e.id));
-    if (alive.length < 2) return 0;
+  const out = new Set(played.map((f) => (f.winner_club_id === f.home_club_id ? f.away_club_id : f.home_club_id)));
+  const alive = entrants.filter((e) => !out.has(e.id));
+  if (alive.length < 2) return 0;
 
-    const rounds = Math.ceil(Math.log2(entrants.length));
-    const tier = (e) => DIVISIONS.find((d) => d.id === e.division).tier;
-    let drawn = shuffle(alive);
-    if (!played.length) {
-      const byes = 2 ** rounds - entrants.length;
-      drawn = shuffle([...drawn].sort((a, b) => tier(a) - tier(b)).slice(byes)); // stable: random within a tier
-    }
-    const round = new Set(played.map((f) => f.matchday)).size + 1;
-    const matchday = cupDay(round, rounds);
-    const season = (await db.query('SELECT starts_utc FROM seasons WHERE id=$1', [seasonId])).rows[0];
-    for (let i = 0; i + 1 < drawn.length; i += 2) {
-      let [home, away] = [drawn[i], drawn[i + 1]];
-      if (tier(away) > tier(home)) [home, away] = [away, home]; // lower division hosts
-      await insertFixture(db, { seasonId, competition: 'LOC_CUP', matchday, home: home.id, away: away.id,
-        kickoffUtc: kickoff(season.starts_utc, matchday, continent.locKickoffUtc) });
-    }
-    return Math.floor(drawn.length / 2);
-  });
+  const rounds = Math.ceil(Math.log2(entrants.length));
+  const tier = (e) => DIVISIONS.find((d) => d.id === e.division).tier;
+  let drawn = shuffle(alive);
+  if (!played.length) {
+    const byes = 2 ** rounds - entrants.length;
+    drawn = shuffle([...drawn].sort((a, b) => tier(a) - tier(b)).slice(byes)); // stable: random within a tier
+  }
+  const round = new Set(played.map((f) => f.matchday)).size + 1;
+  const matchday = cupDay(round, rounds);
+  const season = (await db.query('SELECT starts_utc FROM seasons WHERE id=$1', [seasonId])).rows[0];
+  for (let i = 0; i + 1 < drawn.length; i += 2) {
+    let [home, away] = [drawn[i], drawn[i + 1]];
+    if (tier(away) > tier(home)) [home, away] = [away, home]; // lower division hosts
+    await insertFixture(db, { seasonId, competition: 'LOC_CUP', matchday, home: home.id, away: away.id,
+      kickoffUtc: kickoff(season.starts_utc, matchday, continent.locKickoffUtc) });
+  }
+  return Math.floor(drawn.length / 2);
 }
 
-module.exports = { shuffle, kickoff, insertFixture, lockSlots, createSeason, scheduleLeagues, drawCupRound, doubleRoundRobin, cupDay };
+function drawCupRound(pool, seasonId, continentId) {
+  return transaction(pool, (db) => drawCupRoundInTransaction(db, seasonId, continentId));
+}
+
+module.exports = {
+  shuffle, kickoff, insertFixture, lockSlots, createSeason, scheduleLeagues, scheduleLeaguesInTransaction,
+  drawCupRound, drawCupRoundInTransaction, doubleRoundRobin, cupDay,
+};
