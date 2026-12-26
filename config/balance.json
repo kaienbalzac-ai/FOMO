@@ -1,0 +1,1033 @@
+{
+  "version": "4.9.0-phase3-approved",
+  "changesFromBlueprint": [
+    "XP 199->200 costs 1500",
+    "WATCHLIST_SLOT is +2 per node",
+    "Stadium talent discount capped at 0.075 (nodes 121-135)",
+    "Bought freezes never convert to CR; streaks that used a BOUGHT freeze get no leaderboard CR",
+    "One 5-tier pyramid per continent",
+    "Over-cap club at kickoff plays a bot lineup",
+    "Terra auto-promotes ranks 1-2 (was 1-3)",
+    "Tiebreakers: points, goalDifference, goalsFor",
+    "Buffer days give daily XP only; a freeze preserves the streak count",
+    "LoC Cup, VAR, morale, ULC defaults approved (26 Dec 2026)",
+    "Match length is variable, 300-346s",
+    "Engine tuning approved and active (26 Dec 2026)",
+    "Extra time and shootout approved; penalty conversion target about 75%",
+    "Ticket income model approved",
+    "New clubs take over a bot slot in the running season",
+    "Terra/Alloy boundary uses playoffs like the others; rank prizes need 5 matches managed",
+    "Phase 3 backend approved; ULC early rounds kick off 14:00 UTC",
+    "UI approved: grade bands S 90+, A 80, B 70, C 60, D 50, E 40, F below 40"
+  ],
+  "calendar": {
+    "season_days": 28,
+    "seasonsPerYear": 13,
+    "leagueDays": [
+      1,
+      26
+    ],
+    "settlementDays": [
+      27,
+      28
+    ],
+    "timezone": "UTC"
+  },
+  "continents": [
+    {
+      "id": "OCEANIA",
+      "domesticKickoffUtc": "08:30",
+      "locKickoffUtc": "10:30"
+    },
+    {
+      "id": "ASIA",
+      "domesticKickoffUtc": "11:00",
+      "locKickoffUtc": "13:00"
+    },
+    {
+      "id": "AFRICA",
+      "domesticKickoffUtc": "16:00",
+      "locKickoffUtc": "18:00"
+    },
+    {
+      "id": "EUROPE",
+      "domesticKickoffUtc": "17:30",
+      "locKickoffUtc": "19:30"
+    },
+    {
+      "id": "SOUTH_AMERICA",
+      "domesticKickoffUtc": "20:30",
+      "locKickoffUtc": "22:30"
+    },
+    {
+      "id": "NORTH_AMERICA",
+      "domesticKickoffUtc": "21:30",
+      "locKickoffUtc": "23:30"
+    }
+  ],
+  "pyramid": {
+    "scope": "per_continent",
+    "clubsPerGroup": 14,
+    "divisions": [
+      {
+        "id": "DIV_APEX",
+        "tier": 1,
+        "name": "Apex",
+        "ticketCr": 60,
+        "matchCr": {
+          "win": 250000,
+          "draw": 100000,
+          "loss": 40000
+        },
+        "rankPrizeCr": {
+          "1": 8000000,
+          "7": 3500000,
+          "14": 1200000
+        },
+        "autoPromoteRanks": [],
+        "autoRelegateRanks": [
+          13,
+          14
+        ]
+      },
+      {
+        "id": "DIV_AETHER",
+        "tier": 2,
+        "name": "Aether",
+        "ticketCr": 45,
+        "matchCr": {
+          "win": 160000,
+          "draw": 65000,
+          "loss": 25000
+        },
+        "rankPrizeCr": {
+          "1": 4500000,
+          "7": 2000000,
+          "14": 700000
+        },
+        "autoPromoteRanks": [
+          1,
+          2
+        ],
+        "autoRelegateRanks": [
+          13,
+          14
+        ]
+      },
+      {
+        "id": "DIV_COBALT",
+        "tier": 3,
+        "name": "Cobalt",
+        "ticketCr": 32,
+        "matchCr": {
+          "win": 100000,
+          "draw": 40000,
+          "loss": 15000
+        },
+        "rankPrizeCr": {
+          "1": 2500000,
+          "7": 1100000,
+          "14": 400000
+        },
+        "autoPromoteRanks": [
+          1,
+          2
+        ],
+        "autoRelegateRanks": [
+          13,
+          14
+        ]
+      },
+      {
+        "id": "DIV_ALLOY",
+        "tier": 4,
+        "name": "Alloy",
+        "ticketCr": 22,
+        "matchCr": {
+          "win": 60000,
+          "draw": 25000,
+          "loss": 10000
+        },
+        "rankPrizeCr": {
+          "1": 1400000,
+          "7": 650000,
+          "14": 250000
+        },
+        "autoPromoteRanks": [
+          1,
+          2
+        ],
+        "autoRelegateRanks": [
+          13,
+          14
+        ]
+      },
+      {
+        "id": "DIV_TERRA",
+        "tier": 5,
+        "name": "Terra",
+        "ticketCr": 15,
+        "matchCr": {
+          "win": 35000,
+          "draw": 15000,
+          "loss": 6000
+        },
+        "rankPrizeCr": {
+          "1": 800000,
+          "7": 350000,
+          "14": 150000
+        },
+        "autoPromoteRanks": [
+          1,
+          2
+        ],
+        "autoRelegateRanks": []
+      }
+    ],
+    "points": {
+      "win": 3,
+      "draw": 1,
+      "loss": 0
+    },
+    "tiebreakers": [
+      "points",
+      "goalDifference",
+      "goalsFor"
+    ],
+    "rankPrizes": {
+      "betweenListedRanks": "linear",
+      "roundTo": 1000,
+      "minMatches": 5
+    },
+    "playoffs": {
+      "enabled": true,
+      "matchday": 27,
+      "upperRank": 12,
+      "lowerRank": 3,
+      "boundaries": [
+        "APEX/AETHER",
+        "AETHER/COBALT",
+        "COBALT/ALLOY",
+        "ALLOY/TERRA"
+      ],
+      "pairing": "worst upper 12th meets best lower 3rd across all groups of the continent; unpaired clubs stay put",
+      "host": "lower_division",
+      "levelAfter90": "extra_time_then_penalties",
+      "winner": "plays next season in the upper division"
+    },
+    "groupMovement": {
+      "redraw": "every_season",
+      "humans": "dealt evenly across groups in random order",
+      "groups": "ceil(humans/14) per division; Terra floor(humans/14)+1 so a bot slot is free",
+      "bots": "own division first, then unused bots from elsewhere, then new",
+      "emptyDivision": "no league"
+    }
+  },
+  "grades": { "S": 90, "A": 80, "B": 70, "C": 60, "D": 50, "E": 40, "F": 0 },
+  "newClub": {
+    "division": "DIV_TERRA",
+    "cr": 1000000,
+    "squadSize": 25,
+    "ovrRange": [
+      48,
+      60
+    ],
+    "stadiumLevel": 1,
+    "tier1Staff": 4,
+    "managerLevel": 1,
+    "talentPoints": 1,
+    "composition": {
+      "GK": 3,
+      "CB": 5,
+      "FB": 4,
+      "DM": 2,
+      "CM": 4,
+      "AM": 2,
+      "W": 2,
+      "ST": 3
+    },
+    "staffRoles": [
+      "TACTICAL_COACH",
+      "MEDICAL_OFFICER",
+      "SCOUT",
+      "FACILITY_ENGINEER"
+    ],
+    "staffSalaryCr": [
+      40000,
+      70000
+    ]
+  },
+  "squad": {
+    "baseSlots": 25,
+    "maxSlots": 35,
+    "minPlayers": 18,
+    "minGoalkeepers": 2,
+    "overCapAtKickoff": {
+      "lineup": "bot",
+      "pick": "highest_ovr_eligible",
+      "requireGoalkeeper": true
+    },
+    "overCapManualQueue": "reject_403"
+  },
+  "watchlist": {
+    "baseSlots": 20,
+    "maxSlots": 50
+  },
+  "xp": {
+    "maxLevel": 200,
+    "totalToMax": 150000,
+    "segments": [
+      {
+        "fromLevel": 1,
+        "toLevel": 50,
+        "xpPerLevel": 250
+      },
+      {
+        "fromLevel": 50,
+        "toLevel": 150,
+        "xpPerLevel": 750
+      },
+      {
+        "fromLevel": 150,
+        "toLevel": 199,
+        "xpPerLevel": 1250
+      },
+      {
+        "fromLevel": 199,
+        "toLevel": 200,
+        "xpPerLevel": 1500
+      }
+    ],
+    "overflow": {
+      "xp": 1000,
+      "cr": 50000
+    },
+    "dailyLogin": 100,
+    "dailyDiscord": 100,
+    "match": {
+      "leagueWin": 250,
+      "leagueDraw": 150,
+      "leagueLoss": 80,
+      "locPerRound": 300,
+      "ulcWin": 450,
+      "worldCupWin": 600
+    }
+  },
+  "dailyTrack": {
+    "standardChooseOne": {
+      "cr": 25000,
+      "fans": 500,
+      "xp": 25
+    },
+    "milestones": {
+      "7": {
+        "cr": 100000,
+        "fans": 1500,
+        "xp": 100
+      },
+      "14": {
+        "cr": 200000,
+        "fans": 2500,
+        "xp": 150,
+        "freezes": 1
+      },
+      "21": {
+        "cr": 300000,
+        "fans": 4000,
+        "xp": 200
+      },
+      "28": {
+        "cr": 500000,
+        "xp": 250,
+        "freezes": 1
+      }
+    }
+  },
+  "streak": {
+    "earnedFreezeCap": 5,
+    "boughtFreezeCap": 5,
+    "consumeOrder": [
+      "earned",
+      "bought"
+    ],
+    "maxGapDaysCoveredByFreeze": 2,
+    "earnedOverflowCr": 150000,
+    "boughtConvertsToCr": false,
+    "leaderboard": {
+      "exclusionLasts": "until_streak_resets",
+      "rewards": [
+        {
+          "ranks": [
+            1,
+            1
+          ],
+          "cr": 2500000,
+          "freezes": 2,
+          "cosmetic": "MYTHIC_FRAME"
+        },
+        {
+          "ranks": [
+            2,
+            10
+          ],
+          "cr": 1000000,
+          "freezes": 1,
+          "cosmetic": "VIOLET_BADGE"
+        },
+        {
+          "ranks": [
+            11,
+            50
+          ],
+          "cr": 400000,
+          "freezes": 1
+        },
+        {
+          "ranks": [
+            51,
+            100
+          ],
+          "cr": 150000,
+          "fans": 500
+        }
+      ],
+      "excludeFromCrIfBoughtFreezeUsed": true
+    }
+  },
+  "talents": {
+    "count": 200,
+    "roots": [
+      1,
+      41,
+      81,
+      121,
+      161
+    ],
+    "minPlayerLevel": 1,
+    "prerequisite": "previous_node_unless_root",
+    "syndicateNode": 170,
+    "resetsPerUtcDay": 3,
+    "refundRatio": 1.0,
+    "effects": [
+      {
+        "nodes": [
+          1,
+          3,
+          5,
+          7,
+          9,
+          11,
+          14,
+          17,
+          20,
+          23
+        ],
+        "effect": "SQUAD_SLOT",
+        "perNode": 1,
+        "unit": "flat"
+      },
+      {
+        "nodes": [
+          2,
+          4,
+          6,
+          8,
+          10,
+          12,
+          13,
+          15,
+          16,
+          18,
+          19,
+          21,
+          22,
+          24,
+          25
+        ],
+        "effect": "WATCHLIST_SLOT",
+        "perNode": 2,
+        "unit": "flat"
+      },
+      {
+        "nodes": [
+          26,
+          27,
+          28,
+          29,
+          30,
+          31,
+          32,
+          33,
+          34,
+          35,
+          36,
+          37,
+          38,
+          39
+        ],
+        "effect": "SCOUT_TIME",
+        "perNode": -2.33,
+        "unit": "percent"
+      },
+      {
+        "nodes": [
+          40
+        ],
+        "effect": "SCOUT_TIME",
+        "perNode": -2.38,
+        "unit": "percent"
+      },
+      {
+        "nodes": [
+          41,
+          42,
+          43,
+          44,
+          45,
+          46,
+          47,
+          48,
+          49,
+          50,
+          51,
+          52,
+          53,
+          54,
+          55
+        ],
+        "effect": "RELEASE_CLAUSE",
+        "perNode": -1.0,
+        "unit": "percent"
+      },
+      {
+        "nodes": [
+          56,
+          57,
+          58,
+          59,
+          60,
+          61,
+          62,
+          63,
+          64,
+          65,
+          66,
+          67,
+          68,
+          69,
+          70
+        ],
+        "effect": "RENEWAL",
+        "perNode": -1.0,
+        "unit": "percent"
+      },
+      {
+        "nodes": [
+          71,
+          72,
+          73,
+          74,
+          75,
+          76,
+          77,
+          78,
+          79,
+          80
+        ],
+        "effect": "EARLY_TERMINATION",
+        "perNode": -2.0,
+        "unit": "percent"
+      },
+      {
+        "nodes": [
+          81,
+          82,
+          83,
+          84,
+          85,
+          86,
+          87,
+          88,
+          89,
+          90
+        ],
+        "effect": "TRANSFER_FEE",
+        "perNode": -1.0,
+        "unit": "percent"
+      },
+      {
+        "nodes": [
+          91,
+          92,
+          93,
+          94,
+          95,
+          96,
+          97,
+          98,
+          99,
+          100,
+          101,
+          102
+        ],
+        "effect": "WAGE_BILL",
+        "perNode": -1.0,
+        "unit": "percent"
+      },
+      {
+        "nodes": [
+          103,
+          104,
+          105,
+          106,
+          107,
+          108,
+          109,
+          110,
+          111,
+          112
+        ],
+        "effect": "SPONSOR",
+        "perNode": 1.0,
+        "unit": "percent"
+      },
+      {
+        "nodes": [
+          113,
+          114,
+          115,
+          116,
+          117,
+          118,
+          119
+        ],
+        "effect": "SPONSOR",
+        "perNode": 2.0,
+        "unit": "percent"
+      },
+      {
+        "nodes": [
+          120
+        ],
+        "effect": "SPONSOR",
+        "perNode": 1.0,
+        "unit": "percent"
+      },
+      {
+        "nodes": [
+          121,
+          122,
+          123,
+          124,
+          125,
+          126,
+          127,
+          128,
+          129,
+          130,
+          131,
+          132,
+          133,
+          134,
+          135
+        ],
+        "effect": "STADIUM_UPGRADE",
+        "perNode": -0.5,
+        "unit": "percent"
+      },
+      {
+        "nodes": [
+          136,
+          137,
+          138,
+          139,
+          140,
+          141,
+          142,
+          143,
+          144,
+          145,
+          146,
+          147,
+          148,
+          149,
+          150
+        ],
+        "effect": "FACILITY_BUILD",
+        "perNode": -0.5,
+        "unit": "percent"
+      },
+      {
+        "nodes": [
+          151,
+          152,
+          153,
+          154,
+          155,
+          156,
+          157,
+          158,
+          159,
+          160
+        ],
+        "effect": "MAINTENANCE",
+        "perNode": -1.0,
+        "unit": "percent"
+      },
+      {
+        "nodes": [
+          161,
+          163,
+          165,
+          167,
+          169
+        ],
+        "effect": "LOSS_MORALE",
+        "perNode": -2.0,
+        "unit": "percent"
+      },
+      {
+        "nodes": [
+          162,
+          164,
+          166,
+          168
+        ],
+        "effect": "STAMINA",
+        "perNode": 1.5,
+        "unit": "percent"
+      },
+      {
+        "nodes": [
+          171,
+          172,
+          173,
+          174,
+          175,
+          176,
+          177,
+          178,
+          179,
+          180
+        ],
+        "effect": "LOSS_MORALE",
+        "perNode": -3.0,
+        "unit": "percent"
+      },
+      {
+        "nodes": [
+          181,
+          182,
+          183,
+          184,
+          185,
+          186,
+          187,
+          188,
+          189,
+          190
+        ],
+        "effect": "STAMINA",
+        "perNode": 1.4,
+        "unit": "percent"
+      },
+      {
+        "nodes": [
+          191,
+          192,
+          193,
+          194,
+          195,
+          196,
+          197,
+          198,
+          199,
+          200
+        ],
+        "effect": "CHEMISTRY",
+        "perNode": 1.5,
+        "unit": "percent"
+      },
+      {
+        "nodes": [
+          191,
+          192,
+          193,
+          194,
+          195,
+          196,
+          197,
+          198,
+          199,
+          200
+        ],
+        "effect": "ADAPTATION",
+        "perNode": -5.0,
+        "unit": "percent"
+      }
+    ]
+  },
+  "syndicate": {
+    "loanMaxCr": 1500000,
+    "loanDays": 14,
+    "loanFlatInterest": 0.05,
+    "maxActiveLoans": 1,
+    "guildMaxMembers": 20,
+    "guildWeeklyMaxCr": 150000
+  },
+  "stadium": {
+    "levels": [
+      {
+        "level": 1,
+        "name": "Static",
+        "capacity": 5000,
+        "perSideCr": 0,
+        "fullBundleBaseCr": 0,
+        "buildHours": 0
+      },
+      {
+        "level": 2,
+        "name": "Structured",
+        "capacity": 18000,
+        "perSideCr": 500000,
+        "fullBundleBaseCr": 2000000,
+        "buildHours": 24
+      },
+      {
+        "level": 3,
+        "name": "Dynamic",
+        "capacity": 45000,
+        "perSideCr": 1750000,
+        "fullBundleBaseCr": 7000000,
+        "buildHours": 48
+      },
+      {
+        "level": 4,
+        "name": "Quantum",
+        "capacity": 75000,
+        "perSideCr": 5000000,
+        "fullBundleBaseCr": 20000000,
+        "buildHours": 72
+      },
+      {
+        "level": 5,
+        "name": "Singularity",
+        "capacity": 110000,
+        "perSideCr": 12500000,
+        "fullBundleBaseCr": 50000000,
+        "buildHours": 96
+      }
+    ],
+    "discount": {
+      "talentMax": 0.075,
+      "bundleAll4Multiplier": 0.8,
+      "facilityComboFloor": 0.68,
+      "globalFloor": 0.65
+    },
+    "standPerksPercentPerLevel": {
+      "NORTH": {
+        "MORALE": 2
+      },
+      "SOUTH": {
+        "FAN_GAIN": 5
+      },
+      "EAST": {
+        "TV_REVENUE": 6
+      },
+      "WEST": {
+        "SPONSOR": 6
+      }
+    }
+  },
+  "match": {
+    "tickHz": 20,
+    "halfSeconds": 135,
+    "maxStoppageSeconds": 12,
+    "maxSubs": 5,
+    "magnusKm": [
+      0.001,
+      0.003
+    ],
+    "knuckleballMaxRpm": 15,
+    "lengthSeconds": [
+      300,
+      346
+    ],
+    "preMatchSeconds": [
+      10,
+      20
+    ],
+    "halfTimeSeconds": [
+      20,
+      30
+    ],
+    "engineVersion": "0.3.0",
+    "tuning": {
+      "strategies": {
+        "DEFENSIVE": {
+          "attack": 0.92,
+          "defence": 1.08,
+          "lineShift": -8
+        },
+        "BALANCED": {
+          "attack": 1,
+          "defence": 1,
+          "lineShift": 0
+        },
+        "ATTACKING": {
+          "attack": 1.07,
+          "defence": 0.95,
+          "lineShift": 6
+        },
+        "OVERLOAD": {
+          "attack": 1.12,
+          "defence": 0.88,
+          "lineShift": 12
+        }
+      },
+      "tweaks": {
+        "BREATHER": {
+          "seconds": 20,
+          "attack": 0.95,
+          "defence": 1,
+          "fatigue": -1,
+          "foul": 1,
+          "keeper": 1
+        },
+        "DISRUPT": {
+          "seconds": 20,
+          "attack": 1,
+          "defence": 1.1,
+          "fatigue": 1.2,
+          "foul": 1.5,
+          "keeper": 1
+        },
+        "GK_UP": {
+          "seconds": 20,
+          "attack": 1.08,
+          "defence": 1,
+          "fatigue": 1,
+          "foul": 1,
+          "keeper": 0.6
+        },
+        "ALL_OUT": {
+          "seconds": 20,
+          "attack": 1.15,
+          "defence": 0.85,
+          "fatigue": 1.5,
+          "foul": 1,
+          "keeper": 1
+        }
+      },
+      "tweakCooldownSeconds": 60,
+      "shotRate": 0.8,
+      "foulRate": 0.2,
+      "saveBase": 0.69,
+      "shotSpread": 2.8,
+      "boxFoulFactor": 0.15,
+      "penaltySaveReduction": 0.4,
+      "penaltySpread": 1.1
+    },
+    "extraTime": {
+      "halfSeconds": 45,
+      "breakSeconds": 10
+    },
+    "shootout": {
+      "kicks": 5,
+      "secondsPerKick": 3
+    }
+  },
+  "locCup": {
+    "scope": "one_per_continent",
+    "entrants": "all_clubs",
+    "format": "single_elimination",
+    "bracketSize": "next_power_of_two",
+    "byes": "highest_divisions_first_then_random",
+    "draw": "random_each_round",
+    "home": "lower_division_else_first_drawn",
+    "finalVenue": "neutral",
+    "levelAfter90": "extra_time_then_penalties",
+    "matchDays": {
+      "first": 2,
+      "final": 26,
+      "spacing": "even"
+    },
+    "prizesCr": {
+      "winner": 3000000,
+      "runnerUp": 1500000,
+      "semiFinal": 600000
+    }
+  },
+  "var": {
+    "maxReviewsPerMatch": 2,
+    "durationSeconds": [
+      4,
+      7
+    ],
+    "triggers": {
+      "goal": {
+        "review": 0.12,
+        "overturn": 0.25
+      },
+      "penalty": {
+        "review": 0.35,
+        "overturn": 0.2
+      },
+      "straightRed": {
+        "review": 0.5,
+        "overturn": 0.15
+      }
+    }
+  },
+  "morale": {
+    "scope": "per_player",
+    "min": 0,
+    "max": 100,
+    "start": 50,
+    "neutral": 50,
+    "change": {
+      "win": 6,
+      "draw": 1,
+      "loss": -6,
+      "leftOutOfMatchdaySquad": -1
+    },
+    "dailyPullToNeutral": 0.2,
+    "attributeModifierPercentPerPoint": 0.1,
+    "northStand": "multiplies positive changes by 1 + 0.02 x level",
+    "talentLossMorale": "reduces negative changes by the talent total"
+  },
+  "ulc": {
+    "scope": "global",
+    "entrants": 24,
+    "qualification": "top 4 human Apex managers per continent, previous season",
+    "format": "6 groups of 4, then 8-club knockout (6 winners + 2 best runners-up)",
+    "matchDays": [
+      15,
+      17,
+      19,
+      22,
+      25,
+      28
+    ],
+    "shortField": "under 24: seeded knockout of 16 or 8; under 8: not held",
+    "prizesCr": {
+      "winner": 10000000,
+      "runnerUp": 5000000,
+      "semiFinal": 2500000,
+      "quarterFinal": 1200000,
+      "groupExit": 400000
+    },
+    "kickoffUtc": "14:00",
+    "finalKickoffUtc": "17:30"
+  },
+  "live": {
+    "framesPerSecond": 10,
+    "maxCommandsPerSide": 100,
+    "leaseSeconds": 30
+  },
+  "ticketing": {
+    "baseFillRate": 0.6,
+    "extraFillPerFan": 1e-05,
+    "cupFinalSplit": 0.5
+  }
+}

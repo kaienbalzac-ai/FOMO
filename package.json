@@ -1,0 +1,14 @@
+{
+  "name": "fomo",
+  "private": true,
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "start": "node server/index.js",
+    "test": "bash scripts/test.sh",
+    "season": "node server/jobs/schedule-season.js",
+    "matches": "node server/jobs/run-matches.js",
+    "rollover": "node server/jobs/rollover.js",
+    "simulate": "node scripts/simulate.js"
+  },
+  "dependencies": { "pg": "^8.0.0" }
+}

@@ -1,0 +1,162 @@
+import { useEffect, useState } from 'react';
+import { Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { useApp } from '../context';
+import { errorText, num } from '../format';
+import {
+  MAX_SUBS, clockText, cooldownLeft, currentStrategy, latestLine, teamSheet, varText,
+} from '../liveState';
+import { C } from '../theme';
+import { useLiveMatch } from '../useLiveMatch';
+import { Button, Link, Muted, Row, Screen, T, Title, Waiting } from '../ui';
+
+const STRATEGIES = ['DEFENSIVE', 'BALANCED', 'ATTACKING', 'OVERLOAD'];
+const TWEAKS = ['BREATHER', 'DISRUPT', 'GK_UP', 'ALL_OUT'];
+const at = (x, y, size) => ({ position: 'absolute', left: `${(x / 105) * 100}%`, top: `${(y / 68) * 100}%`, width: size, height: size, marginLeft: -size / 2, marginTop: -size / 2, borderRadius: size / 2 });
+
+// Positions arrive 10 times a second. Your side is lime.
+function Pitch({ frame, mine }) {
+  return (
+    <View style={s.pitch} accessibilityLabel="2D pitch with both teams and the ball">
+      <View style={[s.mark, { left: '50%', top: 0, bottom: 0, width: 1 }]} />
+      <View style={[s.circle]} />
+      <View style={[s.box, { left: 0 }]} /><View style={[s.box, { right: 0 }]} />
+      {frame?.players.map((p) => (
+        <View key={p.id} style={[at(p.x, p.y, 12), p.side === mine ? { backgroundColor: C.lime } : { backgroundColor: C.violetSoft, borderWidth: 2, borderColor: C.white }]} />
+      ))}
+      {frame ? <View style={[at(frame.ball.x, frame.ball.y, 8 + Math.min(frame.ball.z, 4)), { backgroundColor: C.white }]} /> : null}
+    </View>
+  );
+}
+
+function Subs({ state, send, visible, onClose }) {
+  const [out, setOut] = useState(null);
+  const { pitch, bench } = teamSheet(state, state.side);
+  const close = () => { setOut(null); onClose(); };
+  const list = out ? bench : pitch;
+  return (
+    <Modal transparent visible={visible} animationType="slide" onRequestClose={close}>
+      <View style={{ flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,0.6)' }}>
+        <View style={s.sheet}>
+          <T style={{ fontWeight: '700' }}>{out ? `Who replaces ${out.name}?` : 'Who comes off?'}</T>
+          <ScrollView>
+            {list.map((p) => (
+              <Pressable key={p.id} accessibilityRole="button" style={s.sheetRow}
+                onPress={() => { if (!out) return setOut(p); send({ type: 'SUB', out: out.id, in: p.id }); return close(); }}>
+                <Muted style={{ width: 30 }}>{p.position}</Muted><T>{p.name}</T>
+              </Pressable>
+            ))}
+          </ScrollView>
+          <Button label="CANCEL" kind="quiet" onPress={close} />
+        </View>
+      </View>
+    </Modal>
+  );
+}
+
+function Controls({ state, send }) {
+  const [subs, setSubs] = useState(false);
+  const strategy = currentStrategy(state);
+  const used = teamSheet(state, state.side).subs;
+  return (
+    <>
+      <Muted>STRATEGY</Muted>
+      <Row style={{ gap: 4 }}>
+        {STRATEGIES.map((x) => (
+          <Pressable key={x} accessibilityRole="button" accessibilityState={{ selected: strategy === x }} onPress={() => send({ type: 'STRATEGY', value: x })}
+            style={[s.control, strategy === x && s.controlOn]}>
+            <T style={s.controlText}>{x}</T>
+          </Pressable>
+        ))}
+      </Row>
+      <Row style={{ gap: 4 }}>
+        {TWEAKS.map((x) => {
+          const left = cooldownLeft(state, x);
+          return (
+            <Pressable key={x} accessibilityRole="button" accessibilityState={{ disabled: left > 0 }} disabled={left > 0} onPress={() => send({ type: 'TWEAK', value: x })}
+              style={[s.control, s.tweak, left > 0 && { borderColor: C.border }]}>
+              <T style={[s.controlText, left > 0 && { color: C.muted }]}>{x.replace('_', ' ')}{left > 0 ? ` ${left}s` : ''}</T>
+            </Pressable>
+          );
+        })}
+      </Row>
+      <Button label={`SUBS ${used} / ${MAX_SUBS}`} disabled={used >= MAX_SUBS} reason="No substitutions left." onPress={() => setSubs(true)} />
+      <Subs state={state} send={send} visible={subs} onClose={() => setSubs(false)} />
+    </>
+  );
+}
+
+function FullTime({ state }) {
+  const { go } = useApp();
+  const r = state.over.rewards;
+  const p = state.over.penalties;
+  return (
+    <View style={s.result}>
+      <Title>Full time</Title>
+      {p ? <T>Penalties {p.home} - {p.away}</T> : null}
+      {r ? <T>+{num(r.xp)} XP · +{num(Number(r.match_cr) + Number(r.ticket_cr) + Number(r.prize_cr))} CR</T> : null}
+      {r && Number(r.ticket_cr) > 0 ? <Muted>Tickets {num(r.ticket_cr)} CR from {num(r.attendance)} fans</Muted> : null}
+      <Button label="BACK TO HOME" onPress={() => go('home')} />
+    </View>
+  );
+}
+
+export default function Live({ fixtureId }) {
+  const { token, go } = useApp();
+  const { state, send, dispatch } = useLiveMatch(token, fixtureId);
+
+  useEffect(() => {
+    if (!state.notice) return undefined;
+    const timer = setTimeout(() => dispatch({ type: 'NOTICE_SEEN' }), 3000);
+    return () => clearTimeout(timer);
+  }, [state.notice, dispatch]);
+
+  if (!state.joined) {
+    return (
+      <Screen>
+        <Link label="← Home" onPress={() => go('home')} />
+        {state.notice ? <T>{errorText(state.notice)}</T> : <Waiting />}
+      </Screen>
+    );
+  }
+  const review = varText(state);
+  return (
+    <Screen>
+      <Row style={{ justifyContent: 'space-between' }}>
+        <Link label="← Home" onPress={() => go('home')} />
+        <View style={s.badge}><T style={{ fontSize: 12, fontWeight: '600' }}>{state.over ? 'FINISHED' : 'LIVE SIMULATION'}</T></View>
+        <View style={{ width: 44 }} />
+      </Row>
+      <Row>
+        <T style={[s.club, { textAlign: 'left' }]} numberOfLines={2}>{state.clubs.home}</T>
+        <T style={s.score} accessibilityLabel={`Score ${state.score.home} to ${state.score.away}`}>{state.score.home} - {state.score.away}</T>
+        <T style={[s.club, { textAlign: 'right' }]} numberOfLines={2}>{state.clubs.away}</T>
+      </Row>
+      <T style={{ textAlign: 'center', color: C.muted }}>{clockText(state.phase, state.minute)}</T>
+      {state.connection === 'LOST' ? <T style={s.banner}>Connection lost. Rejoining; your tactics stay.</T> : null}
+      {review ? <T style={s.banner} accessibilityLiveRegion="assertive">{review}</T> : null}
+      <Pitch frame={state.frame} mine={state.side ?? 'home'} />
+      {latestLine(state) ? <T style={s.event}>{latestLine(state)}</T> : null}
+      {state.notice ? <T style={{ textAlign: 'center', color: C.redSoft }}>{errorText(state.notice)}</T> : null}
+      {state.over ? <FullTime state={state} /> : state.side ? <Controls state={state} send={send} /> : <Muted>You are watching. Only the two managers can change tactics.</Muted>}
+    </Screen>
+  );
+}
+
+const s = StyleSheet.create({
+  pitch: { width: '100%', aspectRatio: 105 / 68, backgroundColor: C.charcoal, borderWidth: 1, borderColor: C.line },
+  mark: { position: 'absolute', backgroundColor: C.line },
+  circle: { position: 'absolute', left: '50%', top: '50%', width: 60, height: 60, marginLeft: -30, marginTop: -30, borderRadius: 30, borderWidth: 1, borderColor: C.line },
+  box: { position: 'absolute', top: '20%', height: '60%', width: '15.7%', borderWidth: 1, borderColor: C.line },
+  badge: { backgroundColor: C.redDark, borderRadius: 999, paddingVertical: 5, paddingHorizontal: 12 },
+  club: { flex: 1, fontSize: 13, fontWeight: '600' },
+  score: { fontSize: 40, fontWeight: '700' },
+  banner: { borderWidth: 1, borderColor: C.red, borderRadius: 10, backgroundColor: C.charcoal, padding: 10, textAlign: 'center', fontWeight: '600', color: C.redSoft },
+  event: { borderWidth: 1, borderColor: C.border, borderRadius: 10, padding: 10, textAlign: 'center', fontSize: 13 },
+  control: { flex: 1, minHeight: 48, borderRadius: 8, borderWidth: 2, borderColor: C.border, backgroundColor: C.charcoal, alignItems: 'center', justifyContent: 'center' },
+  controlOn: { backgroundColor: C.violet, borderColor: C.lime },
+  tweak: { borderRadius: 999, borderColor: C.violet },
+  controlText: { fontSize: 10, fontWeight: '600', textAlign: 'center' },
+  sheet: { maxHeight: '70%', backgroundColor: C.charcoal, borderTopLeftRadius: 16, borderTopRightRadius: 16, padding: 16, gap: 8 },
+  sheetRow: { flexDirection: 'row', gap: 8, minHeight: 44, alignItems: 'center' },
+  result: { gap: 8 },
+});

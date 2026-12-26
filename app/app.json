@@ -1,0 +1,10 @@
+{
+  "expo": {
+    "name": "FOMO",
+    "slug": "fomo",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "dark",
+    "web": { "output": "single" }
+  }
+}

@@ -1,2 +1,108 @@
-# FOMO
-Game
+# FOMO - Phase 3: playoffs, streak payout and ULC (backend approved)
+
+Done: authentication, XP and leveling, daily streaks and freezes, daily claims.
+Match engine in engine/, live server, scheduler and rewards in server/. No game screens yet.
+
+## Run (PostgreSQL 13+, Node 20+)
+    npm test      # throwaway database, migrations, constraint checks, all tests
+    npm install && DATABASE_URL=postgres:///fomo scripts/migrate.sh
+    DATABASE_URL=postgres:///fomo DISCORD_HMAC_SECRET=change-me npm start
+
+Note: the `pg` driver could not be installed where this was built. Tests ran on real
+PostgreSQL 16 through a small test-only client (tests/support/pool.js). `npm start` has
+NOT been run. After `npm install`, `npm test` uses `pg` automatically; run it once.
+
+## API
+| Route | Notes |
+|---|---|
+| POST /auth/register | username, password, clubName, continent |
+| POST /auth/login, /auth/logout | 30-day token; 5 bad passwords lock for 15 min |
+| GET /me | Bearer token |
+| GET /squad | players and staff, no hidden attributes |
+| POST /daily/claim | X-Idempotency-Key required; choice = cr, fans or xp |
+| GET /fixtures | your next and live matches, with your side |
+| GET /me also returns | club name, XP needed, claim and streak status, next reward |
+| GET /squad also returns | morale, grades, injury and suspension |
+| GET /lineup | the XI and bench the server would field (4-3-3) |
+| GET /league | your group table with promotion, playoff and relegation zones |
+| GET /cup | your continent's LoC Cup rounds and results |
+| GET /ulc | ULC groups and knockout |
+| GET /competitions | one-line league, cup and ULC status for Home |
+| GET /results | last 20 finished matches and what they paid |
+| WS /live | live match feed and tactics, see below |
+| POST /discord/link | called by a Discord bot, HMAC signed |
+
+## The app (app/)
+React Native with Expo SDK 58. Screens: Login, Register, Home, Squad / Tactics / Staff, Live match, League / LoC Cup / ULC,
+and Talent / Stadium / Shop as "Coming soon". Lineups are read-only.
+
+**Checked so far:** the screen code was drawn in a browser with a small stand-in for React Native, against the real server.
+It has **not** yet been built by Expo or run on a phone. The `pg` driver has **not** been run either.
+
+**Check both on GitHub (works from a phone):** push this folder to a repository. The `test` workflow (Actions tab) runs the
+server tests on the real `pg` driver and builds the app with Expo.
+
+**Play it in Codespaces:** open a Codespace on the repository, wait for setup, run `bash scripts/preview.sh`, then open the
+forwarded port 3000. Matches kick off at fixed times (Asia: 11:00 UTC), and the Codespace must be running then.
+
+**On a phone with Expo Go:** `cd app && npm run setup`, then `EXPO_PUBLIC_API_URL=<server address> npx expo start --tunnel`.
+The server address must be reachable from the phone (in Codespaces, set port 3000 to public).
+
+## Not built yet
+- Buying freezes (needs store payments)
+- Daily talent reset refill, talent unlocking
+- Discord bot; general rate limiting
+
+## Starter kit (my choices)
+3 GK, 5 CB, 4 FB, 2 DM, 4 CM, 2 AM, 2 W, 3 ST. OVR is the average of visible attributes.
+One staff member per role. Names are generated from invented parts.
+
+## Match engine
+    node scripts/simulate.js 1000      # match statistics
+`createMatch(setup)` then `step()` at 20Hz, `submit(side, command)`, `snapshot()`.
+`replay(setup, inputs)` rebuilds a match. Replay is promised only on the same
+engineVersion and Node version. Commands: STRATEGY, TWEAK, SUB.
+
+## Running matches
+    npm run season -- 2027 1     # leagues for all continents and LoC Cup round 1
+    npm start                    # API plus live match server: plays matches at kickoff
+`npm run matches` plays due fixtures instantly instead. Use it for backfill only,
+never while the live server is running.
+
+## Bot takeover
+A new club takes over the lowest-placed free Terra bot in the running season and keeps its
+fixtures and table record (register returns `joinedLeague: true`). If no bot is free, the club
+waits for the next season.
+
+## Season rollover
+The live server checks every minute (`npm run rollover` does it by hand).
+1. Day 27, once league matches are done: playoffs are drawn (lower club hosts).
+2. Once playoffs are done: rank prizes (5+ matches in charge), promotion and relegation,
+   next season, LoC Cup round 1 and the ULC draw.
+3. After day 28: streak leaderboard payout.
+
+## ULC
+Top 4 human Apex managers per continent from the season before. 24 entrants: 6 groups of 4,
+then knockout on days 22, 25, 28. 16-23: knockout of 16 (best seeds). 8-15: knockout of 8.
+Fewer: not held. 450 XP a win.
+
+## WebSocket protocol (/live, JSON text)
+Send: `{type:"AUTH",token}`, `{type:"SUBSCRIBE",fixtureId}`,
+`{type:"COMMAND",fixtureId,command:{type:"STRATEGY"|"TWEAK",value}}` or `{type:"SUB",out,in}`.
+Receive: AUTHED, JOINED, FRAME (10 per second), EVENT, ACCEPTED, FULL_TIME, ERROR.
+Your side comes from your club, never from the message. Nothing is released during a VAR check.
+
+## Rewards
+League: division match CR and XP. LoC Cup: 300 XP a round and the approved prizes.
+Home club gets ticket income; the cup final gate is split.
+
+## Limits
+- ONE server instance only. A restart resumes live matches from the input log.
+- `server/realtime/ws.js` is a small in-house WebSocket server. Consider the `ws`
+  package and a TLS proxy before going public.
+- Not load-tested with many simultaneous matches or viewers.
+- `npm start` and the jobs were run here only with a test-only client, not `pg`.
+
+## Not built
+- World Cup, Quick Tourney, betting, transfers
+- User lineups, suspensions, injuries, offside, corners, throw-ins

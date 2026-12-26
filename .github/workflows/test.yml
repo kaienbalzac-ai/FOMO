@@ -1,0 +1,24 @@
+# Runs on every push: the server tests on the real pg driver, then a real Expo build of the app.
+name: test
+on: [push, workflow_dispatch]
+jobs:
+  server:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm install
+      - run: npm test
+        env: { REQUIRE_PG: '1' }
+  app:
+    runs-on: ubuntu-latest
+    defaults:
+      run: { working-directory: app }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm run setup
+      - run: npm run web
+      - run: npx expo export --platform android --output-dir dist-android

@@ -1,0 +1,15 @@
+{
+  "name": "fomo-app",
+  "private": true,
+  "main": "index.js",
+  "scripts": {
+    "setup": "npm install && npx expo install react-native-web react-dom @expo/metro-runtime expo-secure-store react-native-safe-area-context",
+    "web": "expo export --platform web",
+    "start": "expo start"
+  },
+  "dependencies": {
+    "expo": "~58.0.0",
+    "react": "19.3.0",
+    "react-native": "~0.88.0"
+  }
+}
