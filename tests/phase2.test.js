@@ -162,6 +162,13 @@ test('admin tools require a hidden role and safely grant rewards, inspect abilit
 
   await pool.query("UPDATE users SET role='ADMIN' WHERE id=$1", [admin.userId]);
   assert.deepStrictEqual((await call('/admin/access', { token: admin.token, method: 'GET' })).body, { available: true });
+  assert.strictEqual((await call('/admin/users?q=user', { token: recipient.token, method: 'GET' })).status, 403);
+  const foundUsers = await call('/admin/users?q=Club', { token: admin.token, method: 'GET' });
+  assert.strictEqual(foundUsers.status, 200);
+  assert.ok(foundUsers.body.users.some((user) => user.id === recipient.userId && user.club_name));
+  const foundPlayers = await call('/admin/players?q=Club', { token: admin.token, method: 'GET' });
+  assert.strictEqual(foundPlayers.status, 200);
+  assert.ok(foundPlayers.body.players.some((player) => player.username === recipient.username));
   const beforeFunds = Number((await pool.query('SELECT club_balance_cash FROM clubs WHERE user_id=$1', [recipient.userId])).rows[0].club_balance_cash);
   const fundsPath = `/admin/users/${recipient.userId}/funds`;
   const injected = await call(fundsPath, { token: admin.token, key: 'funds-once', body: { amount: 5000, reason: 'Launch fund' } });
@@ -195,6 +202,8 @@ test('admin tools require a hidden role and safely grant rewards, inspect abilit
   assert.strictEqual((await call(`/admin/players/${player.id}/hidden-abilities`, { token: recipient.token, method: 'GET' })).status, 403);
   const hidden = await call(`/admin/players/${player.id}/hidden-abilities`, { token: admin.token, method: 'GET' });
   assert.strictEqual(hidden.status, 200);
+  assert.strictEqual(hidden.body.playerId, player.id);
+  assert.ok(hidden.body.attributes && hidden.body.name);
   assert.deepStrictEqual(hidden.body.abilities, {
     consistency: hiddenBefore.consistency,
     important_matches: hiddenBefore.important_matches,

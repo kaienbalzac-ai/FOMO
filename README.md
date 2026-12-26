@@ -38,6 +38,8 @@ uses the real `pg` driver when available.
 | POST /admin/users/:id/grants | Admin-only; grant CR, XP, or a custom typed payload with `X-Idempotency-Key` and reason |
 | GET /admin/users/:id/grants | Admin-only; latest 100 personal grants |
 | GET /admin/players/:id/hidden-abilities | Admin-only; view hidden abilities without scouting |
+| GET /admin/users?q=... | Admin-only; search accounts by username or club |
+| GET /admin/players?q=... | Admin-only; search players by player, club, or manager name |
 | WS /live | live match feed and tactics, see below |
 | POST /discord/link | called by a Discord bot, HMAC signed |
 
@@ -54,6 +56,20 @@ Season 1 stays in `DRAFT` until the Admin start request. Starting it does not cl
 replace pre-launch users, clubs, or players. Currency and XP grants also write their normal
 ledgers; other grant types are recorded in `admin_grants` for future inventory/reward
 integration. Admin grants and privileged reads are recorded in `admin_audit_log`.
+
+## Admin dashboard
+
+The standalone Admin dashboard is served separately from the game client on port 4173.
+Run the API and dashboard in separate terminals:
+
+    DATABASE_URL=postgres:///fomo npm start
+    npm run admin
+
+Open **http://localhost:4173** (or the forwarded port 4173 in Codespaces). The dashboard
+proxies its API requests to `http://127.0.0.1:3000`, so no browser CORS setup is needed.
+Set `ADMIN_API_URL` to use a different API address, or `ADMIN_PORT` to change the dashboard
+port. Sign in with an existing account; only accounts with the `ADMIN` role can enter.
+Bootstrap the first Admin using the SQL command above.
 
 ## The app (app/)
 React Native with Expo SDK 58. Screens: Login, Register, Home, Squad / Tactics / Staff, Live match, League / LoC Cup / ULC,

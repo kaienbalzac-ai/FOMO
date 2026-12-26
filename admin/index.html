@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#101714">
+  <title>FOMO Admin</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <main class="shell">
+    <header class="brand">
+      <a class="wordmark" href="/" aria-label="FOMO Admin home"><span class="brand-mark">F</span> FOMO <span class="brand-divider">/</span> ADMIN</a>
+      <span class="environment"><span class="status-dot"></span> OPERATIONS CONSOLE</span>
+    </header>
+
+    <section id="login-panel" class="login-panel">
+      <p class="eyebrow">RESTRICTED ACCESS</p>
+      <h1>Sign in to Admin</h1>
+      <p class="muted">Use your FOMO account. Admin access is verified before the console opens.</p>
+      <form id="login-form" class="stack">
+        <label>Username<input name="username" autocomplete="username" required maxlength="32"></label>
+        <label>Password<input name="password" type="password" autocomplete="current-password" required maxlength="128"></label>
+        <button class="button primary" type="submit">Sign in <span aria-hidden="true">→</span></button>
+      </form>
+      <p id="login-message" class="message" role="alert" aria-live="polite"></p>
+    </section>
+
+    <section id="dashboard" hidden>
+      <div class="welcome-row">
+        <div>
+          <p class="eyebrow">FOMO MANAGEMENT</p>
+          <h1>Admin console</h1>
+          <p class="muted">Privileged tools for seasons, accounts, and player data.</p>
+        </div>
+        <div class="signed-in">
+          <span id="admin-identity"></span>
+          <button id="logout-button" class="button quiet" type="button">Sign out</button>
+        </div>
+      </div>
+
+      <section class="panel season-panel">
+        <div class="panel-heading">
+          <div>
+            <p class="eyebrow">01 / COMPETITION</p>
+            <h2>Season control</h2>
+          </div>
+          <span id="season-indicator" class="pill">Loading</span>
+        </div>
+        <div id="season-summary" class="season-summary muted">Loading season status…</div>
+        <div id="season-draft" class="season-actions" hidden>
+          <label>Season year<input id="season-year" type="number" min="2000" max="9999"></label>
+          <button id="create-draft-button" class="button secondary" type="button">Create Season 1 draft</button>
+        </div>
+        <button id="start-season-button" class="button primary" type="button" hidden>Start Season 1 <span aria-hidden="true">→</span></button>
+        <p id="season-message" class="message" role="status" aria-live="polite"></p>
+      </section>
+
+      <div class="grid">
+        <section class="panel">
+          <div class="panel-heading">
+            <div>
+              <p class="eyebrow">02 / PLAYER ECONOMY</p>
+              <h2>Admin grants</h2>
+            </div>
+            <span class="panel-icon" aria-hidden="true">＋</span>
+          </div>
+          <p class="muted">Send currency, XP, or a custom personal bonus. Every grant needs a reason.</p>
+          <form id="grant-search-form" class="search-row">
+            <label class="visually-hidden" for="grant-search">Find manager or club</label>
+            <input id="grant-search" placeholder="Search manager or club…" minlength="2" maxlength="64" required>
+            <button class="button secondary" type="submit">Find</button>
+          </form>
+          <div id="grant-search-results" class="result-list"></div>
+          <form id="grant-form" class="stack form-divider" hidden>
+            <p class="selected-target">Grant to <strong id="grant-target"></strong></p>
+            <label>Grant type
+              <select id="grant-type">
+                <option value="CR">Funds (CR)</option>
+                <option value="XP">Experience (XP)</option>
+                <option value="CUSTOM">Custom personal bonus</option>
+              </select>
+            </label>
+            <label id="grant-amount-label">Amount<input id="grant-amount" type="number" min="1" step="1" required></label>
+            <label id="custom-type-label" hidden>Bonus type<input id="custom-type" value="PERSONAL_BONUS" maxlength="32"></label>
+            <label id="payload-label" hidden>Bonus payload (JSON object)<textarea id="grant-payload" rows="3">{}</textarea></label>
+            <label>Reason note<textarea id="grant-reason" rows="2" maxlength="500" required placeholder="Why is this grant being issued?"></textarea></label>
+            <button class="button primary" type="submit">Issue grant <span aria-hidden="true">→</span></button>
+          </form>
+          <p id="grant-message" class="message" role="status" aria-live="polite"></p>
+          <div class="history">
+            <div class="subheading"><h3>Recent grant history</h3><span id="grant-history-count" class="muted"></span></div>
+            <div id="grant-history" class="history-list muted">Select a manager to view their grants.</div>
+          </div>
+        </section>
+
+        <section class="panel">
+          <div class="panel-heading">
+            <div>
+              <p class="eyebrow">03 / ACCOUNT ACCESS</p>
+              <h2>Role management</h2>
+            </div>
+            <span class="panel-icon" aria-hidden="true">⇄</span>
+          </div>
+          <p class="muted">Switch an account between PLAYER and ADMIN. The last Admin cannot be removed.</p>
+          <form id="role-search-form" class="search-row">
+            <label class="visually-hidden" for="role-search">Find manager or club</label>
+            <input id="role-search" placeholder="Search manager or club…" minlength="2" maxlength="64" required>
+            <button class="button secondary" type="submit">Find</button>
+          </form>
+          <div id="role-search-results" class="result-list"></div>
+          <p id="role-message" class="message" role="status" aria-live="polite"></p>
+        </section>
+
+        <section class="panel inspector-panel">
+          <div class="panel-heading">
+            <div>
+              <p class="eyebrow">04 / SCOUTING OVERRIDE</p>
+              <h2>Player inspector</h2>
+            </div>
+            <span class="panel-icon" aria-hidden="true">⌕</span>
+          </div>
+          <p class="muted">Read-only view of true ratings and hidden abilities. Looking up a player never changes scouting state.</p>
+          <form id="player-search-form" class="search-row">
+            <label class="visually-hidden" for="player-search">Find a player</label>
+            <input id="player-search" placeholder="Search player, club, or manager…" minlength="2" maxlength="64" required>
+            <button class="button secondary" type="submit">Find</button>
+          </form>
+          <div id="player-search-results" class="result-list"></div>
+          <div id="player-details" class="player-details" hidden></div>
+          <p id="player-message" class="message" role="status" aria-live="polite"></p>
+        </section>
+      </div>
+      <footer>FOMO ADMIN <span>·</span> All privileged actions are recorded.</footer>
+    </section>
+  </main>
+  <script src="/app.js" defer></script>
+</body>
+</html>

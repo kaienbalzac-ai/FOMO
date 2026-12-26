@@ -4,6 +4,7 @@
   "engines": { "node": ">=20" },
   "scripts": {
     "start": "node server/index.js",
+    "admin": "node scripts/admin.js",
     "test": "bash scripts/test.sh",
     "season": "node server/jobs/schedule-season.js",
     "matches": "node server/jobs/run-matches.js",

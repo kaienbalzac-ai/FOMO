@@ -93,6 +93,32 @@ async function listGrants(pool, userId) {
   return { grants: rows };
 }
 
+function searchTerm(value) {
+  const term = typeof value === 'string' ? value.trim() : '';
+  if (term.length < 2 || term.length > 64) throw new HttpError(400, 'BAD_SEARCH_QUERY');
+  return `%${term}%`;
+}
+
+async function searchUsers(pool, query) {
+  const pattern = searchTerm(query);
+  const { rows } = await pool.query(
+    `SELECT u.id, u.username, u.role, c.id AS club_id, c.name AS club_name
+       FROM users u LEFT JOIN clubs c ON c.user_id=u.id
+      WHERE u.username ILIKE $1 OR c.name ILIKE $1
+      ORDER BY u.username LIMIT 50`, [pattern]);
+  return { users: rows };
+}
+
+async function searchPlayers(pool, query) {
+  const pattern = searchTerm(query);
+  const { rows } = await pool.query(
+    `SELECT p.id, p.name, p.position, p.ovr, c.name AS club_name, u.username
+       FROM players p LEFT JOIN clubs c ON c.id=p.club_id LEFT JOIN users u ON u.id=c.user_id
+      WHERE p.name ILIKE $1 OR c.name ILIKE $1 OR u.username ILIKE $1
+      ORDER BY p.name LIMIT 50`, [pattern]);
+  return { players: rows };
+}
+
 async function setUserRole(pool, adminUserId, userId, requestedRole, now) {
   if (!UUID.test(userId)) throw new HttpError(400, 'BAD_USER_ID');
   if (!['PLAYER', 'ADMIN'].includes(requestedRole)) throw new HttpError(400, 'BAD_ROLE');
@@ -166,15 +192,22 @@ async function hiddenAbilities(pool, adminUserId, playerId, now) {
   return transaction(pool, async (db) => {
     await assertAdmin(db, adminUserId);
     const { rows } = await db.query(
-      `SELECT p.id, h.consistency, h.important_matches, h.injury_proneness, h.dirtiness, h.versatility
-         FROM players p JOIN player_hidden h ON h.player_id=p.id WHERE p.id=$1`, [playerId]);
+      `SELECT p.id, p.name, p.position, p.ovr, p.attributes, c.name AS club_name,
+              h.consistency, h.important_matches, h.injury_proneness, h.dirtiness, h.versatility
+         FROM players p JOIN player_hidden h ON h.player_id=p.id
+         LEFT JOIN clubs c ON c.id=p.club_id WHERE p.id=$1`, [playerId]);
     if (!rows.length) throw new HttpError(404, 'PLAYER_NOT_FOUND');
-    const { id, ...abilities } = rows[0];
+    const { id, name, position, ovr, attributes, club_name: clubName,
+      consistency, important_matches, injury_proneness, dirtiness, versatility } = rows[0];
     await writeAudit(db, adminUserId, 'HIDDEN_ABILITIES_VIEWED', { targetPlayerId: id }, now);
-    return { playerId: id, abilities };
+    return {
+      playerId: id, name, position, ovr, attributes, clubName,
+      abilities: { consistency, important_matches, injury_proneness, dirtiness, versatility },
+    };
   });
 }
 
 module.exports = {
-  issueGrant, listGrants, setUserRole, createFirstSeasonDraft, startFirstSeason, listSeasons, hiddenAbilities,
+  issueGrant, listGrants, searchUsers, searchPlayers, setUserRole, createFirstSeasonDraft,
+  startFirstSeason, listSeasons, hiddenAbilities,
 };

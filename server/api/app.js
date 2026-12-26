@@ -34,7 +34,8 @@ function parse(raw) {
 function createApp({ pool, now = () => new Date(), discordSecret = process.env.DISCORD_HMAC_SECRET }) {
   async function route(req, raw) {
     const at = now();
-    const path = `${req.method} ${req.url}`;
+    const pathname = new URL(req.url, 'http://localhost').pathname;
+    const path = `${req.method} ${pathname}`;
     if (path === 'POST /auth/register') return { status: 201, body: await auth.register(pool, parse(raw), at) };
     if (path === 'POST /auth/login') return { status: 200, body: await auth.login(pool, parse(raw), at) };
     if (path === 'POST /discord/link') {
@@ -50,6 +51,14 @@ function createApp({ pool, now = () => new Date(), discordSecret = process.env.D
     if (path === 'GET /admin/access') return { status: 200, body: { available: true } };
     if (path === 'GET /admin/seasons') {
       return { status: 200, body: await admin.listSeasons(pool) };
+    }
+    if (path === 'GET /admin/users') {
+      const query = new URL(req.url, 'http://localhost').searchParams.get('q');
+      return { status: 200, body: await admin.searchUsers(pool, query) };
+    }
+    if (path === 'GET /admin/players') {
+      const query = new URL(req.url, 'http://localhost').searchParams.get('q');
+      return { status: 200, body: await admin.searchPlayers(pool, query) };
     }
     if (path === 'POST /admin/seasons') {
       const body = await admin.createFirstSeasonDraft(pool, me.userId, parse(raw).year, at);
