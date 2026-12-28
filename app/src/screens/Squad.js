@@ -153,10 +153,8 @@ function PlayerProfileModal({ playerId, onClose, onRelease }) {
                 </Card>
 
                 <Card style={s.attributeCard}>
-                  <Row style={s.attributeHeading}>
-                    <T style={{ fontWeight: '700' }}>MAIN ATTRIBUTES</T>
-                    <Tabs small value={attribute} onChange={setAttribute} items={[['ability', 'Ability'], ['potential', 'Potential']]} />
-                  </Row>
+                  <T style={{ fontWeight: '700' }}>MAIN ATTRIBUTES</T>
+                  <Tabs small value={attribute} onChange={setAttribute} items={[['ability', 'Ability'], ['potential', 'Potential']]} />
                   <T style={s.attributeOverall}>{attribute === 'ability' ? player.ovr : player.potential}</T>
                   <Muted>{attribute === 'ability' ? 'Current ability' : 'Player potential'} · fully scouted</Muted>
                   <ScrollView style={s.attributeList} nestedScrollEnabled>
@@ -1043,7 +1041,13 @@ function Tactics({ squadPlayers }) {
       </Row>
       <Muted>{data.saved ? 'Saved tactic slot' : 'Unsaved slot · starts from your automatic XI'}</Muted>
       <Tabs small value={section} onChange={setSection}
-        items={['FORMATION', 'STYLE', 'INSTRUCTIONS', 'OPPOSITION', 'SET PIECES'].map((item) => [item, item])} />
+        items={[
+          ['FORMATION', 'FORM'],
+          ['STYLE', 'STYLE'],
+          ['INSTRUCTIONS', 'INSTR.'],
+          ['OPPOSITION', 'OPP.'],
+          ['SET PIECES', 'SET PIECES'],
+        ]} />
       {section === 'FORMATION' ? (
         <>
           <Tabs small value={phase} onChange={(value) => {
@@ -1427,7 +1431,6 @@ const s = StyleSheet.create({
   footTier: { height: 6, borderRadius: 3 },
   footLabel: { fontSize: 8, textAlign: 'center' },
   attributeCard: { padding: 10, gap: 5 },
-  attributeHeading: { justifyContent: 'space-between' },
   attributeOverall: { color: C.lime, fontSize: 24, fontWeight: '800' },
   attributeList: { maxHeight: 100 },
   attributeLine: { minHeight: 27, borderBottomWidth: 1, borderBottomColor: C.border },

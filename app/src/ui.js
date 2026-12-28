@@ -33,7 +33,7 @@ export function Tabs({ items, value, onChange, small }) {
       {items.map(([id, label]) => (
         <Pressable key={id} accessibilityRole="tab" accessibilityState={{ selected: id === value }} onPress={() => onChange(id)}
           style={[s.tab, id === value && (small ? s.tabSmallOn : s.tabOn)]}>
-          <T style={s.tabText} numberOfLines={1}>{label}</T>
+          <T style={small ? s.tabSmallText : s.tabText} numberOfLines={1}>{label}</T>
         </Pressable>
       ))}
     </Row>
@@ -78,6 +78,7 @@ const s = StyleSheet.create({
   tabOn: { backgroundColor: C.violet, borderColor: C.violet },
   tabSmallOn: { borderColor: C.lime },
   tabText: { fontSize: 12, fontWeight: '600' },
+  tabSmallText: { fontSize: 10, fontWeight: '600' },
   field: { gap: 6 },
   label: { fontWeight: '600' },
   input: { minHeight: 48, borderRadius: 10, borderWidth: 1, borderColor: C.border, backgroundColor: C.charcoal, color: C.white, paddingHorizontal: 12, fontSize: 16 },
