@@ -12,10 +12,10 @@ async function seedClub(db, clubId) {
   for (const p of generateSquad()) {
     const { rows } = await db.query(
       `INSERT INTO players(club_id, name, position, is_goalkeeper, ovr, attributes, avatar, preferred_foot, traits,
-                           preferred_foot_rating)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id`,
+                           preferred_foot_rating, potential)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING id`,
       [clubId, p.name, p.position, p.isGoalkeeper, p.ovr, JSON.stringify(p.attributes), JSON.stringify(p.avatar),
-        p.preferredFoot, JSON.stringify(p.traits), p.preferredFootRating]);
+        p.preferredFoot, JSON.stringify(p.traits), p.preferredFootRating, p.potential]);
     await db.query(
       `INSERT INTO player_hidden(player_id, consistency, important_matches, injury_proneness, dirtiness, versatility)
        VALUES ($1,$2,$3,$4,$5,$6)`,

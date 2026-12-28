@@ -1,9 +1,33 @@
 'use strict';
 const { transaction, HttpError } = require('./db');
+const { generatePlayerData } = require('../../shared/starter');
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const asNumber = (value) => Number(value ?? 0);
 const badRequest = () => new HttpError(400, 'BAD_RECRUITMENT_REQUEST');
+
+async function insertGeneratedPlayer(db, { clubId = null, name, position, ovr, age = 22, countryCode = 'GB', wageCr = 100 }, rng) {
+  const { attributes, hidden, potential } = generatePlayerData(position, ovr, rng);
+  const player = (await db.query(
+    `INSERT INTO players(club_id, name, position, is_goalkeeper, ovr, potential, attributes, age, country_code, wage_cr)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id`,
+    [clubId, name, position, position === 'GK', ovr, potential, JSON.stringify(attributes), age, countryCode, wageCr])).rows[0];
+  await db.query(
+    `INSERT INTO player_hidden(player_id, consistency, important_matches, injury_proneness, dirtiness, versatility)
+     VALUES ($1,$2,$3,$4,$5,$6)`,
+    [player.id, hidden.consistency, hidden.important_matches, hidden.injury_proneness, hidden.dirtiness, hidden.versatility]);
+  return player.id;
+}
+
+async function createFreeAgent(pool, details, rng) {
+  return transaction(pool, async (db) => {
+    const playerId = await insertGeneratedPlayer(db, details, rng);
+    await db.query(
+      `INSERT INTO recruitment_market(player_id, listing_type, asking_fee_cr) VALUES ($1,'FREE_AGENT',0)`,
+      [playerId]);
+    return playerId;
+  });
+}
 
 async function clubForUser(db, userId, lock = false) {
   const row = (await db.query(
@@ -306,6 +330,8 @@ async function createOffer(pool, userId, body) {
 }
 
 module.exports = {
+  insertGeneratedPlayer,
+  createFreeAgent,
   getRecruitment,
   getPlayerList,
   getReports,

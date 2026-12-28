@@ -3,6 +3,7 @@ const test = require('node:test');
 const assert = require('node:assert');
 const { createApp } = require('../server/api/app');
 const { createTestPool } = require('./support/pool');
+const { createFreeAgent } = require('../server/src/recruitment');
 
 let pool, server, base, n = 0;
 let clock = new Date('2027-01-02T12:00:00Z');
@@ -204,4 +205,63 @@ test('unscouted market players expose no exact abilities or potential', async ()
   })).body.players.find((player) => player.id === playerId);
   assert.deepEqual([fullyScouted.ovr, fullyScouted.potential, fullyScouted.attributes],
     [Number(stored.ovr), Number(stored.potential), stored.attributes]);
+});
+
+test('generated free agents include the full positional attribute set and hidden data', async () => {
+  const positionalAttributes = {
+    GK: ['agility','handling','kicking','reflexes','throwing','decisions','leadership','positioning','teamwork','strength'],
+    CB: ['aerial','crossing','dribbling','passing','shooting','tackling','technique','aggression','creativity','decisions','leadership','movement','positioning','teamwork','pace','stamina','strength'],
+    FB: ['aerial','crossing','dribbling','passing','shooting','tackling','technique','aggression','creativity','decisions','leadership','movement','positioning','teamwork','pace','stamina','strength'],
+    DM: ['aerial','crossing','dribbling','passing','shooting','tackling','technique','aggression','creativity','decisions','leadership','movement','positioning','teamwork','pace','stamina','strength'],
+    CM: ['aerial','crossing','dribbling','passing','shooting','tackling','technique','aggression','creativity','decisions','leadership','movement','positioning','teamwork','pace','stamina','strength'],
+    AM: ['aerial','crossing','dribbling','passing','shooting','tackling','technique','aggression','creativity','decisions','leadership','movement','positioning','teamwork','pace','stamina','strength'],
+    W: ['aerial','crossing','dribbling','passing','shooting','tackling','technique','aggression','creativity','decisions','leadership','movement','positioning','teamwork','pace','stamina','strength'],
+    ST: ['aerial','crossing','dribbling','passing','shooting','tackling','technique','aggression','creativity','decisions','leadership','movement','positioning','teamwork','pace','stamina','strength'],
+  };
+  const ids = [];
+  for (const [index, position] of Object.keys(positionalAttributes).entries()) {
+    ids.push(await createFreeAgent(pool, { name: `Position Agent ${index}`, position, ovr: 70 }));
+  }
+  const { rows } = await pool.query(
+    `SELECT p.position, p.ovr, p.potential, p.attributes, h.consistency, h.important_matches,
+            h.injury_proneness, h.dirtiness, h.versatility
+       FROM players p JOIN player_hidden h ON h.player_id=p.id
+      WHERE p.id=ANY($1::uuid[])`, [ids]);
+  assert.equal(rows.length, Object.keys(positionalAttributes).length);
+  for (const player of rows) {
+    assert.deepEqual(Object.keys(player.attributes).sort(), positionalAttributes[player.position].sort());
+    assert.ok(player.potential >= player.ovr && player.potential <= Math.min(99, player.ovr + 20));
+    for (const key of ['consistency','important_matches','injury_proneness','dirtiness','versatility']) {
+      assert.ok(player[key] >= 1 && player[key] <= 100);
+    }
+  }
+});
+
+test('new generated free agents persist complete positional and hidden data', async () => {
+  let draw = 0;
+  const rng = (max) => (draw += 1) % max;
+  const ids = [];
+  for (let index = 0; index < 12; index += 1) {
+    ids.push(await createFreeAgent(pool, {
+      name: `Generated Agent ${index}`, position: index === 0 ? 'GK' : 'ST', ovr: 70,
+    }, rng));
+  }
+  const { rows } = await pool.query(
+    `SELECT p.position, p.ovr, p.potential, p.attributes, h.consistency, h.important_matches,
+            h.injury_proneness, h.dirtiness, h.versatility
+       FROM players p JOIN player_hidden h ON h.player_id=p.id
+      WHERE p.id=ANY($1::uuid[])`, [ids]);
+  assert.equal(rows.length, ids.length);
+  for (const player of rows) {
+    const expected = player.position === 'GK'
+      ? ['agility','handling','kicking','reflexes','throwing','decisions','leadership','positioning','teamwork','strength']
+      : ['aerial','crossing','dribbling','passing','shooting','tackling','technique','aggression','creativity','decisions',
+        'leadership','movement','positioning','teamwork','pace','stamina','strength'];
+    assert.deepEqual(Object.keys(player.attributes).sort(), expected.sort());
+    assert.ok(player.potential >= player.ovr && player.potential <= Math.min(99, player.ovr + 20));
+    for (const key of ['consistency','important_matches','injury_proneness','dirtiness','versatility']) {
+      assert.ok(player[key] >= 1 && player[key] <= 100);
+    }
+  }
+  assert.ok(new Set(rows.filter((player) => player.position === 'ST').map((player) => player.potential)).size > 1);
 });
