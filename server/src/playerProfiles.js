@@ -18,7 +18,7 @@ function forViewer(row) {
 async function listPlayers(db, userId, now) {
   const { rows } = await db.query(
     `SELECT ${PLAYER_FIELDS}
-       FROM players p JOIN clubs c ON c.id=p.club_id
+       FROM players p LEFT JOIN clubs c ON c.id=p.club_id
       WHERE c.user_id IS DISTINCT FROM $1
       ORDER BY p.name, p.id LIMIT 100`, [userId, now.toISOString()]);
   return { players: rows.map(forViewer) };
@@ -26,7 +26,7 @@ async function listPlayers(db, userId, now) {
 
 async function playerProfile(db, userId, playerId, now) {
   const { rows } = await db.query(
-    `SELECT ${PLAYER_FIELDS} FROM players p JOIN clubs c ON c.id=p.club_id WHERE p.id=$3`,
+    `SELECT ${PLAYER_FIELDS} FROM players p LEFT JOIN clubs c ON c.id=p.club_id WHERE p.id=$3`,
     [userId, now.toISOString(), playerId]);
   if (!rows.length) throw new HttpError(404, 'PLAYER_NOT_FOUND');
   return forViewer(rows[0]);

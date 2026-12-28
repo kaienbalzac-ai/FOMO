@@ -32,6 +32,7 @@ const AVATAR_PARTS = { background: 8, head: 10, expression: 10, hair: 20, beard:
 
 const pick = (rng, list) => list[rng(list.length)];
 const between = (rng, min, max) => min + rng(max - min + 1);
+const minimumWageCr = (ovr) => Math.max(5000, Math.floor(ovr / 5) * 5000);
 
 function makeName(rng, used) {
   let name;
@@ -77,12 +78,14 @@ function generateSquad(rng = (n) => crypto.randomInt(n)) {
   const used = new Set();
   return Object.entries(composition).flatMap(([position, count]) => Array.from({ length: count }, () => {
     const ovr = between(rng, ovrRange[0], ovrRange[1]);
+    const name = makeName(rng, used);
+    const attributes = makeAttributes(rng, position, ovr);
+    const hidden = Object.fromEntries(HIDDEN.map((k) => [k, between(rng, 20, 80)]));
+    const avatar = Object.fromEntries(Object.entries(AVATAR_PARTS).map(([k, n]) => [k, rng(n)]));
     return {
-      name: makeName(rng, used), position, isGoalkeeper: position === 'GK', ovr,
-      potential: Math.min(99, ovr + between(rng, 0, 20)),
-      attributes: makeAttributes(rng, position, ovr),
-      hidden: Object.fromEntries(HIDDEN.map((k) => [k, between(rng, 20, 80)])),
-      avatar: Object.fromEntries(Object.entries(AVATAR_PARTS).map(([k, n]) => [k, rng(n)])),
+      name, position, isGoalkeeper: position === 'GK', ovr,
+      potential: Math.min(99, ovr + (hidden.versatility % 21)),
+      attributes, hidden, avatar,
     };
   }));
 }
@@ -94,4 +97,4 @@ function generateStaff(rng = (n) => crypto.randomInt(n)) {
     { role, tier: 1, name: makeName(rng, used), salaryCr: min + rng((max - min) / 1000 + 1) * 1000 }));
 }
 
-module.exports = { generateSquad, generateFreeAgent, generateStaff };
+module.exports = { generateSquad, generateFreeAgent, generateStaff, minimumWageCr };

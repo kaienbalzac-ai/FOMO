@@ -1,25 +1,32 @@
 'use strict';
-const { generateSquad, generateStaff } = require('../../shared/starter');
+const { generateSquad, generateStaff, minimumWageCr } = require('../../shared/starter');
 const { config } = require('../../shared/rules');
 const { transaction, HttpError } = require('./db');
 
 // Used for new human clubs and for bot clubs. Runs inside the caller's transaction.
 async function seedClub(db, clubId) {
   for (const p of generateSquad()) {
-    const { rows } = await db.query(
-      `INSERT INTO players(club_id, name, position, is_goalkeeper, ovr, potential, attributes, avatar)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`,
-      [clubId, p.name, p.position, p.isGoalkeeper, p.ovr, p.potential,
-        JSON.stringify(p.attributes), JSON.stringify(p.avatar)]);
-    await db.query(
-      `INSERT INTO player_hidden(player_id, consistency, important_matches, injury_proneness, dirtiness, versatility)
-       VALUES ($1,$2,$3,$4,$5,$6)`,
-      [rows[0].id, p.hidden.consistency, p.hidden.important_matches, p.hidden.injury_proneness, p.hidden.dirtiness, p.hidden.versatility]);
+    await storePlayer(db, clubId, p);
   }
   for (const s of generateStaff()) {
     await db.query('INSERT INTO staff(club_id, role, tier, name, salary_cr) VALUES ($1,$2,$3,$4,$5)',
       [clubId, s.role, s.tier, s.name, s.salaryCr]);
   }
+}
+
+async function storePlayer(db, clubId, player, existingId) {
+  const playerId = existingId ?? (await db.query(
+    `INSERT INTO players(club_id, name, position, is_goalkeeper, ovr, potential, minimum_wage_cr, attributes, avatar)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id`,
+    [clubId, player.name, player.position, player.isGoalkeeper, player.ovr, player.potential,
+      minimumWageCr(player.ovr),
+      JSON.stringify(player.attributes), JSON.stringify(player.avatar)])).rows[0].id;
+  await db.query(
+    `INSERT INTO player_hidden(player_id, consistency, important_matches, injury_proneness, dirtiness, versatility)
+     VALUES ($1,$2,$3,$4,$5,$6)`,
+    [playerId, player.hidden.consistency, player.hidden.important_matches, player.hidden.injury_proneness,
+      player.hidden.dirtiness, player.hidden.versatility]);
+  return playerId;
 }
 
 // Never joins player_hidden
@@ -62,9 +69,14 @@ async function releasePlayer(pool, userId, playerId) {
     if (player.is_goalkeeper && rows[0].keepers <= config.squad.minGoalkeepers) {
       throw new HttpError(409, 'MIN_GOALKEEPERS');
     }
-    await db.query('UPDATE players SET club_id=NULL WHERE id=$1', [player.id]);
+    const released = (await db.query(
+      'UPDATE players SET club_id=NULL WHERE id=$1 RETURNING ovr', [player.id])).rows[0];
+    await db.query(
+      `INSERT INTO market_listings(player_id, asking_fee_cr)
+       VALUES ($1,$2) ON CONFLICT (player_id) DO NOTHING`,
+      [player.id, Math.max(100000, released.ovr * 10000)]);
     return { released: true, playerId: player.id };
   });
 }
 
-module.exports = { seedClub, getSquad, getSquadLimit, releasePlayer };
+module.exports = { seedClub, storePlayer, getSquad, getSquadLimit, releasePlayer };

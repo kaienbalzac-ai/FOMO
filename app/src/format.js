@@ -49,5 +49,12 @@ const ERRORS = {
   MIN_SQUAD_SIZE: 'Keep at least 18 players in your squad.',
   MIN_GOALKEEPERS: 'Keep at least 2 goalkeepers in your squad.',
   PLAYER_BUSY: 'This player is busy with a task.',
+  SCOUT_BUSY: 'Your scout is already working on a report.',
+  NO_SCOUT: 'Your club does not have a scout.',
+  SQUAD_FULL: 'Release a player before signing another.',
+  INSUFFICIENT_FUNDS: 'Your club does not have enough CR for this offer.',
+  BAD_OFFER_AMOUNT: 'Enter a valid offer amount.',
+  PLAYER_NOT_LISTED: 'This player is no longer on the market.',
+  OFFER_ALREADY_PENDING: 'You already have a pending offer for this player.',
 };
 export const errorText = (code) => ERRORS[code] ?? 'Something went wrong. Try again.';

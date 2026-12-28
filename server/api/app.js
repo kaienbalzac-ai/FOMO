@@ -7,6 +7,7 @@ const { getSquad, getSquadLimit, releasePlayer } = require('../src/squad');
 const tasks = require('../src/tasks');
 const scouting = require('../src/scouting');
 const playerProfiles = require('../src/playerProfiles');
+const market = require('../src/market');
 const views = require('../src/views');
 const { talentPoints } = require('../src/progression');
 const { HttpError } = require('../src/db');
@@ -117,6 +118,18 @@ function createApp({ pool, now = () => new Date(), discordSecret = process.env.D
         body: { players: await views.squadView(pool, me.userId, at), staff, squadLimit: await getSquadLimit(pool, me.userId) },
       };
     }
+    if (path === 'GET /market') return { status: 200, body: await market.marketView(pool, me.userId, at) };
+    if (path === 'GET /market/offers') return { status: 200, body: await market.offersView(pool, me.userId) };
+    const offer = /^POST \/market\/players\/([0-9a-f-]{36})\/offers$/i.exec(path);
+    if (offer) {
+      const { amountCr } = parse(raw);
+      const result = await market.submitOffer(pool, me.userId, offer[1], amountCr, at);
+      return { status: result.status === 'PENDING' ? 202 : 200, body: result };
+    }
+    const withdraw = /^DELETE \/market\/offers\/(\d+)$/.exec(path);
+    if (withdraw) return { status: 200, body: await market.withdrawOffer(pool, me.userId, withdraw[1], at) };
+    const accept = /^POST \/market\/offers\/(\d+)\/accept$/.exec(path);
+    if (accept) return { status: 200, body: await market.acceptOffer(pool, me.userId, accept[1], at) };
     if (path === 'GET /players') {
       return { status: 200, body: await playerProfiles.listPlayers(pool, me.userId, at) };
     }

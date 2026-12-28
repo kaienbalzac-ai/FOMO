@@ -4,6 +4,7 @@ const assert = require('node:assert');
 const { createApp } = require('../server/api/app');
 const { createTestPool } = require('./support/pool');
 const { generateFreeAgent } = require('../shared/starter');
+const { createSeason, scheduleLeagues } = require('../server/src/schedule');
 
 let pool, server, base, clock = new Date('2042-01-02T12:00:00Z'), serial = 0;
 
@@ -177,4 +178,70 @@ test('squad capacity includes unlocked slot talents and player release enforces 
   assert.deepStrictEqual([blocked.status, blocked.body.error], [409, 'MIN_SQUAD_SIZE']);
   squad = (await call('/squad', { token: user.token })).body;
   assert.deepStrictEqual(squad.squadLimit, { used: 18, max: 26 });
+});
+
+test('season market listings support bot transfers, ledger settlement and offer withdrawal', async () => {
+  const buyer = await createUser();
+  const season = await createSeason(pool, 2042, 1);
+  await scheduleLeagues(pool, season, 'ASIA');
+  const market = await call('/market', { token: buyer.token });
+  assert.strictEqual(market.status, 200);
+  assert.ok(market.body.players.length > 0);
+  assert.strictEqual(market.body.loans, 'COMING_SOON');
+
+  const freeAgent = market.body.players.find((player) => !player.sellerIsBot && !player.sellerClubId);
+  assert.ok(freeAgent);
+  const freeAgentProfile = await call(`/players/${freeAgent.id}`, { token: buyer.token });
+  assert.deepStrictEqual([freeAgentProfile.status, freeAgentProfile.body.ovr,
+    freeAgentProfile.body.potential, freeAgentProfile.body.attributes], [200, null, null, null]);
+  const storedFreeAgent = await pool.query(
+    `SELECT p.position, p.attributes, count(h.player_id)::int AS hidden_rows
+       FROM players p LEFT JOIN player_hidden h ON h.player_id=p.id
+      WHERE p.id=$1 GROUP BY p.id`, [freeAgent.id]);
+  assert.strictEqual(storedFreeAgent.rows[0].hidden_rows, 1);
+  assert.strictEqual(Object.keys(storedFreeAgent.rows[0].attributes).length,
+    storedFreeAgent.rows[0].position === 'GK' ? 10 : 17);
+
+  const botListing = market.body.players.find((player) => player.sellerIsBot);
+  assert.ok(botListing);
+  assert.deepStrictEqual([botListing.ovr, botListing.potential, botListing.attributes], [null, null, null]);
+  const sellerClubId = (await pool.query('SELECT club_id FROM players WHERE id=$1', [botListing.id])).rows[0].club_id;
+  const hiddenOverall = (await pool.query('SELECT ovr FROM players WHERE id=$1', [botListing.id])).rows[0].ovr;
+  assert.strictEqual(botListing.wageDemandCr, Math.floor(hiddenOverall / 5) * 5000);
+  const atAsk = { amountCr: botListing.askingFeeCr };
+
+  const fullAttempt = await call(`/market/players/${botListing.id}/offers`, {
+    token: buyer.token, method: 'POST', body: atAsk,
+  });
+  assert.deepStrictEqual([fullAttempt.status, fullAttempt.body.error], [409, 'SQUAD_FULL']);
+
+  const squad = (await call('/squad', { token: buyer.token })).body.players;
+  const released = await call(`/players/${squad.find((player) => player.position !== 'GK').id}`, {
+    token: buyer.token, method: 'DELETE',
+  });
+  assert.strictEqual(released.status, 200);
+  const seller = await createUser();
+  const pendingPlayer = (await call('/squad', { token: seller.token })).body.players[0];
+  await pool.query('INSERT INTO market_listings(player_id, asking_fee_cr) VALUES ($1,200000)', [pendingPlayer.id]);
+  const pending = await call(`/market/players/${pendingPlayer.id}/offers`, {
+    token: buyer.token, method: 'POST', body: { amountCr: 199999 },
+  });
+  assert.deepStrictEqual([pending.status, pending.body.status], [202, 'PENDING']);
+  const withdrawn = await call(`/market/offers/${pending.body.id}`, { token: buyer.token, method: 'DELETE' });
+  assert.deepStrictEqual([withdrawn.status, withdrawn.body.status], [200, 'WITHDRAWN']);
+
+  const transferred = await call(`/market/players/${botListing.id}/offers`, {
+    token: buyer.token, method: 'POST', body: atAsk,
+  });
+  assert.deepStrictEqual([transferred.status, transferred.body.status], [200, 'ACCEPTED']);
+  const moved = await pool.query('SELECT club_id FROM players WHERE id=$1', [botListing.id]);
+  assert.strictEqual(moved.rows[0].club_id,
+    (await pool.query('SELECT id FROM clubs WHERE user_id=$1', [buyer.userId])).rows[0].id);
+  const replacement = await pool.query(
+    `SELECT count(*)::int AS players FROM players WHERE club_id=$1`,
+    [sellerClubId]);
+  assert.strictEqual(replacement.rows[0].players, 25);
+  assert.ok((await pool.query(
+    `SELECT 1 FROM cr_ledger WHERE club_id=$1 AND amount=-$2::bigint`,
+    [(await pool.query('SELECT id FROM clubs WHERE user_id=$1', [buyer.userId])).rows[0].id, botListing.askingFeeCr])).rows.length);
 });

@@ -3,6 +3,7 @@ const crypto = require('node:crypto');
 const { config } = require('../../shared/rules');
 const { transaction } = require('./db');
 const { seedClub } = require('./squad');
+const { listSeasonPlayers } = require('./market');
 
 const GROUP = config.pyramid.clubsPerGroup;
 const DIVISIONS = config.pyramid.divisions; // Apex first
@@ -112,6 +113,7 @@ async function scheduleLeaguesInTransaction(db, seasonId, continentId) {
       leagues++;
     }
   }
+  await listSeasonPlayers(db, seasonId, continentId);
   return leagues;
 }
 

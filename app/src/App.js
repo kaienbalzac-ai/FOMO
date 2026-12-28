@@ -13,9 +13,10 @@ import Squad from './screens/Squad';
 import Competitions from './screens/Competitions';
 import Live from './screens/Live';
 import Locked from './screens/Locked';
+import Market from './screens/Market';
 
-const NAV = [['home', 'HOME'], ['squad', 'SQUAD'], ['talent', 'TALENT'], ['stadium', 'STADIUM'], ['shop', 'SHOP']];
-const LOCKED = { talent: 'Talent', stadium: 'Stadium', shop: 'Shop' };
+const NAV = [['home', 'HOME'], ['squad', 'SQUAD'], ['talent', 'TALENT'], ['stadium', 'STADIUM'], ['shop', 'MARKET']];
+const LOCKED = { talent: 'Talent', stadium: 'Stadium' };
 
 export default function App() {
   const [token, setToken] = useState(undefined); // undefined = still reading storage
@@ -67,6 +68,7 @@ export default function App() {
   if (token === undefined) screen = <View style={s.splash}><T style={s.logo}>FOMO</T></View>;
   else if (!token) screen = route.name === 'register' ? <Register /> : <Login />;
   else if (route.name === 'squad') screen = <Squad />;
+  else if (route.name === 'shop') screen = <Market />;
   else if (route.name === 'competitions') screen = <Competitions initial={route.tab} />;
   else if (route.name === 'live') screen = <Live key={route.fixtureId} fixtureId={route.fixtureId} />;
   else if (LOCKED[route.name]) screen = <Locked name={LOCKED[route.name]} />;
