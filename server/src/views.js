@@ -57,7 +57,7 @@ function moraleOn(value, from, date) {
 
 async function squadView(db, userId, now) {
   const players = await rows(db,
-    `SELECT p.id, p.name, p.position, p.ovr, p.attributes, p.avatar, p.morale, p.energy,
+    `SELECT p.id, p.name, p.position, p.ovr, p.potential, p.attributes, p.avatar, p.morale, p.energy,
             p.morale_date::text AS morale_date, p.injured_until_utc, p.suspended_matches,
             t.task_type AS active_task, t.finishes_at AS task_finishes_at
        FROM players p JOIN clubs c ON c.id = p.club_id

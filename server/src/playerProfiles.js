@@ -1,7 +1,7 @@
 'use strict';
 const { HttpError } = require('./db');
 
-const PLAYER_FIELDS = `p.id, p.name, p.position, p.ovr, NULL::int AS potential, p.attributes, c.name AS club_name,
+const PLAYER_FIELDS = `p.id, p.name, p.position, p.ovr, p.potential, p.attributes, c.name AS club_name,
   (c.user_id=$1 OR EXISTS (
     SELECT 1 FROM scouting_jobs j JOIN staff s ON s.id=j.scout_id
       WHERE j.player_id=p.id AND s.club_id IN (SELECT id FROM clubs WHERE user_id=$1)

@@ -57,6 +57,21 @@ function makeAttributes(rng, position, ovr) {
   return attrs;
 }
 
+function generateFreeAgent(position, rng = (n) => crypto.randomInt(n)) {
+  if (!Object.hasOwn(PROFILE, position)) throw new RangeError(`Unknown position: ${position}`);
+  const ovr = between(rng, config.newClub.ovrRange[0], config.newClub.ovrRange[1]);
+  return {
+    name: makeName(rng, new Set()),
+    position,
+    isGoalkeeper: position === 'GK',
+    ovr,
+    potential: Math.min(99, ovr + between(rng, 0, 20)),
+    attributes: makeAttributes(rng, position, ovr),
+    hidden: Object.fromEntries(HIDDEN.map((k) => [k, between(rng, 20, 80)])),
+    avatar: Object.fromEntries(Object.entries(AVATAR_PARTS).map(([k, n]) => [k, rng(n)])),
+  };
+}
+
 function generateSquad(rng = (n) => crypto.randomInt(n)) {
   const { composition, ovrRange } = config.newClub;
   const used = new Set();
@@ -64,6 +79,7 @@ function generateSquad(rng = (n) => crypto.randomInt(n)) {
     const ovr = between(rng, ovrRange[0], ovrRange[1]);
     return {
       name: makeName(rng, used), position, isGoalkeeper: position === 'GK', ovr,
+      potential: Math.min(99, ovr + between(rng, 0, 20)),
       attributes: makeAttributes(rng, position, ovr),
       hidden: Object.fromEntries(HIDDEN.map((k) => [k, between(rng, 20, 80)])),
       avatar: Object.fromEntries(Object.entries(AVATAR_PARTS).map(([k, n]) => [k, rng(n)])),
@@ -78,4 +94,4 @@ function generateStaff(rng = (n) => crypto.randomInt(n)) {
     { role, tier: 1, name: makeName(rng, used), salaryCr: min + rng((max - min) / 1000 + 1) * 1000 }));
 }
 
-module.exports = { generateSquad, generateStaff };
+module.exports = { generateSquad, generateFreeAgent, generateStaff };

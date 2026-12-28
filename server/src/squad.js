@@ -5,9 +5,10 @@ const { generateSquad, generateStaff } = require('../../shared/starter');
 async function seedClub(db, clubId) {
   for (const p of generateSquad()) {
     const { rows } = await db.query(
-      `INSERT INTO players(club_id, name, position, is_goalkeeper, ovr, attributes, avatar)
-       VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id`,
-      [clubId, p.name, p.position, p.isGoalkeeper, p.ovr, JSON.stringify(p.attributes), JSON.stringify(p.avatar)]);
+      `INSERT INTO players(club_id, name, position, is_goalkeeper, ovr, potential, attributes, avatar)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`,
+      [clubId, p.name, p.position, p.isGoalkeeper, p.ovr, p.potential,
+        JSON.stringify(p.attributes), JSON.stringify(p.avatar)]);
     await db.query(
       `INSERT INTO player_hidden(player_id, consistency, important_matches, injury_proneness, dirtiness, versatility)
        VALUES ($1,$2,$3,$4,$5,$6)`,

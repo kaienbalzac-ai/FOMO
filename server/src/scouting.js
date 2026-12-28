@@ -47,16 +47,16 @@ async function report(pool, userId, reportId, now) {
   await transaction(pool, (db) => completeDueJobs(db, userId, now));
   const { rows } = await pool.query(
     `SELECT j.id, j.player_id, j.started_at, j.finishes_at, j.status, j.completed_at,
-            p.name, p.position, p.ovr, p.attributes
+            p.name, p.position, p.ovr, p.potential, p.attributes
        FROM scouting_jobs j JOIN staff s ON s.id=j.scout_id
        JOIN clubs c ON c.id=s.club_id JOIN players p ON p.id=j.player_id
       WHERE j.id=$1 AND c.user_id=$2`, [reportId, userId]);
   const found = rows[0];
   if (!found) throw new HttpError(404, 'REPORT_NOT_FOUND');
-  const { name, position, ovr, attributes, ...job } = found;
+  const { name, position, ovr, potential, attributes, ...job } = found;
   return {
     ...job,
-    ...(job.status === 'COMPLETED' && { player: { id: job.player_id, name, position, ovr, attributes } }),
+    ...(job.status === 'COMPLETED' && { player: { id: job.player_id, name, position, ovr, potential, attributes } }),
   };
 }
 

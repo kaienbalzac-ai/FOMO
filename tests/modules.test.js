@@ -3,6 +3,7 @@ const test = require('node:test');
 const assert = require('node:assert');
 const { createApp } = require('../server/api/app');
 const { createTestPool } = require('./support/pool');
+const { generateFreeAgent } = require('../shared/starter');
 
 let pool, server, base, clock = new Date('2042-01-02T12:00:00Z'), serial = 0;
 
@@ -121,4 +122,31 @@ test('unscouted player lists and profiles redact exact overall, potential and at
   const profile = await call(`/players/${target.id}`, { token: viewer.token });
   assert.deepStrictEqual([profile.status, profile.body.ovr, profile.body.potential, profile.body.attributes],
     [200, null, null, null]);
+});
+
+test('free agent generation includes positional attributes, hidden data and bounded potential', () => {
+  let seed = 0;
+  const rng = (n) => (seed++ % n);
+  for (const position of ['GK', 'CB', 'FB', 'DM', 'CM', 'AM', 'W', 'ST']) {
+    const player = generateFreeAgent(position, rng);
+    assert.strictEqual(player.position, position);
+    assert.strictEqual(Object.keys(player.attributes).length, position === 'GK' ? 10 : 17);
+    assert.ok(player.potential >= player.ovr && player.potential <= Math.min(99, player.ovr + 20));
+    assert.deepStrictEqual(Object.keys(player.hidden).sort(),
+      ['consistency', 'dirtiness', 'important_matches', 'injury_proneness', 'versatility']);
+  }
+});
+
+test('seeded players have backfilled potential and hidden rows', async () => {
+  const user = await createUser();
+  const result = await pool.query(
+    `SELECT p.ovr, p.potential, count(h.player_id)::int AS hidden_rows
+       FROM players p JOIN clubs c ON c.id=p.club_id
+       LEFT JOIN player_hidden h ON h.player_id=p.id
+      WHERE c.user_id=$1 GROUP BY p.id`, [user.userId]);
+  assert.strictEqual(result.rows.length, 25);
+  for (const player of result.rows) {
+    assert.ok(player.potential >= player.ovr && player.potential <= Math.min(99, player.ovr + 20));
+    assert.strictEqual(player.hidden_rows, 1);
+  }
 });
