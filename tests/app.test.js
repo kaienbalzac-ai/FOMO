@@ -18,6 +18,21 @@ test('app: formatting', async () => {
   assert.strictEqual(f.rewardText({ cr: 200000, freezes: 1 }), '200,000 CR + 1 freeze');
 });
 
+test('every squad and recruitment error has a clear app message', async () => {
+  const f = await load('format.js');
+  const files = ['../server/src/squad.js', '../server/src/recruitment.js'];
+  const codes = new Set();
+  for (const file of files) {
+    const source = fs.readFileSync(path.join(__dirname, file), 'utf8');
+    for (const [, code] of source.matchAll(/new HttpError\(\s*\d+\s*,\s*'([A-Z][A-Z0-9_]*)'/g)) codes.add(code);
+  }
+  assert.ok(codes.size > 0);
+  for (const code of codes) {
+    const message = f.errorText(code);
+    assert.ok(message && message !== code && message !== 'Something went wrong. Try again.', code);
+  }
+});
+
 test('squad release uses a web-compatible confirmation and explicitly posts', () => {
   const source = fs.readFileSync(path.join(__dirname, '../app/src/screens/Squad.js'), 'utf8');
   assert.match(source, /<Modal\b/);
