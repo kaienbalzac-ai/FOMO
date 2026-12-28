@@ -47,7 +47,7 @@ export default function Home() {
             : <T style={s.clubLogoText}>FC</T>}
         </View>
         <View style={s.clubText}>
-          <T style={s.clubName} numberOfLines={1}>{me.data?.clubName ?? 'Your Club'}</T>
+          <T style={s.clubName} numberOfLines={1}>{me.data?.clubName ?? (me.data ? 'Club' : 'Loading club…')}</T>
           <Muted>CLUB HUB</Muted>
         </View>
         <Pressable accessibilityRole="button" accessibilityLabel="Club settings" onPress={() => go('settings')} style={s.settings}>
@@ -59,7 +59,7 @@ export default function Home() {
         {MENU.map((item) => {
           const detail = item.id === 'finance' && me.data
             ? `${num(me.data.cr)} CR available`
-            : item.id === 'squad' && players.length
+            : item.id === 'squad' && squad.data && tactics.data
               ? `${idle} idle player${idle === 1 ? '' : 's'}`
               : null;
           return <MenuCard key={item.id} item={item} detail={detail} onPress={() => go(item.id)} />;
