@@ -189,6 +189,8 @@ function createApp({ pool, now = () => new Date(), discordSecret = process.env.D
     if (path === 'POST /recruitment/agreements') {
       return recruitment.createAgreement(pool, me.userId, parse(raw));
     }
+    const cancelAgreement = /^POST \/recruitment\/agreements\/([0-9a-f-]{36})\/cancel$/i.exec(path);
+    if (cancelAgreement) return recruitment.cancelAgreement(pool, me.userId, cancelAgreement[1]);
     if (path === 'POST /recruitment/offers') {
       return recruitment.createOffer(pool, me.userId, parse(raw));
     }

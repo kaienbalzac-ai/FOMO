@@ -421,3 +421,43 @@ test('pending offers can be withdrawn, loans are unavailable, and wages cannot u
   assert.equal(listedAgent.wageCr, 560);
   assert.equal(listedAgent.minimumWageCr, 560);
 });
+
+test('signing a free agent cancels competing agreements and pending agreements can be cancelled', async () => {
+  const firstClub = await newUser();
+  const secondClub = await newUser();
+  const firstSquad = (await call('/squad', { token: firstClub.token, method: 'GET' })).body.players;
+  const outfield = firstSquad.find((candidate) => candidate.position !== 'GK');
+  assert.equal((await call(`/squad/players/${outfield.id}/release`, { token: firstClub.token })).status, 200);
+  const playerId = await createFreeAgent(pool, { name: 'Agreed Free Agent', position: 'ST', ovr: 56 });
+  const player = (await pool.query(
+    'SELECT ovr, wage_cr, price_factor FROM players WHERE id=$1', [playerId])).rows[0];
+  const wageCr = Math.max(100, Math.round(Number(player.ovr) * 10 * Number(player.price_factor)),
+    Number(player.wage_cr));
+
+  const first = await call('/recruitment/agreements', {
+    token: firstClub.token, body: { playerId, wageCr },
+  });
+  const competing = await call('/recruitment/agreements', {
+    token: secondClub.token, body: { playerId, wageCr },
+  });
+  assert.equal(first.status, 201);
+  assert.equal(competing.status, 201);
+  assert.equal((await call(`/recruitment/agreements/${first.body.id}/complete`, { token: firstClub.token })).status, 200);
+  assert.equal((await pool.query(
+    'SELECT status FROM provisional_agreements WHERE id=$1', [competing.body.id])).rows[0].status, 'CANCELLED');
+  assert.equal((await call('/recruitment', { token: secondClub.token, method: 'GET' }))
+    .body.provisionalAgreements.length, 0);
+
+  const otherPlayer = await createFreeAgent(pool, { name: 'Cancel Free Agent', position: 'ST', ovr: 56 });
+  const otherData = (await pool.query(
+    'SELECT ovr, wage_cr, price_factor FROM players WHERE id=$1', [otherPlayer])).rows[0];
+  const otherWage = Math.max(100, Math.round(Number(otherData.ovr) * 10 * Number(otherData.price_factor)),
+    Number(otherData.wage_cr));
+  const agreement = await call('/recruitment/agreements', {
+    token: secondClub.token, body: { playerId: otherPlayer, wageCr: otherWage },
+  });
+  const cancelled = await call(`/recruitment/agreements/${agreement.body.id}/cancel`, {
+    token: secondClub.token,
+  });
+  assert.deepEqual([cancelled.status, cancelled.body.status], [200, 'CANCELLED']);
+});

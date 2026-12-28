@@ -318,6 +318,11 @@ async function completeAgreement(pool, userId, agreementId) {
       [club.id, agreement.fee_cr]);
     if (!debited.rows[0]) throw new HttpError(409, 'INSUFFICIENT_BUDGET');
     await db.query('UPDATE players SET club_id=$2, wage_cr=$3 WHERE id=$1', [agreement.player_id, club.id, agreement.wage_cr]);
+    await db.query(
+      `UPDATE provisional_agreements
+          SET status='CANCELLED'
+        WHERE player_id=$1 AND id<>$2 AND status='PENDING'`,
+      [agreement.player_id, agreement.id]);
     if (asNumber(agreement.fee_cr) > 0) {
       await db.query(
         `INSERT INTO cr_ledger(club_id, amount, balance_after, reason) VALUES ($1,$2,$3,'RECRUITMENT_SIGNING')`,
@@ -328,6 +333,19 @@ async function completeAgreement(pool, userId, agreementId) {
        VALUES ($1,$2,$3,'SIGNING',$4,$5)`,
       [userId, agreement.player_id, agreement.name, agreement.fee_cr, agreement.wage_cr]);
     return { status: 200, body: { playerId: agreement.player_id, balanceCr: asNumber(debited.rows[0].club_balance_cash) } };
+  });
+}
+
+async function cancelAgreement(pool, userId, agreementId) {
+  if (!UUID.test(agreementId ?? '')) throw badRequest();
+  return transaction(pool, async (db) => {
+    const agreement = (await db.query(
+      `SELECT id, status FROM provisional_agreements WHERE id=$1 AND user_id=$2 FOR UPDATE`,
+      [agreementId, userId])).rows[0];
+    if (!agreement) throw new HttpError(404, 'PROVISIONAL_AGREEMENT_NOT_FOUND');
+    if (agreement.status !== 'PENDING') throw new HttpError(409, 'AGREEMENT_NOT_PENDING');
+    await db.query("UPDATE provisional_agreements SET status='CANCELLED' WHERE id=$1", [agreementId]);
+    return { status: 200, body: { id: agreementId, status: 'CANCELLED' } };
   });
 }
 
@@ -423,6 +441,7 @@ module.exports = {
   updateReport,
   createAgreement,
   completeAgreement,
+  cancelAgreement,
   createOffer,
   withdrawOffer,
   minimumWageDemand,

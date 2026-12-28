@@ -25,6 +25,12 @@ test('squad release uses a web-compatible confirmation and explicitly posts', ()
   assert.match(source, /api\(`\/squad\/players\/\$\{confirmReleasePlayer\.id\}\/release`,\s*\{\s*method:\s*'POST'\s*\}\)/);
 });
 
+test('Recruitment exposes cancellation for pending agreements', () => {
+  const source = fs.readFileSync(path.join(__dirname, '../app/src/screens/Recruitment.js'), 'utf8');
+  assert.match(source, /\/recruitment\/agreements\/\$\{id\}\/cancel/);
+  assert.match(source, /CANCEL AGREEMENT/);
+});
+
 test('app: live state tracks substitutions, red cards, strategy and cooldown', async () => {
   const s = await load('liveState.js');
   const player = (id, starter) => ({ id, name: id, position: 'CM', starter });

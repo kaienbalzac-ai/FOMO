@@ -318,6 +318,15 @@ export default function Recruitment() {
     }
   };
 
+  const cancelAgreement = async (id) => {
+    try {
+      await api(`/recruitment/agreements/${id}/cancel`, { method: 'POST', body: {} });
+      await afterAction('Agreement cancelled.');
+    } catch (error) {
+      notify(errorText(error.code));
+    }
+  };
+
   const withdrawOffer = async (id) => {
     try {
       await api(`/recruitment/offers/${id}/withdraw`, { body: {} });
@@ -411,6 +420,7 @@ export default function Recruitment() {
                   <Button label="COMPLETE SIGNING" onPress={() => completeAgreement(agreement.id)}
                     disabled={!budget || budget.availableBalanceCr < Number(agreement.feeCr) || budget.availableWageCr < Number(agreement.wageCr)}
                     reason={!budget || budget.availableBalanceCr < Number(agreement.feeCr) ? 'Insufficient balance.' : budget.availableWageCr < Number(agreement.wageCr) ? 'Insufficient wage budget.' : null} />
+                  <Button label="CANCEL AGREEMENT" kind="quiet" onPress={() => cancelAgreement(agreement.id)} />
                 </Card>
               ))
               : <Card><Muted>No provisional deals awaiting completion.</Muted></Card>}
