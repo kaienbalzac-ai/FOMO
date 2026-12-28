@@ -438,7 +438,7 @@ async function tacticsMetadata(db, userId, now, requestedSlot = null) {
   return {
     ...active,
     formations: tacticsConfig.formations,
-    styles: tacticsConfig.styles.map(({ id, name, approach, attributes, weights }) => ({ id, name, approach, attributes, weights })),
+    styles: tacticsConfig.styles.map(({ modifiers, ...shown }) => shown),
     roles,
     playerInstructions,
     defaultRoles,

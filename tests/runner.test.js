@@ -118,7 +118,7 @@ test('runner snapshots dual-phase shapes, player roles, staff ratings and instru
     22, 13,
   ]);
   assert.strictEqual(setup.starters[1].familiarityPenaltyPct, 0);
-  assert.strictEqual(setup.tactics.style.modifiers.lineShift, -8);
+  assert.strictEqual(setup.tactics.style.modifiers.lineShift, -3);
   assert.strictEqual(setup.tactics.instructions.inPossession.finalThird[0], 'WHIPPED_CROSSES');
   assert.strictEqual(setup.tactics.instructions.outOfPossession.offsideTrap, true);
   assert.strictEqual(setup.tactics.inPossession.slots.length, 11);
@@ -135,7 +135,7 @@ test('runner snapshots dual-phase shapes, player roles, staff ratings and instru
   assert.deepStrictEqual(setup.tactics.captainPriority, captainPriority);
   assert.strictEqual(setup.starters.find((player) => player.id === winger.id).oop.position, oopWinger.slotPosition);
   assert.ok(['LEFT', 'RIGHT'].includes(setup.starters.find((player) => player.id === winger.id).preferredFoot));
-  assert.strictEqual(config.match.engineVersion, '0.8.0');
+  assert.strictEqual(config.match.engineVersion, '0.9.0');
 });
 
 test('nothing runs before kickoff', async () => {

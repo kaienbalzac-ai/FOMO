@@ -5,9 +5,12 @@ import { errorText, num } from '../format';
 import { CELLS, FIT_COLOR, fitTag, movePlayer, nearestCell, placeOf, rankReplacements, toGrid } from '../lineupHelp';
 import { C } from '../theme';
 import { Button, Card, Muted, Row, Screen, T, Tabs, Title, Waiting } from '../ui';
-import { autoPickDualLineup, formation, gridFormationId, presetCells } from '../../../shared/tactics';
+import { autoPickDualLineup, formation, normalizeInstructions, readyShapes, teamInstructionCount } from '../../../shared/tactics';
 import { taskImpact } from '../../../shared/playerTasks';
 import PlayerProfile, { flag, positionName } from './PlayerProfile';
+import CreateTactic from './CreateTactic';
+import { AttackPanel, BoardPage, CaptainPanel, DefencePanel, Segments, SetPiecePanel } from './TacticVisuals';
+import { backLine } from '../tacticAdvice';
 
 const LINES = { GK: ['GK'], DEF: ['CB', 'FB'], MID: ['DM', 'CM', 'AM'], ATT: ['W', 'ST'] };
 const title = (s) => s.replace(/([a-z0-9])([A-Z])/g, '$1 $2')
@@ -494,34 +497,20 @@ function ReplaceSheet({ name, player, slotId, heading, squad, onPick, onRoles, o
   );
 }
 
-function localStyleFit(style, slots, players) {
-  const outfield = slots.map((slot) => players.get(slot.playerId)).filter((p) => p && p.position !== 'GK');
-  if (!style || !outfield.length) return { rating: 0, reasons: [] };
-  const values = style.attributes.map((attribute) => ({
-    attribute,
-    average: outfield.reduce((sum, player) => sum + Number(player.attributes?.[attribute] ?? player.ovr), 0) / outfield.length,
-    weight: style.weights[attribute] ?? 1,
-  }));
-  const weight = values.reduce((sum, item) => sum + item.weight, 0);
-  const rating = Math.round(values.reduce((sum, item) => sum + item.average * item.weight, 0) / weight);
-  const reasons = [...values].sort((a, b) => b.average - a.average).slice(0, 2)
-    .map((item) => ({ ...item, kind: item.average >= 65 ? 'STRENGTH' : 'SOLID' }));
-  values.filter((item) => item.average < 55).sort((a, b) => a.average - b.average).slice(0, 2)
-    .forEach((item) => reasons.push({ ...item, kind: 'GAP' }));
-  return { rating, reasons };
-}
-
 function Tactics({ squadPlayers }) {
   const [slotIndex, setSlotIndex] = useState(null);
   const tactics = useLoad(slotIndex === null ? '/tactics' : `/tactics?slot=${slotIndex}`);
   const { api } = useApp();
   const [section, setSection] = useState('FORMATION');
+  const [board, setBoard] = useState(null); // DEFENCE, ATTACK or SET PIECES, each on its own page
   const [phase, setPhase] = useState('inPossession');
   const [editor, setEditor] = useState(null);
   const [selectedSlot, setSelectedSlot] = useState(null);
   const [drawerPlayerId, setDrawerPlayerId] = useState(null);
   const [sheet, setSheet] = useState(null); // 'replace' for a player, 'fill' for an empty place
   const [dragging, setDragging] = useState(null);
+  const [creating, setCreating] = useState(false);
+  const [baseline, setBaseline] = useState(null); // the tactic as last loaded or saved
   const [pitchSize, setPitchSize] = useState({ width: 0, height: 0 });
   const pitchRef = useRef(null);
   const pitchWindow = useRef({ x: 0, y: 0 });
@@ -531,7 +520,9 @@ function Tactics({ squadPlayers }) {
   useEffect(() => {
     if (tactics.data) {
       if (slotIndex === null) setSlotIndex(tactics.data.slotIndex);
-      setEditor(editorFrom(tactics.data));
+      const loaded = editorFrom(tactics.data);
+      setEditor(loaded);
+      setBaseline(JSON.stringify(loaded));
       setSelectedSlot(tactics.data.inPossession.starters[0]?.slot ?? null);
     }
   }, [tactics.data, slotIndex]);
@@ -545,11 +536,6 @@ function Tactics({ squadPlayers }) {
   const playerById = useMemo(() => new Map(roster.map((p) => [p.id, p])), [roster]);
   const phaseEditor = editor?.[phase];
   const shapeName = phaseEditor?.slots.length ? formation(phaseEditor.formationId).name : '';
-  // Two presets can use the same cells, so each shape is offered once
-  const presets = useMemo(() => [...new Map((data?.formations ?? []).map((f) => {
-    const id = gridFormationId([...presetCells(f.id).values()]);
-    return [id, { id, name: formation(id).name }];
-  })).values()], [data]);
   const style = data?.styles.find((s) => s.id === editor?.styleId);
   const phases = ['inPossession', 'outOfPossession'];
   const phaseValid = (phaseName) => {
@@ -563,9 +549,10 @@ function Tactics({ squadPlayers }) {
   const samePlayers = !!editor && editor.inPossession.slots.length === 11 && editor.outOfPossession.slots.length === 11
     && editor.inPossession.slots.every((slot) => editor.outOfPossession.slots.some((other) => other.playerId === slot.playerId));
   const validLineups = phases.every(phaseValid) && samePlayers;
-  const actualStyleFit = localStyleFit(style, editor?.inPossession.slots ?? [], playerById);
 
-  function alignPlayerTactics(playerTactics, inPossessionSlots, outOfPossessionSlots) {
+  function alignPlayerTactics(playerTactics, inPossessionSlots, outOfPossessionSlots, team = {
+    inPossession: editor.inPossession.instructions, outOfPossession: editor.outOfPossession.instructions,
+  }) {
     const positionFor = (phaseName, playerId) => {
       const slots = phaseName === 'inPossession' ? inPossessionSlots : outOfPossessionSlots;
       return placeOf(slots.find((slot) => slot.playerId === playerId)?.slotId)?.position;
@@ -589,10 +576,7 @@ function Tactics({ squadPlayers }) {
         const selectedRole = instruction?.phase === 'IP'
           ? data.roles.find((item) => item.id === ipRoleId)
           : data.roles.find((item) => item.id === oopRoleId);
-        return instruction && !piLockReason(instruction, selectedRole, {
-          inPossession: editor.inPossession.instructions,
-          outOfPossession: editor.outOfPossession.instructions,
-        });
+        return instruction && !piLockReason(instruction, selectedRole, team);
       });
       return [playerId, { ipRoleId, oopRoleId, instructions: validInstructions }];
     }));
@@ -659,6 +643,24 @@ function Tactics({ squadPlayers }) {
         picked.outOfPossession.slots,
       ),
     }));
+    setMessage(null);
+  }
+
+  // From the Create Tactic screens: the style brings its instructions, the shape gets our best eleven
+  function createTactic(styleId, shapeId) {
+    const team = normalizeInstructions(data.styles.find((item) => item.id === styleId).instructions);
+    const empty = { formationId: shapeId, slots: [] };
+    const picked = autoPickDualLineup(roster, empty, empty);
+    setCreating(false);
+    if (!picked) { setMessage('NOT_ENOUGH_ELIGIBLE'); return; }
+    setEditor((old) => ({
+      ...old,
+      styleId,
+      inPossession: { formationId: shapeId, slots: picked.inPossession.slots, instructions: team.inPossession },
+      outOfPossession: { formationId: shapeId, slots: picked.outOfPossession.slots, instructions: team.outOfPossession },
+      playerTactics: alignPlayerTactics({}, picked.inPossession.slots, picked.outOfPossession.slots, team),
+    }));
+    setSelectedSlot('GK');
     setMessage(null);
   }
 
@@ -810,53 +812,15 @@ function Tactics({ squadPlayers }) {
     setMessage(null);
   }
 
-  function updateSetPieceOrder(key, index, offset) {
-    setEditor((old) => {
-      const roles = [...old.setPiecePlan[key]];
-      const target = index + offset;
-      if (target < 0 || target >= roles.length) return old;
-      [roles[index], roles[target]] = [roles[target], roles[index]];
-      return { ...old, setPiecePlan: { ...old.setPiecePlan, [key]: roles } };
-    });
-  }
-
-  function chooseSetPieceTaker(key, archetype) {
-    setEditor((old) => ({
-      ...old,
-      setPiecePlan: { ...old.setPiecePlan, [key]: archetype },
-    }));
-  }
-
-  function toggleCaptain(playerId) {
-    setEditor((old) => {
-      const active = old.captainPriority.includes(playerId);
-      if (!active && old.captainPriority.length >= 4) return old;
-      return {
-        ...old,
-        captainPriority: active
-          ? old.captainPriority.filter((id) => id !== playerId)
-          : [...old.captainPriority, playerId],
-      };
-    });
-  }
-
-  function moveCaptain(index, offset) {
-    setEditor((old) => {
-      const priority = [...old.captainPriority];
-      const target = index + offset;
-      if (target < 0 || target >= priority.length) return old;
-      [priority[index], priority[target]] = [priority[target], priority[index]];
-      return { ...old, captainPriority: priority };
-    });
-  }
-
   async function save() {
     if (!validLineups || saving) return;
     setSaving(true);
     setMessage(null);
     try {
       const saved = await api('/tactics', { method: 'PUT', body: tacticsRequestBody(editor, roster) });
-      setEditor(editorFrom(saved));
+      const loaded = editorFrom(saved);
+      setEditor(loaded);
+      setBaseline(JSON.stringify(loaded));
       setSelectedSlot(saved.inPossession.starters[0]?.slot ?? null);
       setMessage('TACTICS_SAVED');
     } catch (error) {
@@ -869,72 +833,49 @@ function Tactics({ squadPlayers }) {
   if (!data || !editor || editor.slotIndex !== activeSlotIndex || !phaseEditor.slots.length) return <Waiting {...tactics} />;
   const selected = phaseEditor.slots.find((slot) => slot.slotId === selectedSlot);
   const targetPosition = placeOf(selectedSlot)?.position;
-  const fitColor = actualStyleFit.rating >= 65 ? C.lime : actualStyleFit.rating < 55 ? C.redSoft : C.violetSoft;
-  const instructions = phaseEditor.instructions;
+  const changed = JSON.stringify(editor) !== baseline;
   const activePlayerIds = new Set(editor.inPossession.slots.map((item) => item.playerId));
-  const savedPICount = (data.playerTactics ?? []).reduce((sum, player) => sum + player.instructions.length, 0);
-  const editedPICount = [...activePlayerIds].reduce((sum, playerId) => (
-    sum + (editor.playerTactics[playerId]?.instructions.length ?? 0)
-  ), 0);
-  const savedOICount = (data.oppositionInstructions ?? []).length;
-  const tacticalComplexityScore = data.complexity.score - savedPICount + editedPICount
-    - savedOICount + editor.oppositionInstructions.length;
+  // Counted from what is on screen, so it moves with every change
+  const tacticalComplexityScore = teamInstructionCount({ inPossession: editor.inPossession.instructions, outOfPossession: editor.outOfPossession.instructions })
+    + [...activePlayerIds].reduce((sum, playerId) => sum + (editor.playerTactics[playerId]?.instructions.length ?? 0), 0)
+    + editor.oppositionInstructions.length;
   const overloaded = tacticalComplexityScore > data.complexity.capacity;
-  const phaseOptions = phase === 'inPossession'
-    ? ['passingStyle', 'passingFocus', 'finalThird', 'gkDistribution']
-    : ['defensiveLine', 'lineEngagement', 'tackling', 'offsideTrap', 'timeWasting'];
-  const optionLabel = (value) => title(value);
-  const renderChoice = (key) => {
-    const isMulti = key === 'finalThird';
-    const isBoolean = key === 'offsideTrap' || key === 'timeWasting';
-    const choices = isBoolean ? [true, false] : isMulti ? data.instructionOptions[key] : data.instructionOptions[key];
-    return (
-      <View key={key} style={{ gap: 6 }}>
-        <T style={{ fontWeight: '600' }}>{title(key)}</T>
-        <Row style={{ flexWrap: 'wrap' }}>
-          {choices.map((choice) => {
-            const active = isMulti ? instructions[key].includes(choice) : instructions[key] === choice;
-            return (
-              <Pressable key={String(choice)} accessibilityRole="button" accessibilityState={{ selected: active }}
-                onPress={() => updateInstruction(phase, key, choice)}
-                style={[s.formationChip, active && s.selectedChip]}>
-                <T style={s.chipText}>{isBoolean ? (choice ? 'ON' : 'OFF') : optionLabel(choice)}</T>
-              </Pressable>
-            );
-          })}
-        </Row>
-      </View>
-    );
-  };
   return (
     <>
       <Row style={{ justifyContent: 'space-between' }}>
-        <Tabs small value={String(slotIndex)} onChange={(value) => {
+        <View style={{ flex: 1 }}><Tabs small value={String(slotIndex)} onChange={(value) => {
           setSlotIndex(Number(value));
           setMessage(null);
-        }} items={[1, 2, 3].map((value) => [String(value), `SLOT ${value}`])} />
+        }} items={[1, 2, 3].map((value) => [String(value), `SLOT ${value}`])} /></View>
         <Button label={editor.primary ? 'PRIMARY' : 'MAKE PRIMARY'} kind="quiet"
           onPress={() => setEditor((old) => ({ ...old, primary: true }))} />
       </Row>
-      <Muted>{data.saved ? 'Saved tactic slot' : 'Unsaved slot · starts from your automatic XI'}</Muted>
-      <Tabs small value={section} onChange={setSection}
-        items={[
-          ['FORMATION', 'FORM'],
-          ['STYLE', 'STYLE'],
-          ['INSTRUCTIONS', 'INSTR.'],
-          ['OPPOSITION', 'OPP.'],
-          ['SET PIECES', 'SET PIECES'],
-        ]} />
+      {changed ? (
+        <Card style={{ borderColor: C.lime, flexDirection: 'row', alignItems: 'center' }}>
+          <T style={{ flex: 1, fontWeight: '600' }}>You have unsaved changes</T>
+          <Button label={saving ? 'SAVING…' : 'SAVE'} onPress={save} disabled={!validLineups || saving} />
+        </Card>
+      ) : null}
+      <Segments perRow={3} value={section} onChange={(id) => (['DEFENCE', 'ATTACK', 'SET PIECES'].includes(id) ? setBoard(id) : setSection(id))}
+        options={[['FORMATION', 'Formation'], ['DEFENCE', 'Defence'], ['ATTACK', 'Attack'], ['SET PIECES', 'Set pieces'], ['CAPTAIN', 'Captain'], ['OPPOSITION', 'Opponent']]} />
       {section === 'FORMATION' ? (
         <>
+          <Card style={{ borderColor: C.violet }}>
+            <Row>
+              <View style={{ flex: 1 }}>
+                <T style={{ fontWeight: '800', fontSize: 16 }}>{style?.name} · {shapeName}</T>
+                <Muted>{style?.description}</Muted>
+              </View>
+            </Row>
+            <Button label="CREATE TACTIC" onPress={() => setCreating(true)} />
+          </Card>
           <Tabs small value={phase} onChange={(value) => {
             setPhase(value);
             setSelectedSlot(editor[value].slots[0]?.slotId ?? null);
           }} items={phases.map((value) => [value, value === 'inPossession' ? 'IN POSSESSION' : 'OUT OF POSSESSION'])} />
-          <T style={{ fontWeight: '700', fontSize: 16 }}>{shapeName}</T>
           <ScrollView horizontal showsHorizontalScrollIndicator={false}>
             <Row>
-              {presets.map((item) => (
+              {readyShapes().map((item) => (
                 <Pressable key={item.id} accessibilityRole="button" accessibilityState={{ selected: item.id === phaseEditor.formationId }}
                   onPress={() => chooseFormation(item.id)} style={[s.formationChip, item.id === phaseEditor.formationId && s.selectedChip]}>
                   <T style={s.chipText}>{item.name}</T>
@@ -1011,42 +952,9 @@ function Tactics({ squadPlayers }) {
           </View>
           <Muted>Green natural · yellow accomplished · red unfamiliar. Lines show partnerships.</Muted>
         </>
-      ) : section === 'STYLE' ? (
-        <>
-          <Muted>Choose the identity that best fits your available players. Style effects apply in the match simulation.</Muted>
-          {data.styles.map((item) => (
-            <Pressable key={item.id} accessibilityRole="button" accessibilityState={{ selected: item.id === editor.styleId }}
-              onPress={() => { setEditor((old) => ({ ...old, styleId: item.id })); setMessage(null); }}>
-              <Card style={[item.id === editor.styleId && s.styleCardSelected]}>
-                <Row style={{ justifyContent: 'space-between' }}>
-                  <T style={{ fontWeight: '700' }}>{item.name}</T>
-                  <Muted style={{ color: item.approach === 'PROACTIVE' ? C.lime : C.violetSoft }}>{item.approach}</Muted>
-                </Row>
-                {item.id === editor.styleId ? (
-                  <>
-                    <T style={{ color: fitColor, fontWeight: '700' }}>SQUAD FIT · {actualStyleFit.rating}/100</T>
-                    <Row style={{ flexWrap: 'wrap' }}>
-                      {actualStyleFit.reasons.map((reason, index) => (
-                        <Muted key={`${reason.attribute}-${index}`} style={{
-                          color: reason.kind === 'GAP' ? C.redSoft : reason.kind === 'STRENGTH' ? C.lime : C.muted,
-                        }}>
-                          {reason.kind === 'GAP' ? 'Needs' : reason.kind === 'STRENGTH' ? 'Strong' : 'Fit'} {title(reason.attribute)} {reason.average}
-                        </Muted>
-                      ))}
-                    </Row>
-                  </>
-                ) : <Muted>Fit attributes: {item.attributes.map(title).join(' · ')}</Muted>}
-              </Card>
-            </Pressable>
-          ))}
-        </>
-      ) : section === 'INSTRUCTIONS' ? (
-        <>
-          <Tabs small value={phase} onChange={setPhase}
-            items={phases.map((value) => [value, value === 'inPossession' ? 'IN POSSESSION' : 'OUT OF POSSESSION'])} />
-          <Card>{phaseOptions.map(renderChoice)}</Card>
-        </>
-      ) : section === 'OPPOSITION' ? (
+      ) : section === 'CAPTAIN' ? (
+        <CaptainPanel players={roster} starters={activePlayerIds} value={editor.captainPriority} onChange={(captainPriority) => setEditor((old) => ({ ...old, captainPriority }))} />
+      ) : (
         <>
           <Muted>Target opponent player positions with specific instructions. Each active assignment adds to tactical complexity.</Muted>
           {data.oppositionOptions.targetPositions.map((position) => (
@@ -1071,87 +979,6 @@ function Tactics({ squadPlayers }) {
           ))}
           <Muted>{editor.oppositionInstructions.length}/{data.oppositionOptions.maximum} opposition instructions active</Muted>
         </>
-      ) : (
-        <>
-          <Muted>Set-piece assignments select the best available player for each archetype at restart, so substitutions never leave a role empty.</Muted>
-          {[
-            ['attackingCorner', 'ATTACKING CORNER ROLE PRIORITY'],
-            ['defendingCorner', 'DEFENDING CORNER ROLE PRIORITY'],
-          ].map(([key, label]) => (
-            <Card key={key}>
-              <T style={{ fontWeight: '700' }}>{label}</T>
-              {editor.setPiecePlan[key].map((archetype, index) => (
-                <Row key={archetype} style={s.rolePriorityRow}>
-                  <T style={{ flex: 1 }}>{index + 1}. {title(archetype)}</T>
-                  <Pressable accessibilityRole="button" accessibilityLabel={`Move ${archetype} up`}
-                    disabled={index === 0} onPress={() => updateSetPieceOrder(key, index, -1)}>
-                    <T style={s.priorityButton}>↑</T>
-                  </Pressable>
-                  <Pressable accessibilityRole="button" accessibilityLabel={`Move ${archetype} down`}
-                    disabled={index === editor.setPiecePlan[key].length - 1}
-                    onPress={() => updateSetPieceOrder(key, index, 1)}>
-                    <T style={s.priorityButton}>↓</T>
-                  </Pressable>
-                </Row>
-              ))}
-            </Card>
-          ))}
-          {[
-            ['cornerTaker', 'CORNER TAKER'],
-            ['freeKickTaker', 'FREE-KICK TAKER'],
-            ['penaltyTaker', 'PENALTY TAKER'],
-          ].map(([key, label]) => (
-            <Card key={key}>
-              <T style={{ fontWeight: '700' }}>{label} ARCHETYPE</T>
-              <Row style={{ flexWrap: 'wrap' }}>
-                {data.setPieceArchetypes.map((archetype) => (
-                  <Pressable key={archetype} accessibilityRole="button"
-                    accessibilityState={{ selected: editor.setPiecePlan[key] === archetype }}
-                    onPress={() => chooseSetPieceTaker(key, archetype)}
-                    style={[s.formationChip, editor.setPiecePlan[key] === archetype && s.selectedChip]}>
-                    <T style={s.chipText}>{title(archetype)}</T>
-                  </Pressable>
-                ))}
-              </Row>
-            </Card>
-          ))}
-          <Card>
-            <Row style={{ justifyContent: 'space-between' }}>
-              <T style={{ fontWeight: '700' }}>CAPTAIN PRIORITY</T>
-              <Button label="AUTO PICK" kind="quiet" onPress={() => setEditor((old) => ({ ...old, captainPriority: [] }))} />
-            </Row>
-            <Muted>Select up to four players in order. Auto Pick fills any unavailable or unassigned priority.</Muted>
-            {roster.map((player) => {
-              const priority = editor.captainPriority.indexOf(player.id);
-              return (
-                <Row key={player.id} style={s.rolePriorityRow}>
-                  <Pressable accessibilityRole="checkbox"
-                    accessibilityState={{ checked: priority >= 0, disabled: priority < 0 && editor.captainPriority.length >= 4 }}
-                    onPress={() => toggleCaptain(player.id)}
-                    style={[s.rosterRow, { flex: 1 }, priority >= 0 && s.selectedChip]}>
-                    <T style={{ width: 28, color: priority >= 0 ? C.lime : C.muted }}>
-                      {priority >= 0 ? priority + 1 : '–'}
-                    </T>
-                    <T numberOfLines={1} style={{ flex: 1 }}>{player.name}</T>
-                    <Muted>{player.position} · {player.ovr}</Muted>
-                  </Pressable>
-                  {priority >= 0 ? (
-                    <>
-                      <Pressable accessibilityRole="button" accessibilityLabel={`Move ${player.name} up`}
-                        disabled={priority === 0} onPress={() => moveCaptain(priority, -1)}>
-                        <T style={s.priorityButton}>↑</T>
-                      </Pressable>
-                      <Pressable accessibilityRole="button" accessibilityLabel={`Move ${player.name} down`}
-                        disabled={priority === editor.captainPriority.length - 1} onPress={() => moveCaptain(priority, 1)}>
-                        <T style={s.priorityButton}>↓</T>
-                      </Pressable>
-                    </>
-                  ) : null}
-                </Row>
-              );
-            })}
-          </Card>
-        </>
       )}
       <Card>
         <T style={{ fontWeight: '700' }}>TACTICAL COMPLEXITY</T>
@@ -1159,7 +986,7 @@ function Tactics({ squadPlayers }) {
           {tacticalComplexityScore}/{data.complexity.capacity} instructions
         </T>
         {overloaded ? <Muted style={{ color: C.redSoft }}>The squad may struggle with this instruction load.</Muted> : null}
-        <Muted>Assessment updates after saving.</Muted>
+        <Muted>The four pillars update after saving.</Muted>
         <T style={{ fontWeight: '700', marginTop: 4 }}>FOUR PILLARS</T>
         {Object.entries(data.pillars).map(([key, value]) => (
           <View key={key} style={{ gap: 4 }}>
@@ -1183,6 +1010,22 @@ function Tactics({ squadPlayers }) {
           ))
           : <Muted style={{ color: C.lime }}>No depth gaps against the recommended squad targets.</Muted>}
       </Card>
+      {board ? (
+        <BoardPage section={board} onSection={setBoard} orders={tacticalComplexityScore} capacity={data.complexity.capacity}
+          changed={changed} saving={saving} canSave={validLineups} onSave={save} onClose={() => setBoard(null)}>
+          {board === 'DEFENCE' ? (
+            <DefencePanel value={editor.outOfPossession.instructions} backs={backLine(formation(editor.outOfPossession.formationId))}
+              onChange={(key, value) => updateInstruction('outOfPossession', key, value)} />
+          ) : board === 'ATTACK' ? (
+            <AttackPanel value={editor.inPossession.instructions} onChange={(key, value) => updateInstruction('inPossession', key, value)} />
+          ) : <SetPiecePanel plan={editor.setPiecePlan} players={roster} onChange={(setPiecePlan) => setEditor((old) => ({ ...old, setPiecePlan }))} />}
+          {message && message !== 'TACTICS_SAVED' ? <T style={{ color: C.redSoft, textAlign: 'center' }}>{errorText(message)}</T> : null}
+        </BoardPage>
+      ) : null}
+      {creating ? (
+        <CreateTactic styles={data.styles} squad={roster} styleId={editor.styleId} shapeId={editor.inPossession.formationId}
+          onConfirm={createTactic} onClose={() => setCreating(false)} />
+      ) : null}
       {sheet === 'replace' && selected ? (
         <ReplaceSheet name={playerById.get(selected.playerId)?.name ?? 'Empty place'} player={playerById.get(selected.playerId)} slotId={selectedSlot}
           heading="REPLACE WITH · BEST FIRST" squad={roster.filter((p) => p.available && !activePlayerIds.has(p.id))}
@@ -1271,13 +1114,10 @@ const s = StyleSheet.create({
   playerCellName: { maxWidth: 62, fontSize: 10, fontWeight: '600', textAlign: 'center' },
   partnershipLine: { position: 'absolute', height: 2, marginTop: -1 },
   rosterRow: { minHeight: 42, flexDirection: 'row', alignItems: 'center', gap: 6, borderBottomWidth: 1, borderBottomColor: C.border },
-  styleCardSelected: { borderColor: C.lime, borderWidth: 2 },
   meterTrack: { height: 7, borderRadius: 4, overflow: 'hidden', backgroundColor: C.border },
   meterFill: { height: '100%', borderRadius: 4, backgroundColor: C.lime },
   piRow: { minHeight: 42, flexDirection: 'row', alignItems: 'center', gap: 8, borderBottomWidth: 1, borderBottomColor: C.border },
   piLocked: { opacity: 0.55 },
-  rolePriorityRow: { minHeight: 42, alignItems: 'center', gap: 8, borderBottomWidth: 1, borderBottomColor: C.border },
-  priorityButton: { minWidth: 34, minHeight: 34, paddingTop: 4, borderRadius: 8, overflow: 'hidden', backgroundColor: C.violet, color: C.lime, textAlign: 'center', fontSize: 18 },
   squadPlayerCard: { minHeight: 68, flexDirection: 'row', alignItems: 'center', padding: 9, gap: 8 },
   squadPlayerAvatar: { width: 38, height: 38, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: C.black, borderWidth: 1, borderColor: C.violet },
   avatarText: { color: C.lime, fontSize: 12, fontWeight: '700' },

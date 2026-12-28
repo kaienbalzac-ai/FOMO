@@ -1,5 +1,5 @@
 {
-  "version": "4.14.0-phase5-data-hub",
+  "version": "4.15.0-phase5-tactics",
   "changesFromBlueprint": [
     "XP 199->200 costs 1500",
     "WATCHLIST_SLOT is +2 per node",
@@ -321,6 +321,14 @@
         "cornerTaker": "CREATOR",
         "freeKickTaker": "CREATOR",
         "penaltyTaker": "EDGE_OF_BOX"
+      },
+      "options": {
+        "corner": { "aim": ["NEAR_POST", "CENTRAL", "FAR_POST"], "delivery": ["INSWINGER", "OUTSWINGER"], "commitment": ["DEFEND_TRANSITION", "BALANCED", "STAY_HIGH"] },
+        "cornerDefence": { "marking": ["ZONAL", "HYBRID", "PLAYER"], "posts": ["NONE", "NEAR", "BOTH"], "commitment": ["DEFEND_BOX", "BALANCED", "COUNTER"] }
+      },
+      "defaults": {
+        "corner": { "aim": "NEAR_POST", "delivery": "INSWINGER", "commitment": "BALANCED" },
+        "cornerDefence": { "marking": "HYBRID", "posts": "NONE", "commitment": "BALANCED" }
       }
     },
     "pitch": {
@@ -433,41 +441,409 @@
         "id": "TIKI_TAKA",
         "name": "Tiki-Taka",
         "approach": "PROACTIVE",
-        "attributes": ["passing", "technique", "decisions", "teamwork", "creativity"],
-        "weights": { "passing": 1.3, "technique": 1, "decisions": 1.2, "teamwork": 1.1, "creativity": 1.1 },
-        "modifiers": { "attack": 1, "defence": 1, "lineShift": 0, "press": 1, "fatigue": 1, "passRange": 0.82, "forwardBias": -0.12, "flankBias": 0 }
+        "attributes": [
+          "passing",
+          "technique",
+          "decisions",
+          "teamwork",
+          "creativity"
+        ],
+        "weights": {
+          "passing": 1.3,
+          "technique": 1,
+          "decisions": 1.2,
+          "teamwork": 1.1,
+          "creativity": 1.1
+        },
+        "modifiers": {
+          "attack": 1.05,
+          "defence": 1.05,
+          "lineShift": 0,
+          "press": 1,
+          "fatigue": 1,
+          "passRange": 0.82,
+          "forwardBias": -0.12,
+          "flankBias": 0
+        },
+        "description": "Keep the ball with short passes and wait patiently for the gap.",
+        "instructions": {
+          "inPossession": {
+            "passingStyle": "SHORT",
+            "finalThird": [],
+            "gkDistribution": "SHORT"
+          },
+          "outOfPossession": {
+            "defensiveLine": "HIGH"
+          }
+        }
+      },
+      {
+        "id": "VERTICAL_TIKI_TAKA",
+        "name": "Vertical Tiki-Taka",
+        "approach": "PROACTIVE",
+        "description": "Short passing, but always looking to play it forward through the middle.",
+        "attributes": [
+          "passing",
+          "technique",
+          "movement",
+          "decisions"
+        ],
+        "weights": {
+          "passing": 1.3,
+          "technique": 1.1,
+          "movement": 1.1,
+          "decisions": 1
+        },
+        "modifiers": {
+          "attack": 1,
+          "defence": 1,
+          "lineShift": 0,
+          "press": 1,
+          "fatigue": 1,
+          "passRange": 0.9,
+          "forwardBias": 0.08,
+          "flankBias": 0
+        },
+        "instructions": {
+          "inPossession": {
+            "passingStyle": "SHORT",
+            "passingFocus": "CENTRE",
+            "finalThird": [
+              "THROUGH_BALLS"
+            ]
+          }
+        }
+      },
+      {
+        "id": "CONTROL_POSSESSION",
+        "name": "Control Possession",
+        "approach": "PROACTIVE",
+        "description": "Stay calm, keep the ball and tire the other team out.",
+        "attributes": [
+          "passing",
+          "decisions",
+          "positioning",
+          "teamwork"
+        ],
+        "weights": {
+          "passing": 1.2,
+          "decisions": 1.3,
+          "positioning": 1,
+          "teamwork": 1.1
+        },
+        "modifiers": {
+          "attack": 1.04,
+          "defence": 1.071,
+          "lineShift": 0,
+          "press": 1,
+          "fatigue": 0.98,
+          "passRange": 0.88,
+          "forwardBias": -0.06,
+          "flankBias": 0
+        },
+        "instructions": {
+          "inPossession": {
+            "passingStyle": "SHORT",
+            "gkDistribution": "SHORT"
+          }
+        }
       },
       {
         "id": "GEGENPRESS",
         "name": "Gegenpress",
         "approach": "PROACTIVE",
-        "attributes": ["stamina", "teamwork", "pace", "tackling", "aggression"],
-        "weights": { "stamina": 1.3, "teamwork": 1.2, "pace": 1, "tackling": 1.1, "aggression": 0.8 },
-        "modifiers": { "attack": 1, "defence": 1.02, "lineShift": 5, "press": 1.12, "fatigue": 1.08, "passRange": 1, "forwardBias": 0.02, "flankBias": 0 }
+        "attributes": [
+          "stamina",
+          "teamwork",
+          "pace",
+          "tackling",
+          "aggression"
+        ],
+        "weights": {
+          "stamina": 1.3,
+          "teamwork": 1.2,
+          "pace": 1,
+          "tackling": 1.1,
+          "aggression": 0.8
+        },
+        "modifiers": {
+          "attack": 0.94,
+          "defence": 0.98,
+          "lineShift": 5,
+          "press": 1.12,
+          "fatigue": 1.08,
+          "passRange": 1,
+          "forwardBias": 0.02,
+          "flankBias": 0
+        },
+        "description": "Win the ball back the moment it is lost, high up the pitch. Needs fit, hard-working players.",
+        "instructions": {
+          "inPossession": {
+            "finalThird": [
+              "RUN_AT_DEFENCE"
+            ]
+          },
+          "outOfPossession": {
+            "defensiveLine": "HIGH",
+            "lineEngagement": "ALL_OVER",
+            "tackling": "COMMITTED"
+          }
+        }
       },
       {
         "id": "WING_PLAY",
         "name": "Wing Play",
         "approach": "PROACTIVE",
-        "attributes": ["crossing", "pace", "dribbling", "teamwork"],
-        "weights": { "crossing": 1.3, "pace": 1.1, "dribbling": 1.1, "teamwork": 0.8 },
-        "modifiers": { "attack": 1.02, "defence": 0.99, "lineShift": 2, "press": 1, "fatigue": 1.01, "passRange": 1.02, "forwardBias": 0.04, "flankBias": 0.24 }
+        "attributes": [
+          "crossing",
+          "pace",
+          "dribbling",
+          "teamwork"
+        ],
+        "weights": {
+          "crossing": 1.3,
+          "pace": 1.1,
+          "dribbling": 1.1,
+          "teamwork": 0.8
+        },
+        "modifiers": {
+          "attack": 1.02,
+          "defence": 0.99,
+          "lineShift": 2,
+          "press": 1,
+          "fatigue": 1.01,
+          "passRange": 1.02,
+          "forwardBias": 0.04,
+          "flankBias": 0.24
+        },
+        "description": "Attack down both sides and feed the striker with crosses.",
+        "instructions": {
+          "inPossession": {
+            "passingFocus": "BOTH_FLANKS",
+            "finalThird": [
+              "WHIPPED_CROSSES",
+              "LOOK_FOR_OVERLAP"
+            ]
+          }
+        }
+      },
+      {
+        "id": "CLEAN_SLATE",
+        "name": "Clean Slate",
+        "approach": "BALANCED",
+        "description": "No fixed ideas. Start from neutral and set everything yourself.",
+        "attributes": [
+          "decisions",
+          "teamwork",
+          "passing",
+          "positioning"
+        ],
+        "weights": {
+          "decisions": 1,
+          "teamwork": 1,
+          "passing": 1,
+          "positioning": 1
+        },
+        "modifiers": {
+          "attack": 1,
+          "defence": 1,
+          "lineShift": 0,
+          "press": 1,
+          "fatigue": 1,
+          "passRange": 1,
+          "forwardBias": 0,
+          "flankBias": 0
+        },
+        "instructions": {}
+      },
+      {
+        "id": "ROUTE_ONE",
+        "name": "Route One",
+        "approach": "REACTIVE",
+        "description": "Send it long to a strong striker and fight for the second ball.",
+        "attributes": [
+          "aerial",
+          "strength",
+          "pace",
+          "shooting"
+        ],
+        "weights": {
+          "aerial": 1.3,
+          "strength": 1.2,
+          "pace": 0.9,
+          "shooting": 0.8
+        },
+        "modifiers": {
+          "attack": 0.95,
+          "defence": 0.95,
+          "lineShift": 0,
+          "press": 1,
+          "fatigue": 1,
+          "passRange": 1.2,
+          "forwardBias": 0.18,
+          "flankBias": 0
+        },
+        "instructions": {
+          "inPossession": {
+            "passingStyle": "LONG",
+            "gkDistribution": "LONG"
+          }
+        }
+      },
+      {
+        "id": "FLUID_COUNTER_ATTACK",
+        "name": "Fluid Counter-Attack",
+        "approach": "REACTIVE",
+        "description": "Defend as a unit, then run at them with the ball at your feet.",
+        "attributes": [
+          "pace",
+          "dribbling",
+          "movement",
+          "teamwork"
+        ],
+        "weights": {
+          "pace": 1.2,
+          "dribbling": 1.1,
+          "movement": 1.1,
+          "teamwork": 1
+        },
+        "modifiers": {
+          "attack": 1.038,
+          "defence": 1.028,
+          "lineShift": -2,
+          "press": 0.98,
+          "fatigue": 1,
+          "passRange": 1,
+          "forwardBias": 0.12,
+          "flankBias": 0
+        },
+        "instructions": {
+          "inPossession": {
+            "finalThird": [
+              "RUN_AT_DEFENCE"
+            ]
+          },
+          "outOfPossession": {
+            "lineEngagement": "OWN_HALF",
+            "defensiveLine": "DEEP"
+          }
+        }
       },
       {
         "id": "DIRECT_COUNTER_ATTACK",
         "name": "Direct Counter-Attack",
         "approach": "REACTIVE",
-        "attributes": ["pace", "passing", "decisions", "movement"],
-        "weights": { "pace": 1.2, "passing": 1.1, "decisions": 1, "movement": 1.1 },
-        "modifiers": { "attack": 1.03, "defence": 0.99, "lineShift": 2, "press": 0.98, "fatigue": 1, "passRange": 1.08, "forwardBias": 0.2, "flankBias": 0 }
+        "attributes": [
+          "pace",
+          "passing",
+          "decisions",
+          "movement"
+        ],
+        "weights": {
+          "pace": 1.2,
+          "passing": 1.1,
+          "decisions": 1,
+          "movement": 1.1
+        },
+        "modifiers": {
+          "attack": 0.947,
+          "defence": 0.91,
+          "lineShift": 2,
+          "press": 0.98,
+          "fatigue": 1,
+          "passRange": 1.08,
+          "forwardBias": 0.2,
+          "flankBias": 0
+        },
+        "description": "Let them come forward, then break quickly into the space behind.",
+        "instructions": {
+          "inPossession": {
+            "passingStyle": "DIRECT",
+            "finalThird": [
+              "THROUGH_BALLS"
+            ]
+          },
+          "outOfPossession": {
+            "defensiveLine": "DEEP"
+          }
+        }
+      },
+      {
+        "id": "CATENACCIO",
+        "name": "Catenaccio",
+        "approach": "REACTIVE",
+        "description": "Lock the door at the back and wait for one good chance.",
+        "attributes": [
+          "positioning",
+          "tackling",
+          "decisions",
+          "strength"
+        ],
+        "weights": {
+          "positioning": 1.3,
+          "tackling": 1.2,
+          "decisions": 1,
+          "strength": 0.9
+        },
+        "modifiers": {
+          "attack": 1.01,
+          "defence": 1.11,
+          "lineShift": -3,
+          "press": 1,
+          "fatigue": 0.96,
+          "passRange": 1,
+          "forwardBias": 0,
+          "flankBias": 0
+        },
+        "instructions": {
+          "inPossession": {
+            "gkDistribution": "LONG"
+          },
+          "outOfPossession": {
+            "defensiveLine": "DEEP",
+            "lineEngagement": "SIT_BACK",
+            "timeWasting": true
+          }
+        }
       },
       {
         "id": "LOW_BLOCK",
         "name": "Low Block",
         "approach": "REACTIVE",
-        "attributes": ["positioning", "tackling", "teamwork", "strength", "aerial"],
-        "weights": { "positioning": 1.3, "tackling": 1.2, "teamwork": 1.1, "strength": 0.8, "aerial": 0.6 },
-        "modifiers": { "attack": 0.97, "defence": 1.06, "lineShift": -8, "press": 0.9, "fatigue": 0.97, "passRange": 1, "forwardBias": 0, "flankBias": 0 }
+        "attributes": [
+          "positioning",
+          "tackling",
+          "teamwork",
+          "strength",
+          "aerial"
+        ],
+        "weights": {
+          "positioning": 1.3,
+          "tackling": 1.2,
+          "teamwork": 1.1,
+          "strength": 0.8,
+          "aerial": 0.6
+        },
+        "modifiers": {
+          "attack": 1.02,
+          "defence": 1.1,
+          "lineShift": -3,
+          "press": 1,
+          "fatigue": 0.97,
+          "passRange": 1,
+          "forwardBias": 0,
+          "flankBias": 0
+        },
+        "description": "Defend deep with everyone close together and give nothing away.",
+        "instructions": {
+          "inPossession": {
+            "gkDistribution": "LONG"
+          },
+          "outOfPossession": {
+            "defensiveLine": "DEEP",
+            "lineEngagement": "SIT_BACK"
+          }
+        }
       }
     ],
     "familiarity": {
@@ -1099,7 +1475,7 @@
       20,
       30
     ],
-    "engineVersion": "0.8.0",
+    "engineVersion": "0.9.0",
     "tuning": {
       "mentalities": {
         "VERY_DEFENSIVE": { "tempo": 0.82, "forwardRuns": 0.68, "throughBallRisk": 0.65, "pressingHeight": 0.75 },

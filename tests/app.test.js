@@ -88,6 +88,27 @@ test('app: replacements are ranked by fit; players move between fixed places, sw
   assert.strictEqual(nearestCell(12, 80).id, 'DL');
 });
 
+test('app: tactic advice covers every style and shape and recommends three of each', async () => {
+  const advice = await load('tacticAdvice.js');
+  const { generateSquad } = require('../shared/starter');
+  const { definitions, normalizeInstructions } = require('../shared/tactics');
+  const squad = generateSquad().map((p, i) => ({ ...p, id: `p${i}`, available: true, energy: 100, morale: 50 }));
+  for (const style of definitions.styles) {
+    const { score, reasons } = advice.styleAdvice(style, squad);
+    assert.ok(Number.isFinite(score) && reasons.length === 3 && reasons.every((r) => r.text), style.id);
+    assert.ok(style.description && ['PROACTIVE', 'BALANCED', 'REACTIVE'].includes(style.approach));
+    const { inPossession: ip, outOfPossession: oop } = normalizeInstructions(style.instructions); // throws if a preset is misspelt
+    assert.ok(advice.attackSummary(ip).text && advice.defenceSummary(oop).text);
+  }
+  const shapes = advice.shapes();
+  assert.ok(shapes.every((x) => [3, 4, 5].includes(x.back)) && new Set(shapes.map((x) => x.name)).size === shapes.length);
+  const scored = shapes.map((x) => ({ id: x.id, ...advice.shapeAdvice(x.id, 'LOW_BLOCK', squad) }));
+  assert.ok(scored.every((x) => x.reasons.length >= 1 && x.score > 30));
+  assert.strictEqual(advice.recommended(scored).size, 3);
+  const noStrikers = squad.map((p) => ({ ...p, available: p.position !== 'ST' }));
+  assert.ok(advice.shapeAdvice(shapes.find((x) => x.name === '4-4-2').id, 'ROUTE_ONE', noStrikers).reasons.some((r) => !r.good && /attack$/.test(r.text)));
+});
+
 test('squad release uses a web-compatible confirmation and explicitly posts', () => {
   const source = fs.readFileSync(path.join(__dirname, '../app/src/screens/Squad.js'), 'utf8');
   assert.match(source, /<Modal\b/);

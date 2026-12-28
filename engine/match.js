@@ -263,18 +263,20 @@ function createMatch(setup) {
     const targetedPress = target && hasOppositionInstruction(side, target, 'ALWAYS_PRESS') ? 1.2 : 1;
     const targetedTackle = target && hasOppositionInstruction(side, target, 'TACKLE_HARDER') ? 1.25 : 1;
     const passing = {
-      SHORT: { range: 0.68, forward: -0.08 },
+      SHORT: { range: 0.8, forward: -0.04 },
       MIXED: { range: 1, forward: 0 },
       DIRECT: { range: 1.18, forward: 0.16 },
       LONG: { range: 1.4, forward: 0.3 },
     }[ip.passingStyle];
     const defensiveLine = { DEEP: -8, BALANCED: 0, HIGH: 8 }[oop.defensiveLine] * adherence;
-    const engagement = 1 + ({ SIT_BACK: 0.82, OWN_HALF: 1, ALL_OVER: 1.16 }[oop.lineEngagement] - 1) * adherence;
+    const engagement = 1 + ({ SIT_BACK: 0.9, OWN_HALF: 1, ALL_OVER: 1.1 }[oop.lineEngagement] - 1) * adherence;
     const tackling = 1 + ({ CAUTIOUS: 0.72, NORMAL: 1, COMMITTED: 1.3 }[oop.tackling] - 1) * adherence;
     const timeWasting = (oop.timeWasting || w?.timeWasting) && S.score[side] >= S.score[other(side)] && minute() >= 65;
     return {
       attack: s.attack * t.style.attack * (w?.attack ?? 1),
-      defence: s.defence * t.style.defence * (w?.defence ?? 1),
+      // Sitting back keeps the team compact; chasing everywhere stretches it
+      defence: s.defence * t.style.defence * (w?.defence ?? 1)
+        * (1 + ({ SIT_BACK: 0.07, ALL_OVER: -0.07 }[oop.lineEngagement] ?? 0) * adherence),
       lineShift: s.lineShift + t.style.lineShift + (w?.lineShift ?? 0)
         + (!attacking ? (defensiveLine + (oop.offsideTrap ? 3 * adherence : 0)) * mentality.pressingHeight : 0),
       press: t.style.press * engagement * (w?.press ?? 1) * targetedPress,
@@ -336,6 +338,11 @@ function createMatch(setup) {
     .filter((player) => player.position !== 'GK' && !excluded.includes(player))
     .sort((a, b) => archetypeScore(b, archetype) - archetypeScore(a, archetype)
       || String(a.id).localeCompare(String(b.id)))[0] ?? null;
+  // Plans saved before these settings existed play with the neutral ones
+  const setPieceDefaults = config.tactics.setPieces.defaults;
+  const cornerPlan = (side) => ({ ...setPieceDefaults.corner, ...teams[side].setPiecePlan.corner });
+  const cornerDefence = (side) => ({ ...setPieceDefaults.cornerDefence, ...teams[side].setPiecePlan.cornerDefence });
+  const chosenTaker = (side, kind) => teams[side].pitch.find((p) => p.id === teams[side].setPiecePlan.takers?.[kind] && p.position !== 'GK') ?? null;
   const nearest = (side, point, not) =>
     teams[side].pitch.filter((p) => p !== not).reduce((best, p) => (!best || dist(p, point) < dist(best, point) ? p : best), null);
 
@@ -554,6 +561,20 @@ function createMatch(setup) {
     };
     const attackers = arrange(attackingSide, attacking.setPiecePlan.attackingCorner, true);
     const defenders = arrange(other(attackingSide), defending.setPiecePlan.defendingCorner, false);
+    // Everyone without a job in the box: push up for a second ball, or stay back against the break
+    const commitment = cornerPlan(attackingSide).commitment;
+    if (commitment !== 'BALANCED') {
+      for (const p of attacking.pitch.filter((x) => x.position !== 'GK' && !attackers.includes(x))) {
+        const local = attackingSide === 'home' ? p.x : 105 - p.x;
+        const x = commitment === 'STAY_HIGH' ? Math.max(local, 74) : Math.min(local, 46);
+        p.x = attackingSide === 'home' ? x : 105 - x;
+      }
+    }
+    if (cornerDefence(other(attackingSide)).commitment === 'COUNTER') {
+      const runners = defending.pitch.filter((p) => p.position !== 'GK' && !defenders.includes(p))
+        .sort((a, b) => skill(b, 'pace', 'movement') - skill(a, 'pace', 'movement') || String(a.id).localeCompare(String(b.id))).slice(0, 2);
+      runners.forEach((p, i) => Object.assign(p, toPitch(other(attackingSide), 50, i ? 44 : 24)));
+    }
     return { attackers, defenders };
   }
 
@@ -563,7 +584,7 @@ function createMatch(setup) {
     const best = (...n) => squad.filter((p) => p.position !== 'GK').reduce((a, p) => (!a || skill(p, ...n) > skill(a, ...n) ? p : a), null);
     let taker;
     if (kind === 'SHOOTOUT') {
-      const preferred = bestArchetype(side, teams[side].setPiecePlan.penaltyTaker);
+      const preferred = chosenTaker(side, 'penalty') ?? bestArchetype(side, teams[side].setPiecePlan.penaltyTaker);
       const order = [...squad].sort((a, b) => {
         const keeper = Number(a.position === 'GK') - Number(b.position === 'GK');
         if (keeper) return keeper;
@@ -579,8 +600,10 @@ function createMatch(setup) {
     }
     if (kind === 'CORNER') {
       const { attackers, defenders } = arrangeCorner(side, spot);
-      taker = bestArchetype(side, teams[side].setPiecePlan.cornerTaker);
-      const focus = mods(side).boxAttackFocus;
+      taker = chosenTaker(side, 'corner') ?? bestArchetype(side, teams[side].setPiecePlan.cornerTaker);
+      const plan = cornerPlan(side), against = cornerDefence(other(side));
+      const focus = mods(side).boxAttackFocus ?? plan.aim; // a touchline shout overrides the plan
+      const aimedAtPost = focus === 'NEAR_POST' || focus === 'FAR_POST';
       const targetArchetype = focus === 'LATE_RUNS' ? 'EDGE_OF_BOX' : 'AERIAL_THREAT';
       const target = bestArchetype(side, targetArchetype, [taker]);
       if (!taker || !target) return giveBall(nearest(side, spot));
@@ -591,10 +614,20 @@ function createMatch(setup) {
           : focus === 'FAR_POST' ? (localY < 34 ? 41 : 27) : (localY < 34 ? 27 : 41);
       Object.assign(target, toPitch(side, 94, targetY));
       const defensiveTarget = bestArchetype(other(side), 'AERIAL_THREAT');
-      const success = clamp(0.58 + (skill(taker, 'crossing', 'passing') - skill(defensiveTarget ?? target, 'aerial', 'strength')) / 300, 0.25, 0.82);
+      // Winning the ball: outswingers and extra bodies help; zones guard the middle, player marking guards the posts
+      const winning = (plan.delivery === 'OUTSWINGER' ? 0.05 : 0)
+        + ({ STAY_HIGH: 0.05, DEFEND_TRANSITION: -0.05 }[plan.commitment] ?? 0)
+        + ({ ZONAL: aimedAtPost ? 0.04 : -0.06, PLAYER: aimedAtPost ? -0.04 : 0.06 }[against.marking] ?? 0)
+        + ({ DEFEND_BOX: -0.06, COUNTER: 0.05 }[against.commitment] ?? 0)
+        + ({ NEAR: 0.015, BOTH: 0.03 }[against.posts] ?? 0);
+      // Then hitting the target: men on the posts take shots off the line
+      const guarded = against.posts === 'BOTH' ? aimedAtPost : against.posts === 'NEAR' && focus === 'NEAR_POST';
+      const finishing = (plan.delivery === 'OUTSWINGER' ? 0.9 : 1) * (guarded ? 0.8 : 1);
+      const success = clamp(0.58 + winning + (skill(taker, 'crossing', 'passing') - skill(defensiveTarget ?? target, 'aerial', 'strength')) / 300, 0.25, 0.82);
       const attackerWins = rng.chance(success);
-      const clearance = nearest(other(side), target);
-      const header = attackerWins && rng.chance(TUNE.cornerHeaderChance);
+      // With two men left up, half the clearances find one of them
+      const clearance = against.commitment === 'COUNTER' && rng.chance(0.5) ? nearest(other(side), toPitch(other(side), 50, 34)) : nearest(other(side), target);
+      const header = attackerWins && rng.chance(TUNE.cornerHeaderChance * finishing);
       const receiver = header ? target : clearance;
       emit('CORNER_TAKEN', side, taker, {
         targetId: receiver.id,
@@ -608,9 +641,9 @@ function createMatch(setup) {
       }
       return giveBall(clearance, 4);
     }
-    if (kind === 'PENALTY') taker = bestArchetype(side, teams[side].setPiecePlan.penaltyTaker) ?? best('shooting', 'decisions');
+    if (kind === 'PENALTY') taker = chosenTaker(side, 'penalty') ?? bestArchetype(side, teams[side].setPiecePlan.penaltyTaker) ?? best('shooting', 'decisions');
     else if (kind === 'GOAL_KICK') taker = keeperOf(side);
-    else if (kind === 'FREE_KICK') taker = bestArchetype(side, teams[side].setPiecePlan.freeKickTaker) ?? best('shooting', 'technique');
+    else if (kind === 'FREE_KICK') taker = chosenTaker(side, 'freeKick') ?? bestArchetype(side, teams[side].setPiecePlan.freeKickTaker) ?? best('shooting', 'technique');
     else taker = nearest(side, spot);
     Object.assign(taker, spot);
     const range = Math.hypot(goalX(side) - spot.x, spot.y - 34);

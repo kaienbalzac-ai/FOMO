@@ -103,13 +103,29 @@ function presetCells(presetId) {
   }));
 }
 
+// Shapes offered besides the presets
+const extraShapes = [
+  ['4-2-2-2', ['DL', 'DCL', 'DCR', 'DR', 'DMCL', 'DMCR', 'AMCL', 'AMCR', 'STCL', 'STCR']],
+  ['4-2-4', ['DL', 'DCL', 'DCR', 'DR', 'MCL', 'MCR', 'AML', 'AMR', 'STCL', 'STCR']],
+  ['4-3-1-2', ['DL', 'DCL', 'DCR', 'DR', 'MCL', 'MC', 'MCR', 'AMC', 'STCL', 'STCR']],
+  ['3-4-1-2', ['DCL', 'DC', 'DCR', 'DML', 'DMR', 'MCL', 'MCR', 'AMC', 'STCL', 'STCR']],
+  ['5-2-3', ['DL', 'DCL', 'DC', 'DCR', 'DR', 'MCL', 'MCR', 'AML', 'AMR', 'STC']],
+];
+// Every ready-made shape as cells, each listed once
+const readyShapes = () => {
+  const shapes = new Map();
+  for (const preset of definitions.formations) {
+    const id = gridFormationId([...presetCells(preset.id).values()]);
+    if (!shapes.has(id)) shapes.set(id, preset.name);
+  }
+  for (const [name, cells] of extraShapes) shapes.set(gridFormationId(cells), name);
+  return [...shapes].map(([id, name]) => ({ id, name }));
+};
+
 const presetNames = new Map();
 function gridName(id, cellIds) {
   if (!presetNames.size) {
-    for (const preset of definitions.formations) {
-      const key = gridFormationId([...presetCells(preset.id).values()]);
-      if (!presetNames.has(key)) presetNames.set(key, preset.name);
-    }
+    for (const shape of readyShapes()) presetNames.set(shape.id, shape.name);
   }
   const rows = [0, 0, 0, 0, 0];
   for (const cell of cellIds) rows[Math.floor(pitchCells.findIndex(([x]) => x === cell) / 5)] += 1;
@@ -460,6 +476,9 @@ function defaultSetPiecePlan() {
     cornerTaker: plan.cornerTaker,
     freeKickTaker: plan.freeKickTaker,
     penaltyTaker: plan.penaltyTaker,
+    takers: { corner: null, freeKick: null, penalty: null },
+    corner: { ...definitions.setPieces.defaults.corner },
+    cornerDefence: { ...definitions.setPieces.defaults.cornerDefence },
   };
 }
 
@@ -482,6 +501,22 @@ function normalizeSetPiecePlan(value = {}) {
   }
   if (['cornerTaker', 'freeKickTaker', 'penaltyTaker'].some((key) => !setPieceArchetypes.includes(plan[key]))) {
     throw new RangeError('invalid set-piece taker');
+  }
+  // Tactics saved before these existed simply get the neutral defaults
+  for (const part of ['corner', 'cornerDefence']) {
+    plan[part] = { ...defaults[part] };
+    for (const [key, allowed] of Object.entries(definitions.setPieces.options[part])) {
+      if (input[part]?.[key] === undefined) continue;
+      if (!allowed.includes(input[part][key])) throw new RangeError('invalid set-piece instruction');
+      plan[part][key] = input[part][key];
+    }
+  }
+  // A chosen player takes it while on the pitch; otherwise the best match for the archetype does
+  plan.takers = { ...defaults.takers };
+  for (const kind of Object.keys(plan.takers)) {
+    const id = input.takers?.[kind] ?? null;
+    if (id !== null && (typeof id !== 'string' || !/^[0-9a-f-]{36}$/i.test(id))) throw new RangeError('invalid set-piece taker');
+    plan.takers[kind] = id;
   }
   return plan;
 }
@@ -525,13 +560,10 @@ function normalizeInstructions(value = {}) {
   return instructions;
 }
 
-function assessTactics(starters, inPossession, outOfPossession, value, options = {}) {
-  const instructions = normalizeInstructions(value);
-  const { inPossession: ip, outOfPossession: oop } = instructions;
+// How many team orders differ from neutral; more than the squad can absorb hurts execution
+function teamInstructionCount({ inPossession: ip, outOfPossession: oop }) {
   const defaults = definitions.defaultInstructions;
-  const instructionCount = options.playerTactics?.reduce((sum, player) => sum + player.instructions.length, 0) ?? 0;
-  const oppositionInstructions = normalizeOppositionInstructions(options.oppositionInstructions ?? []);
-  const score = Number(ip.passingStyle !== defaults.inPossession.passingStyle)
+  return Number(ip.passingStyle !== defaults.inPossession.passingStyle)
     + Number(ip.passingFocus !== defaults.inPossession.passingFocus)
     + ip.finalThird.length
     + Number(ip.gkDistribution !== defaults.inPossession.gkDistribution)
@@ -539,7 +571,14 @@ function assessTactics(starters, inPossession, outOfPossession, value, options =
     + Number(oop.lineEngagement !== defaults.outOfPossession.lineEngagement)
     + Number(oop.tackling !== defaults.outOfPossession.tackling)
     + Number(oop.offsideTrap)
-    + Number(oop.timeWasting)
+    + Number(oop.timeWasting);
+}
+
+function assessTactics(starters, inPossession, outOfPossession, value, options = {}) {
+  const instructions = normalizeInstructions(value);
+  const instructionCount = options.playerTactics?.reduce((sum, player) => sum + player.instructions.length, 0) ?? 0;
+  const oppositionInstructions = normalizeOppositionInstructions(options.oppositionInstructions ?? []);
+  const score = teamInstructionCount(instructions)
     + instructionCount
     + oppositionInstructions.length;
   const squadUnderstanding = starters.length
@@ -588,7 +627,7 @@ function assessTactics(starters, inPossession, outOfPossession, value, options =
 }
 
 module.exports = {
-  pitchCells, gridFormationId, presetCells, minimumDefenders,
+  pitchCells, gridFormationId, presetCells, readyShapes, teamInstructionCount, minimumDefenders,
   definitions, formation, style, familiarity, styleFit, depthWarnings,
   roles, playerInstructions, defaultRoles, availableRoles, role, defaultRole, roleSuitability, autoPickDualLineup,
   instructionLockReason,

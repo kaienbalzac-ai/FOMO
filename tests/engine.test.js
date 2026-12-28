@@ -341,6 +341,35 @@ test('opposition orders add complexity and set-piece archetype plans validate', 
   assert.throws(() => normalizeSetPiecePlan({ ...defaults, attackingCorner: ['AERIAL_THREAT', 'AERIAL_THREAT'] }), /set-piece roles/);
 });
 
+test('set-piece instructions validate, change corners, use the chosen taker, and stay replayable', () => {
+  const neutral = normalizeSetPiecePlan({});
+  assert.deepStrictEqual(normalizeSetPiecePlan(neutral), neutral);
+  assert.throws(() => normalizeSetPiecePlan({ corner: { aim: 'MOON' } }), /set-piece instruction/);
+  assert.throws(() => normalizeSetPiecePlan({ takers: { corner: 'someone' } }), /set-piece taker/);
+
+  // A plan without the new settings plays exactly like the neutral one, so older saved matches still replay
+  const { corner, cornerDefence, takers, ...older } = neutral;
+  const play = (seed, home, away) => {
+    const s = setup(seed);
+    const taker = s.home.starters.find((p) => p.position === 'CB');
+    s.home.tactics = { ...s.home.tactics, setPiecePlan: home(taker.id) };
+    s.away.tactics = { ...s.away.tactics, setPiecePlan: away };
+    const result = createMatch(s).run();
+    assert.deepStrictEqual(replay(s, result.inputs), result);
+    return { result, taker };
+  };
+  assert.deepStrictEqual(play(8803, () => older, older).result, play(8803, () => neutral, neutral).result);
+
+  let taken = 0;
+  for (let seed = 8810; seed < 8818; seed++) {
+    const { result, taker } = play(seed, (id) => ({ ...neutral, takers: { ...takers, corner: id }, corner: { aim: 'FAR_POST', delivery: 'OUTSWINGER', commitment: 'STAY_HIGH' } }),
+      { ...neutral, cornerDefence: { marking: 'PLAYER', posts: 'BOTH', commitment: 'COUNTER' } });
+    const sentOff = result.events.some((e) => e.type === 'RED_CARD' && e.playerId === taker.id);
+    for (const e of result.events) if (e.type === 'CORNER_TAKEN' && e.side === 'home' && !sentOff) { taken += 1; assert.strictEqual(e.playerId, taker.id); }
+  }
+  assert.ok(taken > 0);
+});
+
 test('mentality dial and touchline shouts are validated, simulated and replayable', () => {
   const setupWithCommands = setup(8804);
   const match = createMatch(setupWithCommands);
