@@ -48,6 +48,47 @@ test('new clubs take over different bot slots at once, keeping the fixtures', as
   }
 });
 
+test('taking over a bot removes its transfer listings and closes pending offers', async () => {
+  const buyer = await register('takeover_buyer');
+  const candidate = (await q(
+    `WITH next_bot AS (
+       SELECT c.id
+         FROM clubs c
+         JOIN league_entries e ON e.club_id=c.id
+         JOIN leagues l ON l.id=e.league_id
+         JOIN seasons s ON s.id=l.season_id
+        WHERE c.user_id IS NULL AND c.continent='EUROPE' AND c.current_division='DIV_TERRA'
+          AND l.division='DIV_TERRA' AND s.settled_at_utc IS NULL
+          AND s.starts_utc + make_interval(days => s.days) > $1
+          AND NOT EXISTS (
+            SELECT 1 FROM fixtures f
+             WHERE f.status='LIVE' AND (f.home_club_id=c.id OR f.away_club_id=c.id)
+          )
+        ORDER BY (s.starts_utc <= $1) DESC, s.starts_utc DESC,
+                 e.points, e.goals_for-e.goals_against, e.slot DESC
+        LIMIT 1
+     )
+     SELECT p.id AS player_id, p.club_id
+       FROM next_bot b
+       JOIN players p ON p.club_id=b.id
+       JOIN recruitment_market m ON m.player_id=p.id AND m.listing_type='TRANSFER_LIST'
+      ORDER BY p.id LIMIT 1`,
+    [clock])).at(0);
+  assert.ok(candidate);
+  const offerId = (await q(
+    `INSERT INTO recruitment_offers(user_id,player_id,offer_type,fee_cr,wage_cr,status)
+     VALUES ($1,$2,'TRANSFER',1000,100,'PENDING') RETURNING id`,
+    [buyer.userId, candidate.player_id]))[0].id;
+
+  const manager = await register('takeover_manager');
+  assert.equal(manager.joinedLeague, true);
+  assert.equal((await q('SELECT user_id FROM clubs WHERE id=$1', [candidate.club_id]))[0].user_id, manager.userId);
+  assert.equal(await count('recruitment_market WHERE player_id=$1', [candidate.player_id]), 0);
+  assert.equal((await q('SELECT status FROM recruitment_offers WHERE id=$1', [offerId]))[0].status, 'REJECTED');
+
+  await pool.query('DELETE FROM users WHERE id=ANY($1::uuid[])', [[buyer.userId, manager.userId]]);
+});
+
 test('rank prizes: listed ranks exact, the rest in between; moves follow the approved ranks', () => {
   assert.deepStrictEqual([1, 4, 7, 14].map((r) => rankPrize('DIV_TERRA', r)), [800000, 575000, 350000, 150000]);
   for (let r = 2; r <= 14; r++) assert.ok(rankPrize('DIV_APEX', r) < rankPrize('DIV_APEX', r - 1));

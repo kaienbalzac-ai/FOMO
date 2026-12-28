@@ -17,6 +17,16 @@ async function takeOverBot(db, { userId, name, continent, now }) {
       ORDER BY (s.starts_utc <= $2) DESC, s.starts_utc DESC, e.points, e.goals_for - e.goals_against, e.slot DESC
       LIMIT 1 FOR UPDATE OF c SKIP LOCKED`, [continent, now.toISOString()])).rows[0];
   if (!bot) return false;
+  await db.query(
+    `DELETE FROM recruitment_market market
+      USING players player
+      WHERE player.club_id=$1 AND market.player_id=player.id AND market.listing_type='TRANSFER_LIST'`,
+    [bot.id]);
+  await db.query(
+    `UPDATE recruitment_offers offer SET status='REJECTED'
+      FROM players player
+      WHERE player.club_id=$1 AND offer.player_id=player.id AND offer.status='PENDING'`,
+    [bot.id]);
   await db.query('UPDATE clubs SET user_id=$2, name=$3, club_balance_cash=0, fans=0, managed_since_utc=$4 WHERE id=$1',
     [bot.id, userId, name, now.toISOString()]);
   await db.query('UPDATE players SET morale=50, morale_date=NULL, suspended_matches=0, injured_until_utc=NULL WHERE club_id=$1', [bot.id]);
