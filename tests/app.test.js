@@ -31,11 +31,20 @@ test('app: live state tracks substitutions, red cards, strategy and cooldown', a
   send(1, 'SUBSTITUTION', { playerId: 'c', detail: { out: 'a' } }); // the same event twice counts once
   send(2, 'RED_CARD', { playerId: 'b' });
   send(3, 'STRATEGY', { detail: { value: 'ATTACKING' } });
-  send(4, 'TWEAK', { detail: { value: 'DISRUPT' } });
+  send(4, 'MENTALITY', { detail: { value: 'VERY_ATTACKING' } });
+  send(5, 'TWEAK', { detail: { value: 'DISRUPT' } });
   const sheet = s.teamSheet(state, 'home');
   assert.deepStrictEqual([sheet.pitch.map((p) => p.id), sheet.bench, sheet.subs], [['c'], [], 1]);
   assert.strictEqual(s.currentStrategy(state), 'ATTACKING');
+  assert.strictEqual(s.currentMentality(state), 'VERY_ATTACKING');
   assert.deepStrictEqual([s.cooldownLeft(state, 'DISRUPT'), s.cooldownLeft(state, 'ALL_OUT')], [55, 0]);
+  const hub = { players: [], passing: [], losses: [] };
+  state = s.liveReducer(state, { type: 'FRAME', tick: 300, phase: 'SECOND_HALF', minute: 46, score: { home: 1, away: 0 }, dataHub: hub });
+  assert.strictEqual(state.dataHub, hub);
+  const full = { type: 'FULL_TIME', score: { home: 1, away: 0 }, dataHub: { ...hub, keyEvents: [] } };
+  state = s.liveReducer(state, full);
+  assert.deepStrictEqual(state.over, full);
+  assert.deepStrictEqual(state.dataHub, full.dataHub);
   state = s.liveReducer(state, { type: 'ERROR', code: 'NOT_LIVE' });
   assert.ok(state.over);
 });
@@ -54,7 +63,15 @@ test('web preview: serves its files and never anything outside them', async () =
     res.on('data', (d) => { body += d; });
     res.on('end', () => resolve(body));
   }));
+  const head = (p) => new Promise((resolve) => {
+    const req = http.request({ method: 'HEAD', port: server.address().port, host: '127.0.0.1', path: p }, (res) => {
+      res.resume();
+      res.on('end', () => resolve({ status: res.statusCode, body: '' }));
+    });
+    req.end();
+  });
   assert.strictEqual(await get('/'), 'app');
+  assert.deepStrictEqual(await head('/'), { status: 200, body: '' });
   assert.strictEqual(await get('/me'), 'api');
   for (const p of ['/../secret', '/%2e%2e/secret', '/%2e%2e%2fsecret']) assert.strictEqual(await get(p), 'api', p);
   server.close();

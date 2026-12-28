@@ -1,6 +1,7 @@
 'use strict';
-// All functions run inside the caller's transaction.
-const { addXp } = require('../../shared/rules');
+// Client-based progression mutations run inside the caller's transaction.
+const { addXp, config, utcDate } = require('../../shared/rules');
+const { transaction, HttpError } = require('./db');
 
 async function lockUser(db, userId) {
   const { rows } = await db.query(
@@ -41,4 +42,81 @@ async function talentPoints(db, userId) {
   return rows[0].points;
 }
 
-module.exports = { lockUser, creditClub, awardXp, talentPoints };
+function nextTalentReset(now) {
+  return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1)).toISOString();
+}
+
+async function talentStatus(db, userId, now) {
+  const user = (await db.query(
+    `SELECT level, talent_resets_left, talent_resets_date::text AS resets_date
+       FROM users WHERE id=$1`, [userId])).rows[0];
+  if (!user) throw new HttpError(404, 'USER_NOT_FOUND');
+  const unlockedNodeIds = (await db.query(
+    'SELECT node_id FROM talent_unlocks WHERE user_id=$1 ORDER BY node_id', [userId])).rows.map((row) => row.node_id);
+  const resetsToday = user.resets_date === utcDate(now);
+  return {
+    tree: config.talents,
+    level: user.level,
+    unlockedNodeIds,
+    talentPoints: user.level - unlockedNodeIds.length,
+    resetInfo: {
+      remaining: resetsToday ? user.talent_resets_left : config.talents.resetsPerUtcDay,
+      perDay: config.talents.resetsPerUtcDay,
+      refundRatio: config.talents.refundRatio,
+      nextResetUtc: nextTalentReset(now),
+    },
+  };
+}
+
+function branchRoot(nodeId) {
+  return [...config.talents.roots].reverse().find((root) => nodeId >= root);
+}
+
+async function unlockTalent(pool, userId, nodeId, now) {
+  if (!Number.isInteger(nodeId) || nodeId < 1 || nodeId > config.talents.count) {
+    throw new HttpError(400, 'BAD_TALENT_NODE');
+  }
+  return transaction(pool, async (db) => {
+    const user = (await db.query('SELECT level FROM users WHERE id=$1 FOR UPDATE', [userId])).rows[0];
+    if (!user) throw new HttpError(404, 'USER_NOT_FOUND');
+    if (user.level < config.talents.minPlayerLevel) throw new HttpError(409, 'TALENT_LEVEL_REQUIRED');
+
+    const unlocked = new Set((await db.query(
+      'SELECT node_id FROM talent_unlocks WHERE user_id=$1', [userId])).rows.map((row) => row.node_id));
+    if (unlocked.has(nodeId)) throw new HttpError(409, 'TALENT_ALREADY_UNLOCKED');
+    if (user.level - unlocked.size < 1) throw new HttpError(409, 'NO_TALENT_POINTS');
+
+    const root = branchRoot(nodeId);
+    const prerequisite = nodeId === root ? null : nodeId - 1;
+    if (prerequisite !== null && !unlocked.has(prerequisite)) {
+      throw new HttpError(409, 'TALENT_PREREQUISITE_REQUIRED');
+    }
+
+    await db.query('INSERT INTO talent_unlocks(user_id, node_id) VALUES ($1,$2)', [userId, nodeId]);
+    return talentStatus(db, userId, now);
+  });
+}
+
+async function resetTalents(pool, userId, now) {
+  return transaction(pool, async (db) => {
+    const user = (await db.query(
+      `SELECT level, talent_resets_left, talent_resets_date::text AS resets_date
+         FROM users WHERE id=$1 FOR UPDATE`, [userId])).rows[0];
+    if (!user) throw new HttpError(404, 'USER_NOT_FOUND');
+
+    const { rows } = await db.query('SELECT count(*)::int AS count FROM talent_unlocks WHERE user_id=$1', [userId]);
+    if (rows[0].count === 0) throw new HttpError(409, 'NO_TALENTS_TO_RESET');
+
+    const today = utcDate(now);
+    const remaining = user.resets_date === today ? user.talent_resets_left : config.talents.resetsPerUtcDay;
+    if (remaining <= 0) throw new HttpError(409, 'NO_TALENT_RESETS');
+
+    await db.query('DELETE FROM talent_unlocks WHERE user_id=$1', [userId]);
+    await db.query(
+      'UPDATE users SET talent_resets_left=$2, talent_resets_date=$3 WHERE id=$1',
+      [userId, remaining - 1, today]);
+    return talentStatus(db, userId, now);
+  });
+}
+
+module.exports = { lockUser, creditClub, awardXp, talentPoints, talentStatus, unlockTalent, resetTalents };

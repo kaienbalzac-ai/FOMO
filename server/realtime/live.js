@@ -13,7 +13,8 @@ const ws = require('./ws');
 
 const HZ = config.match.tickHz;
 const FRAME_EVERY = Math.round(HZ / config.live.framesPerSecond);
-const PRIVATE = new Set(['STRATEGY', 'TWEAK', 'INPUT_REJECTED']); // only the owner sees these
+const DATA_HUB_EVERY = HZ * 5;
+const PRIVATE = new Set(['STRATEGY', 'MENTALITY', 'TWEAK', 'INPUT_REJECTED']); // only the owner sees these
 const round = (v) => Math.round(v * 10) / 10;
 
 function createLive({ pool, now = () => new Date(), owner = crypto.randomUUID(), log = console.error }) {
@@ -24,7 +25,7 @@ function createLive({ pool, now = () => new Date(), owner = crypto.randomUUID(),
   function host(fixture, setup, startedAt) {
     const m = {
       fixture, setup, startedAt, engine: createMatch(setup), seen: 0, public: [], viewers: new Map(),
-      frame: null, sent: { STRATEGY: { home: 0, away: 0 } }, commands: { home: 0, away: 0 },
+      frame: null, dataHub: null, sent: { STRATEGY: { home: 0, away: 0 } }, commands: { home: 0, away: 0 },
       score: { home: 0, away: 0 }, done: false, saving: null, known: 0,
     };
     matches.set(String(fixture.id), m);
@@ -59,7 +60,12 @@ function createLive({ pool, now = () => new Date(), owner = crypto.randomUUID(),
         players: snap.players.map((p) => ({ id: p.id, side: p.side, x: round(p.x), y: round(p.y) })),
       };
     }
-    const msg = { type: 'FRAME', fixtureId: String(m.fixture.id), ...m.frame, phase: snap.phase, minute: snap.minute, score: { ...m.score } };
+    const dataHubUpdated = snap.tick % DATA_HUB_EVERY === 0 || m.done;
+    if (dataHubUpdated) m.dataHub = m.engine.dataHub();
+    const msg = {
+      type: 'FRAME', fixtureId: String(m.fixture.id), ...m.frame, phase: snap.phase, minute: snap.minute, score: { ...m.score },
+      ...(dataHubUpdated && { dataHub: m.dataHub }),
+    };
     for (const conn of m.viewers.keys()) conn.send(msg);
   }
 
@@ -95,7 +101,7 @@ function createLive({ pool, now = () => new Date(), owner = crypto.randomUUID(),
         for (const [conn, side] of m.viewers) {
           const clubId = side === 'home' ? m.fixture.home_club_id : side === 'away' ? m.fixture.away_club_id : null;
           conn.send({ type: 'FULL_TIME', fixtureId: id, score: result.score, penalties: result.penalties, winner: result.winner,
-            rewards: rewards.find((r) => r.club_id === clubId) ?? null });
+            rewards: rewards.find((r) => r.club_id === clubId) ?? null, dataHub: result.dataHub });
         }
         if (m.fixture.competition === 'LOC_CUP') await drawCupRound(pool, m.fixture.season_id, m.fixture.continent);
         if (m.fixture.competition === 'ULC') await advanceUlc(pool, m.fixture.season_id);
@@ -238,7 +244,8 @@ function createLive({ pool, now = () => new Date(), owner = crypto.randomUUID(),
       return conn.send({
         type: 'JOINED', fixtureId: String(m.fixture.id), yourSide: side,
         clubs: { home: clubName(m.fixture.home_club_id), away: clubName(m.fixture.away_club_id) }, lineups: { home: names(m.setup.home), away: names(m.setup.away) },
-        score: m.score, frame: m.frame, events: m.public.filter((e) => visibleTo(e, side)),
+        score: m.score, frame: m.frame, dataHub: m.dataHub ?? m.engine.dataHub(),
+        events: m.public.filter((e) => visibleTo(e, side)),
       });
     };
     conn.on('message', (text) => {

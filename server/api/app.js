@@ -3,10 +3,19 @@ const http = require('node:http');
 const auth = require('../src/auth');
 const admin = require('../src/admin');
 const { claimDaily } = require('../src/claims');
-const { getSquad } = require('../src/squad');
+const { getSquad, assignTask } = require('../src/squad');
+const { saveTactics } = require('../src/tactics');
+const recruitment = require('../src/recruitment');
+const shop = require('../src/shop');
+const stadium = require('../src/stadium');
+const finance = require('../src/finance');
+const sponsorship = require('../src/sponsorship');
 const views = require('../src/views');
-const { talentPoints } = require('../src/progression');
+const { talentPoints, talentStatus, unlockTalent, resetTalents } = require('../src/progression');
 const { HttpError } = require('../src/db');
+const countryCodes = new Set(require('../../shared/countryCodes.json'));
+const countryDisplayNames = new Intl.DisplayNames(['en'], { type: 'region' });
+const MAX_BODY_SIZE = 800000;
 
 function readBody(req) {
   return new Promise((resolve, reject) => {
@@ -14,7 +23,7 @@ function readBody(req) {
     let size = 0;
     req.on('data', (c) => {
       size += c.length;
-      if (size > 10000) return reject(new HttpError(413, 'TOO_LARGE'));
+      if (size > MAX_BODY_SIZE) return reject(new HttpError(413, 'TOO_LARGE'));
       chunks.push(c);
     });
     req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
@@ -98,6 +107,33 @@ function createApp({ pool, now = () => new Date(), discordSecret = process.env.D
     if (path === 'POST /daily/claim') {
       return claimDaily(pool, me.userId, req.headers['x-idempotency-key'], parse(raw).choice, at);
     }
+    if (path === 'GET /shop') {
+      return { status: 200, body: await shop.getShop(pool, me.userId) };
+    }
+    if (path === 'POST /shop/purchase') {
+      const body = parse(raw);
+      return shop.purchaseItem(pool, me.userId, req.headers['x-idempotency-key'], body.itemId);
+    }
+    if (path === 'GET /stadium') {
+      return { status: 200, body: await stadium.getStadium(pool, me.userId, at) };
+    }
+    if (path === 'GET /finance') {
+      return { status: 200, body: await finance.getFinance(pool, me.userId, at) };
+    }
+    if (path === 'GET /sponsorship') {
+      return { status: 200, body: await sponsorship.getSponsorship(pool, me.userId, at) };
+    }
+    if (path === 'POST /sponsorship/contracts/activate') {
+      return { status: 200, body: await sponsorship.activateContract(pool, me.userId, parse(raw)) };
+    }
+    const missionClaim = /^POST \/sponsorship\/missions\/([a-z0-9_]+)\/claim$/i.exec(path);
+    if (missionClaim) {
+      return { status: 200, body: await sponsorship.claimMission(pool, me.userId, missionClaim[1], at) };
+    }
+    if (path === 'POST /stadium/upgrade') {
+      const body = parse(raw);
+      return stadium.upgradeStand(pool, me.userId, req.headers['x-idempotency-key'], body.side, at);
+    }
     if (path === 'GET /fixtures') {
       const { rows } = await pool.query(
         `SELECT f.id, f.competition, f.matchday, f.kickoff_utc, f.status, h.name AS home, a.name AS away,
@@ -109,6 +145,121 @@ function createApp({ pool, now = () => new Date(), discordSecret = process.env.D
     if (path === 'GET /squad') {
       const { staff } = await getSquad(pool, me.userId);
       return { status: 200, body: { players: await views.squadView(pool, me.userId, at), staff } };
+    }
+    if (path === 'POST /squad/tasks') {
+      return assignTask(pool, me.userId, parse(raw), at);
+    }
+    const playerProfile = /^GET \/squad\/players\/([0-9a-f-]{36})\/profile$/i.exec(path);
+    if (playerProfile) {
+      return { status: 200, body: await views.playerProfile(pool, me.userId, playerProfile[1], at) };
+    }
+    if (path === 'GET /recruitment') {
+      return { status: 200, body: await recruitment.getRecruitment(pool, me.userId) };
+    }
+    if (path === 'GET /recruitment/players') {
+      const type = new URL(req.url, 'http://localhost').searchParams.get('type');
+      return { status: 200, body: await recruitment.getPlayerList(pool, me.userId, type) };
+    }
+    if (path === 'GET /recruitment/reports') {
+      return { status: 200, body: await recruitment.getReports(pool, me.userId) };
+    }
+    if (path === 'POST /recruitment/scouting') {
+      return recruitment.startScouting(pool, me.userId, parse(raw));
+    }
+    if (path === 'POST /recruitment/agreements') {
+      return recruitment.createAgreement(pool, me.userId, parse(raw));
+    }
+    if (path === 'POST /recruitment/offers') {
+      return recruitment.createOffer(pool, me.userId, parse(raw));
+    }
+    const reportAction = /^POST \/recruitment\/reports\/([0-9a-f-]{36})\/(shortlist|reject)$/i.exec(path);
+    if (reportAction) {
+      const status = reportAction[2] === 'shortlist' ? 'SHORTLISTED' : 'REJECTED';
+      return recruitment.updateReport(pool, me.userId, reportAction[1], status);
+    }
+    const completeAgreement = /^POST \/recruitment\/agreements\/([0-9a-f-]{36})\/complete$/i.exec(path);
+    if (completeAgreement) {
+      return recruitment.completeAgreement(pool, me.userId, completeAgreement[1]);
+    }
+    if (path === 'PUT /settings/club-name') {
+      const name = parse(raw).clubName;
+      if (typeof name !== 'string' || name.trim().length < 3 || name.trim().length > 48) {
+        throw new HttpError(400, 'BAD_CLUB_NAME');
+      }
+      const updated = await pool.query(
+        'UPDATE clubs SET name=$2 WHERE user_id=$1 RETURNING name AS "clubName"', [me.userId, name.trim()]);
+      if (!updated.rows[0]) throw new HttpError(404, 'CLUB_NOT_FOUND');
+      return { status: 200, body: updated.rows[0] };
+    }
+    if (path === 'GET /settings/club') {
+      const result = await pool.query(
+        `SELECT name AS "clubName", country_code AS "countryCode", logo_data AS "logoData"
+           FROM clubs WHERE user_id=$1`, [me.userId]);
+      if (!result.rows[0]) throw new HttpError(404, 'CLUB_NOT_FOUND');
+      return { status: 200, body: result.rows[0] };
+    }
+    if (path === 'GET /settings/countries') {
+      return {
+        status: 200,
+        body: [...countryCodes].map((code) => ({ code, name: countryDisplayNames.of(code) }))
+          .filter(({ name, code }) => name && name !== code)
+          .sort((a, b) => a.name.localeCompare(b.name)),
+      };
+    }
+    if (path === 'PUT /settings/club') {
+      const body = parse(raw);
+      const hasName = Object.hasOwn(body, 'clubName');
+      const hasCountry = Object.hasOwn(body, 'countryCode');
+      const hasLogo = Object.hasOwn(body, 'logoData');
+      if (!hasName && !hasCountry && !hasLogo) throw new HttpError(400, 'EMPTY_SETTINGS');
+      if (hasName && (typeof body.clubName !== 'string' || body.clubName.trim().length < 3 || body.clubName.trim().length > 48)) {
+        throw new HttpError(400, 'BAD_CLUB_NAME');
+      }
+      if (hasCountry && (typeof body.countryCode !== 'string' || !countryCodes.has(body.countryCode))) {
+        throw new HttpError(400, 'BAD_COUNTRY_CODE');
+      }
+      if (hasLogo && body.logoData !== null) {
+        if (typeof body.logoData !== 'string' || body.logoData.length > 760000) throw new HttpError(400, 'BAD_CLUB_LOGO');
+        const match = /^(data:image\/(?:png|jpeg);base64,)([A-Za-z0-9+/]+={0,2})$/.exec(body.logoData);
+        if (!match) throw new HttpError(400, 'BAD_CLUB_LOGO');
+        const bytes = Buffer.from(match[2], 'base64');
+        const png = bytes.length >= 8 && bytes.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]));
+        const jpeg = bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
+        if ((match[1] === 'data:image/png;base64,' && !png)
+          || (match[1] === 'data:image/jpeg;base64,' && !jpeg)) throw new HttpError(400, 'BAD_CLUB_LOGO');
+      }
+      const result = await pool.query(
+        `UPDATE clubs SET name=COALESCE($2,name), country_code=COALESCE($3,country_code),
+                logo_data=CASE WHEN $4 THEN $5 ELSE logo_data END
+          WHERE user_id=$1
+          RETURNING name AS "clubName", country_code AS "countryCode", logo_data AS "logoData"`,
+        [me.userId, hasName ? body.clubName.trim() : null, hasCountry ? body.countryCode : null, hasLogo,
+          hasLogo ? body.logoData : null]);
+      if (!result.rows[0]) throw new HttpError(404, 'CLUB_NOT_FOUND');
+      return { status: 200, body: result.rows[0] };
+    }
+    const dataHub = /^GET \/matches\/(\d+)\/data-hub$/.exec(path);
+    if (dataHub) {
+      return { status: 200, body: await views.matchDataHubView(pool, me.userId, dataHub[1]) };
+    }
+    if (path === 'GET /tactics') {
+      const slot = new URL(req.url, 'http://localhost').searchParams.get('slot');
+      const slotIndex = slot === null ? null : Number(slot);
+      return { status: 200, body: await views.tacticsMetadata(pool, me.userId, at, slotIndex) };
+    }
+    if (path === 'PUT /tactics') {
+      const saved = await saveTactics(pool, me.userId, parse(raw), at);
+      return { status: 200, body: await views.tacticsMetadata(pool, me.userId, at, saved.slotIndex) };
+    }
+    if (path === 'GET /talents') {
+      return { status: 200, body: await talentStatus(pool, me.userId, at) };
+    }
+    if (path === 'POST /talents/unlock') {
+      return { status: 200, body: await unlockTalent(pool, me.userId, parse(raw).nodeId, at) };
+    }
+    if (path === 'POST /talents/reset') {
+      parse(raw);
+      return { status: 200, body: await resetTalents(pool, me.userId, at) };
     }
     const read = {
       'GET /lineup': () => views.lineupView(pool, me.userId, at),

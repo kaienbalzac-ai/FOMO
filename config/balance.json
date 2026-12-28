@@ -1,5 +1,5 @@
 {
-  "version": "4.9.0-phase3-approved",
+  "version": "4.14.0-phase5-data-hub",
   "changesFromBlueprint": [
     "XP 199->200 costs 1500",
     "WATCHLIST_SLOT is +2 per node",
@@ -18,7 +18,11 @@
     "New clubs take over a bot slot in the running season",
     "Terra/Alloy boundary uses playoffs like the others; rank prizes need 5 matches managed",
     "Phase 3 backend approved; ULC early rounds kick off 14:00 UTC",
-    "UI approved: grade bands S 90+, A 80, B 70, C 60, D 50, E 40, F below 40"
+    "UI approved: grade bands S 90+, A 80, B 70, C 60, D 50, E 40, F below 40",
+    "Phase 1 tactics: saved formations, free positioning, familiarity and tactical styles",
+    "Phase 2 tactics: three saved slots, dual-phase shapes and instructions",
+    "Phase 4 tactics: opposition instructions, mentality, touchline shouts and archetype set pieces",
+    "Phase 5 tactics: sampled match data, player traits, tactical partnerships and player fit"
   ],
   "calendar": {
     "season_days": 28,
@@ -269,6 +273,230 @@
     },
     "overCapManualQueue": "reject_403"
   },
+  "tactics": {
+    "defaultFormation": "4-3-3",
+    "defaultStyle": "TIKI_TAKA",
+    "slotLimit": 3,
+    "defaultInstructions": {
+      "inPossession": {
+        "passingStyle": "MIXED",
+        "passingFocus": "MIXED",
+        "finalThird": [],
+        "gkDistribution": "MIXED"
+      },
+      "outOfPossession": {
+        "defensiveLine": "BALANCED",
+        "lineEngagement": "OWN_HALF",
+        "tackling": "NORMAL",
+        "offsideTrap": false,
+        "timeWasting": false
+      }
+    },
+    "instructionOptions": {
+      "passingStyle": ["SHORT", "MIXED", "DIRECT", "LONG"],
+      "passingFocus": ["LEFT", "CENTRE", "RIGHT", "BOTH_FLANKS", "MIXED"],
+      "finalThird": [
+        "WHIPPED_CROSSES", "EARLY_CROSSES", "LOOK_FOR_OVERLAP", "SHOOT_ON_SIGHT",
+        "WORK_INTO_BOX", "RUN_AT_DEFENCE", "THROUGH_BALLS"
+      ],
+      "gkDistribution": ["SHORT", "MIXED", "LONG"],
+      "defensiveLine": ["DEEP", "BALANCED", "HIGH"],
+      "lineEngagement": ["SIT_BACK", "OWN_HALF", "ALL_OVER"],
+      "tackling": ["CAUTIOUS", "NORMAL", "COMMITTED"]
+    },
+    "complexity": {
+      "understandingPerInstruction": 10,
+      "minimumCapacity": 3
+    },
+    "oppositionInstructions": {
+      "options": ["TIGHT_MARKING", "ALWAYS_PRESS", "TACKLE_HARDER", "SHOW_WEAKER_FOOT"],
+      "targetPositions": ["CB", "FB", "DM", "CM", "AM", "W", "ST"],
+      "maximum": 12
+    },
+    "setPieces": {
+      "archetypes": ["AERIAL_THREAT", "CREATOR", "EDGE_OF_BOX", "STAY_BACK"],
+      "defaultPlan": {
+        "attackingCorner": ["AERIAL_THREAT", "CREATOR", "EDGE_OF_BOX", "STAY_BACK"],
+        "defendingCorner": ["AERIAL_THREAT", "STAY_BACK", "EDGE_OF_BOX", "CREATOR"],
+        "cornerTaker": "CREATOR",
+        "freeKickTaker": "CREATOR",
+        "penaltyTaker": "EDGE_OF_BOX"
+      }
+    },
+    "pitch": {
+      "length": 105,
+      "width": 68
+    },
+    "formations": [
+      {
+        "id": "3-4-3",
+        "name": "3-4-3",
+        "slots": [
+          ["GK", "GK", 5, 34], ["LCB", "CB", 21, 19], ["CB", "CB", 19, 34], ["RCB", "CB", 21, 49],
+          ["LWB", "FB", 36, 7], ["LCM", "CM", 43, 25], ["RCM", "CM", 43, 43], ["RWB", "FB", 36, 61],
+          ["LW", "W", 68, 12], ["ST", "ST", 76, 34], ["RW", "W", 68, 56]
+        ]
+      },
+      {
+        "id": "3-5-2",
+        "name": "3-5-2",
+        "slots": [
+          ["GK", "GK", 5, 34], ["LCB", "CB", 21, 19], ["CB", "CB", 19, 34], ["RCB", "CB", 21, 49],
+          ["LWB", "FB", 37, 7], ["LCM", "CM", 45, 22], ["DM", "DM", 39, 34], ["RCM", "CM", 45, 46], ["RWB", "FB", 37, 61],
+          ["LST", "ST", 72, 27], ["RST", "ST", 72, 41]
+        ]
+      },
+      {
+        "id": "3-4-2-1",
+        "name": "3-4-2-1",
+        "slots": [
+          ["GK", "GK", 5, 34], ["LCB", "CB", 21, 19], ["CB", "CB", 19, 34], ["RCB", "CB", 21, 49],
+          ["LWB", "FB", 36, 7], ["LCM", "CM", 43, 25], ["RCM", "CM", 43, 43], ["RWB", "FB", 36, 61],
+          ["LAM", "AM", 59, 23], ["RAM", "AM", 59, 45], ["ST", "ST", 76, 34]
+        ]
+      },
+      {
+        "id": "4-3-3",
+        "name": "4-3-3",
+        "slots": [
+          ["GK", "GK", 5, 34], ["LB", "FB", 25, 10], ["LCB", "CB", 20, 25], ["RCB", "CB", 20, 43], ["RB", "FB", 25, 58],
+          ["DM", "DM", 38, 34], ["LCM", "CM", 48, 20], ["RCM", "CM", 48, 48],
+          ["LW", "W", 68, 10], ["ST", "ST", 74, 34], ["RW", "W", 68, 58]
+        ]
+      },
+      {
+        "id": "4-4-2",
+        "name": "4-4-2",
+        "slots": [
+          ["GK", "GK", 5, 34], ["LB", "FB", 25, 10], ["LCB", "CB", 20, 25], ["RCB", "CB", 20, 43], ["RB", "FB", 25, 58],
+          ["LM", "W", 43, 9], ["LCM", "CM", 45, 25], ["RCM", "CM", 45, 43], ["RM", "W", 43, 59],
+          ["LST", "ST", 72, 27], ["RST", "ST", 72, 41]
+        ]
+      },
+      {
+        "id": "4-4-2-DIAMOND",
+        "name": "4-4-2 Diamond",
+        "slots": [
+          ["GK", "GK", 5, 34], ["LB", "FB", 25, 10], ["LCB", "CB", 20, 25], ["RCB", "CB", 20, 43], ["RB", "FB", 25, 58],
+          ["DM", "DM", 37, 34], ["LCM", "CM", 47, 20], ["RCM", "CM", 47, 48], ["AM", "AM", 59, 34],
+          ["LST", "ST", 73, 27], ["RST", "ST", 73, 41]
+        ]
+      },
+      {
+        "id": "4-1-2-2-1",
+        "name": "4-1-2-2-1",
+        "slots": [
+          ["GK", "GK", 5, 34], ["LB", "FB", 25, 10], ["LCB", "CB", 20, 25], ["RCB", "CB", 20, 43], ["RB", "FB", 25, 58],
+          ["DM", "DM", 37, 34], ["LCM", "CM", 48, 22], ["RCM", "CM", 48, 46],
+          ["LW", "W", 63, 12], ["RW", "W", 63, 56], ["ST", "ST", 76, 34]
+        ]
+      },
+      {
+        "id": "4-2-3-1",
+        "name": "4-2-3-1",
+        "slots": [
+          ["GK", "GK", 5, 34], ["LB", "FB", 25, 10], ["LCB", "CB", 20, 25], ["RCB", "CB", 20, 43], ["RB", "FB", 25, 58],
+          ["LDM", "DM", 37, 27], ["RDM", "DM", 37, 41], ["LW", "W", 59, 12], ["AM", "AM", 58, 34], ["RW", "W", 59, 56],
+          ["ST", "ST", 76, 34]
+        ]
+      },
+      {
+        "id": "4-5-1",
+        "name": "4-5-1",
+        "slots": [
+          ["GK", "GK", 5, 34], ["LB", "FB", 25, 10], ["LCB", "CB", 20, 25], ["RCB", "CB", 20, 43], ["RB", "FB", 25, 58],
+          ["LW", "W", 41, 10], ["LCM", "CM", 44, 24], ["DM", "DM", 39, 34], ["RCM", "CM", 44, 44], ["RW", "W", 41, 58],
+          ["ST", "ST", 74, 34]
+        ]
+      },
+      {
+        "id": "5-3-2",
+        "name": "5-3-2",
+        "slots": [
+          ["GK", "GK", 5, 34], ["LWB", "FB", 29, 7], ["LCB", "CB", 20, 20], ["CB", "CB", 18, 34], ["RCB", "CB", 20, 48], ["RWB", "FB", 29, 61],
+          ["LCM", "CM", 45, 22], ["DM", "DM", 39, 34], ["RCM", "CM", 45, 46],
+          ["LST", "ST", 72, 27], ["RST", "ST", 72, 41]
+        ]
+      },
+      {
+        "id": "5-4-1",
+        "name": "5-4-1",
+        "slots": [
+          ["GK", "GK", 5, 34], ["LWB", "FB", 29, 7], ["LCB", "CB", 20, 20], ["CB", "CB", 18, 34], ["RCB", "CB", 20, 48], ["RWB", "FB", 29, 61],
+          ["LW", "W", 43, 10], ["LCM", "CM", 44, 25], ["RCM", "CM", 44, 43], ["RW", "W", 43, 58],
+          ["ST", "ST", 73, 34]
+        ]
+      }
+    ],
+    "styles": [
+      {
+        "id": "TIKI_TAKA",
+        "name": "Tiki-Taka",
+        "approach": "PROACTIVE",
+        "attributes": ["passing", "technique", "decisions", "teamwork", "creativity"],
+        "weights": { "passing": 1.3, "technique": 1, "decisions": 1.2, "teamwork": 1.1, "creativity": 1.1 },
+        "modifiers": { "attack": 1, "defence": 1, "lineShift": 0, "press": 1, "fatigue": 1, "passRange": 0.82, "forwardBias": -0.12, "flankBias": 0 }
+      },
+      {
+        "id": "GEGENPRESS",
+        "name": "Gegenpress",
+        "approach": "PROACTIVE",
+        "attributes": ["stamina", "teamwork", "pace", "tackling", "aggression"],
+        "weights": { "stamina": 1.3, "teamwork": 1.2, "pace": 1, "tackling": 1.1, "aggression": 0.8 },
+        "modifiers": { "attack": 1, "defence": 1.02, "lineShift": 5, "press": 1.12, "fatigue": 1.08, "passRange": 1, "forwardBias": 0.02, "flankBias": 0 }
+      },
+      {
+        "id": "WING_PLAY",
+        "name": "Wing Play",
+        "approach": "PROACTIVE",
+        "attributes": ["crossing", "pace", "dribbling", "teamwork"],
+        "weights": { "crossing": 1.3, "pace": 1.1, "dribbling": 1.1, "teamwork": 0.8 },
+        "modifiers": { "attack": 1.02, "defence": 0.99, "lineShift": 2, "press": 1, "fatigue": 1.01, "passRange": 1.02, "forwardBias": 0.04, "flankBias": 0.24 }
+      },
+      {
+        "id": "DIRECT_COUNTER_ATTACK",
+        "name": "Direct Counter-Attack",
+        "approach": "REACTIVE",
+        "attributes": ["pace", "passing", "decisions", "movement"],
+        "weights": { "pace": 1.2, "passing": 1.1, "decisions": 1, "movement": 1.1 },
+        "modifiers": { "attack": 1.03, "defence": 0.99, "lineShift": 2, "press": 0.98, "fatigue": 1, "passRange": 1.08, "forwardBias": 0.2, "flankBias": 0 }
+      },
+      {
+        "id": "LOW_BLOCK",
+        "name": "Low Block",
+        "approach": "REACTIVE",
+        "attributes": ["positioning", "tackling", "teamwork", "strength", "aerial"],
+        "weights": { "positioning": 1.3, "tackling": 1.2, "teamwork": 1.1, "strength": 0.8, "aerial": 0.6 },
+        "modifiers": { "attack": 0.97, "defence": 1.06, "lineShift": -8, "press": 0.9, "fatigue": 0.97, "passRange": 1, "forwardBias": 0, "flankBias": 0 }
+      }
+    ],
+    "familiarity": {
+      "secondary": {
+        "CB": ["FB"],
+        "FB": ["CB", "W"],
+        "DM": ["CM"],
+        "CM": ["DM", "AM"],
+        "AM": ["CM", "W", "ST"],
+        "W": ["FB", "AM", "ST"],
+        "ST": ["AM", "W"]
+      },
+      "penaltyPercent": {
+        "NATURAL": 0,
+        "SECONDARY": 10,
+        "OUT_OF_POSITION": 25
+      }
+    },
+    "depthTargets": {
+      "GK": 2,
+      "CB": 4,
+      "FB": 3,
+      "DM": 2,
+      "CM": 3,
+      "AM": 2,
+      "W": 2,
+      "ST": 2
+    }
+  },
   "watchlist": {
     "baseSlots": 20,
     "maxSlots": 50
@@ -393,6 +621,16 @@
       ],
       "excludeFromCrIfBoughtFreezeUsed": true
     }
+  },
+  "shop": {
+    "items": [
+      {
+        "id": "STREAK_FREEZE",
+        "name": "Streak freeze",
+        "description": "Protects your daily streak when you miss a day.",
+        "priceCr": 150000
+      }
+    ]
   },
   "talents": {
     "count": 200,
@@ -861,8 +1099,15 @@
       20,
       30
     ],
-    "engineVersion": "0.3.0",
+    "engineVersion": "0.8.0",
     "tuning": {
+      "mentalities": {
+        "VERY_DEFENSIVE": { "tempo": 0.82, "forwardRuns": 0.68, "throughBallRisk": 0.65, "pressingHeight": 0.75 },
+        "DEFENSIVE": { "tempo": 0.92, "forwardRuns": 0.84, "throughBallRisk": 0.82, "pressingHeight": 0.88 },
+        "BALANCED": { "tempo": 1, "forwardRuns": 1, "throughBallRisk": 1, "pressingHeight": 1 },
+        "ATTACKING": { "tempo": 1.08, "forwardRuns": 1.16, "throughBallRisk": 1.15, "pressingHeight": 1.12 },
+        "VERY_ATTACKING": { "tempo": 1.16, "forwardRuns": 1.3, "throughBallRisk": 1.3, "pressingHeight": 1.25 }
+      },
       "strategies": {
         "DEFENSIVE": {
           "attack": 0.92,
@@ -916,11 +1161,50 @@
           "defence": 0.85,
           "fatigue": 1.5,
           "foul": 1,
-          "keeper": 1
+          "keeper": 1,
+          "forwardRuns": 1.18
+        },
+        "SWAP_WINGS": {
+          "seconds": 30, "attack": 1, "defence": 1, "fatigue": 1, "foul": 1, "keeper": 1,
+          "swapWings": true
+        },
+        "GO_NARROWER": {
+          "seconds": 30, "attack": 1, "defence": 1, "fatigue": 1, "foul": 1, "keeper": 1,
+          "width": 0.58
+        },
+        "PLAY_OUT_FROM_BACK": {
+          "seconds": 30, "attack": 1, "defence": 1, "fatigue": 1, "foul": 1, "keeper": 1,
+          "buildFromBack": true, "tempo": 0.9
+        },
+        "PRESS_AGGRESSIVELY": {
+          "seconds": 30, "attack": 1, "defence": 1, "fatigue": 1.25, "foul": 1, "keeper": 1,
+          "press": 1.28, "lineShift": 5
+        },
+        "SHUT_UP_SHOP": {
+          "seconds": 30, "attack": 0.92, "defence": 1.12, "fatigue": 0.9, "foul": 1, "keeper": 1,
+          "lineShift": -8, "forwardRuns": 0.6, "timeWasting": true
+        },
+        "BOX_NEAR_POST": {
+          "seconds": 30, "attack": 1, "defence": 1, "fatigue": 1, "foul": 1, "keeper": 1,
+          "boxAttackFocus": "NEAR_POST"
+        },
+        "BOX_FAR_POST": {
+          "seconds": 30, "attack": 1, "defence": 1, "fatigue": 1, "foul": 1, "keeper": 1,
+          "boxAttackFocus": "FAR_POST"
+        },
+        "BOX_CENTRAL": {
+          "seconds": 30, "attack": 1, "defence": 1, "fatigue": 1, "foul": 1, "keeper": 1,
+          "boxAttackFocus": "CENTRAL"
+        },
+        "BOX_LATE_RUNS": {
+          "seconds": 30, "attack": 1, "defence": 1, "fatigue": 1, "foul": 1, "keeper": 1,
+          "boxAttackFocus": "LATE_RUNS"
         }
       },
       "tweakCooldownSeconds": 60,
-      "shotRate": 0.8,
+      "shotRate": 0.65,
+      "cornerRate": 0.22,
+      "cornerHeaderChance": 0.35,
       "foulRate": 0.2,
       "saveBase": 0.69,
       "shotSpread": 2.8,

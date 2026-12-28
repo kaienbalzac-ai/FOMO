@@ -101,6 +101,57 @@ test('earned freeze overflow pays CR; bought freezes do not count toward it', as
   clock = new Date('2027-01-02T12:00:00Z');
 });
 
+test('shop: bought freezes debit CR once and return the updated inventory', async () => {
+  const u = await newUser();
+  const initial = await call('/shop', { token: u.token, method: 'GET' });
+  assert.deepStrictEqual([initial.status, Number(initial.body.cr), initial.body.freezes.bought], [200, 1000000, 0]);
+  assert.deepStrictEqual(initial.body.items.map(({ id, priceCr }) => [id, priceCr]), [['STREAK_FREEZE', 150000]]);
+
+  const purchase = () => call('/shop/purchase', {
+    token: u.token, key: 'freeze-once', body: { itemId: 'STREAK_FREEZE' },
+  });
+  const first = await purchase();
+  assert.deepStrictEqual([first.status, Number(first.body.cr), first.body.freezes.bought], [200, 850000, 1]);
+  assert.deepStrictEqual(await purchase(), first);
+  assert.strictEqual((await call('/shop/purchase', {
+    token: u.token, key: 'freeze-once', body: { itemId: 'UNKNOWN' },
+  })).status, 422);
+
+  const club = (await pool.query('SELECT id FROM clubs WHERE user_id=$1', [u.userId])).rows[0];
+  const ledger = await pool.query("SELECT amount, balance_after, reason FROM cr_ledger WHERE club_id=$1 AND reason='SHOP_STREAK_FREEZE'", [club.id]);
+  assert.deepStrictEqual(ledger.rows.map((r) => [Number(r.amount), Number(r.balance_after), r.reason]),
+    [[-150000, 850000, 'SHOP_STREAK_FREEZE']]);
+});
+
+test('shop rejects purchases without enough CR or beyond the bought freeze cap', async () => {
+  const u = await newUser();
+  await pool.query('UPDATE clubs SET club_balance_cash=149999 WHERE user_id=$1', [u.userId]);
+  const poor = await call('/shop/purchase', { token: u.token, key: 'poor', body: { itemId: 'STREAK_FREEZE' } });
+  assert.deepStrictEqual([poor.status, poor.body.error], [409, 'INSUFFICIENT_CR']);
+  assert.strictEqual((await me(u)).freezes_bought, 0);
+
+  await pool.query('UPDATE clubs SET club_balance_cash=1000000 WHERE user_id=$1', [u.userId]);
+  await setUser(u, 'freezes_bought = 5');
+  const capped = await call('/shop/purchase', { token: u.token, key: 'cap', body: { itemId: 'STREAK_FREEZE' } });
+  assert.deepStrictEqual([capped.status, capped.body.error], [409, 'FREEZE_CAP_REACHED']);
+  assert.strictEqual(Number((await me(u)).cr), 1000000);
+});
+
+test('shop serializes concurrent purchases at the bought freeze cap', async () => {
+  const u = await newUser();
+  await setUser(u, 'freezes_bought = 4');
+  const purchase = (key) => call('/shop/purchase', {
+    token: u.token, key, body: { itemId: 'STREAK_FREEZE' },
+  });
+  const results = await Promise.all([purchase('last-freeze-a'), purchase('last-freeze-b')]);
+  assert.deepStrictEqual(results.map((result) => result.status).sort(), [200, 409]);
+  const state = await call('/shop', { token: u.token, method: 'GET' });
+  assert.deepStrictEqual([Number(state.body.cr), state.body.freezes.bought], [850000, 5]);
+  const club = (await pool.query('SELECT id FROM clubs WHERE user_id=$1', [u.userId])).rows[0];
+  assert.strictEqual((await pool.query(
+    "SELECT count(*)::int AS n FROM cr_ledger WHERE club_id=$1 AND reason='SHOP_STREAK_FREEZE'", [club.id])).rows[0].n, 1);
+});
+
 test('season day wraps at 28 and skips the buffer day', () => {
   const d = (s) => rules.seasonDay(new Date(`${s}T00:00:00Z`));
   assert.deepStrictEqual([d('2027-01-28'), d('2027-01-29'), d('2027-12-30'), d('2027-12-31')], [28, 1, 28, null]);

@@ -1,126 +1,103 @@
-import { useRef, useState } from 'react';
-import { Pressable, View } from 'react-native';
-import { useApp, useLoad, useNow } from '../context';
-import { countdown, errorText, num, rewardText, when } from '../format';
+import { Image, Pressable, StyleSheet, View } from 'react-native';
+import { useApp, useLoad } from '../context';
+import { num } from '../format';
 import { C } from '../theme';
-import { Button, Card, Link, Muted, Row, Screen, T, Title, Waiting } from '../ui';
+import { Card, Muted, Row, Screen, T } from '../ui';
 
-const STREAK_NOTE = {
-  DUE: 'Claim today to keep your streak.',
-  FREEZE_WILL_COVER: 'You missed a day. A freeze covers it if you claim now.',
-  BROKEN: 'Your streak ended. Claim to start a new one.',
-};
-const CUP = { IN: 'Still in', OUT: 'Out', WINNER: 'Winners', NOT_ENTERED: 'Not entered' };
-const Chip = ({ children }) => (
-  <View style={{ borderColor: C.violet, borderWidth: 1, borderRadius: 999, paddingVertical: 6, paddingHorizontal: 10 }}>
-    <T style={{ fontSize: 12, fontWeight: '600' }}>{children}</T>
-  </View>
-);
+const MENU = [
+  { id: 'inbox', title: 'Inbox', icon: '✉' },
+  { id: 'talent', title: 'Talents', icon: '◇' },
+  { id: 'shop', title: 'Shop', icon: '▣' },
+  { id: 'finance', title: 'Finance', icon: '¤' },
+  { id: 'sponsorship', title: 'Sponsorship', icon: '★' },
+  { id: 'squad', title: 'Players', icon: '♟' },
+  { id: 'recruitment', title: 'Recruitment', icon: '⌕' },
+];
 
-function DailyClaim({ me, onClaimed }) {
-  const { api, notify } = useApp();
-  const now = useNow();
-  const [choice, setChoice] = useState('cr');
-  const [busy, setBusy] = useState(false);
-  const key = useRef(null); // reused on retry, so a claim is never paid twice
-  const d = me.daily;
-  const reset = countdown(new Date(d.nextResetUtc) - now);
-
-  const claim = async () => {
-    setBusy(true);
-    key.current ??= `claim-${Date.now()}-${Math.random().toString(36).slice(2)}`;
-    try {
-      const r = await api('/daily/claim', { body: { choice }, headers: { 'x-idempotency-key': key.current } });
-      notify(`Claimed: +${r.xpGained} XP${r.cr ? `, +${num(r.cr)} CR` : ''}${r.fans ? `, +${num(r.fans)} fans` : ''}`);
-      key.current = null;
-    } catch (e) {
-      if (e.code !== 'NETWORK') key.current = null;
-      notify(errorText(e.code));
-    }
-    await onClaimed();
-    setBusy(false);
-  };
-
+function MenuCard({ item, onPress, detail }) {
   return (
-    <Card style={{ borderColor: C.violet }}>
-      <Row style={{ justifyContent: 'space-between' }}>
-        <T style={{ fontWeight: '600' }}>DAILY CLAIM{d.seasonDay ? ` · DAY ${d.seasonDay} OF 28` : ''}</T>
-        <Muted>+{d.baseXp} XP{d.discordXp ? ` · +${d.discordXp} Discord` : ''}</Muted>
-      </Row>
-      {d.claimedToday ? <Muted>Next claim in {reset}.</Muted> : (
-        <>
-          {STREAK_NOTE[d.streakStatus] ? <Muted>{STREAK_NOTE[d.streakStatus]}</Muted> : null}
-          {d.fixedReward ? <T>Today: {rewardText(d.fixedReward)}</T> : null}
-          {d.choices ? (
-            <Row>
-              {Object.entries(d.choices).map(([id, value]) => (
-                <Pressable key={id} accessibilityRole="radio" accessibilityState={{ checked: choice === id }} onPress={() => setChoice(id)}
-                  style={{ flex: 1, minHeight: 48, borderRadius: 10, alignItems: 'center', justifyContent: 'center', backgroundColor: C.black, borderWidth: 2, borderColor: choice === id ? C.lime : C.border }}>
-                  <T style={{ fontWeight: '600', fontSize: 13 }}>{rewardText({ [id]: value })}</T>
-                </Pressable>
-              ))}
-            </Row>
-          ) : null}
-        </>
-      )}
-      <Button label={d.claimedToday ? 'CLAIMED' : busy ? 'CLAIMING…' : 'CLAIM'} onPress={claim} disabled={d.claimedToday || busy} />
-      {d.nextMilestone ? <Muted>Next: day {d.nextMilestone.day} reward, {rewardText(d.nextMilestone.reward)}</Muted> : null}
-    </Card>
-  );
-}
-
-function NextMatch({ fixture }) {
-  const { go } = useApp();
-  const now = useNow();
-  if (!fixture) return <Card><Muted>No match scheduled. A new club starts with the next season.</Muted></Card>;
-  const live = fixture.status === 'LIVE';
-  const left = new Date(fixture.kickoff_utc) - now;
-  return (
-    <Card style={live && { borderColor: C.red }}>
-      <Muted style={{ fontWeight: '600' }}>{live ? 'LIVE NOW' : 'NEXT MATCH'} · {fixture.competition.replace('_', ' ')} · {fixture.side.toUpperCase()}</Muted>
-      <T style={{ fontSize: 17, fontWeight: '600' }}>{fixture.home} v {fixture.away}</T>
-      {live ? <Button label="WATCH LIVE" onPress={() => go('live', { fixtureId: String(fixture.id) })} /> : (
-        <Row style={{ justifyContent: 'space-between' }}>
-          <T style={{ fontSize: 34, fontWeight: '700' }}>{left > 0 ? countdown(left) : 'Kicking off'}</T>
-          <Muted>{when(fixture.kickoff_utc, now)}</Muted>
+    <Pressable accessibilityRole="button" onPress={onPress} style={s.menuPressable}>
+      <Card style={s.menuCard}>
+        <Row style={s.menuTop}>
+          <T style={s.menuIcon}>{item.icon}</T>
+          <T style={s.chevron}>›</T>
         </Row>
-      )}
-    </Card>
+        <T style={s.menuTitle}>{item.title}</T>
+        {detail ? <Muted numberOfLines={1}>{detail}</Muted> : null}
+      </Card>
+    </Pressable>
   );
 }
 
 export default function Home() {
-  const { go, signIn, api } = useApp();
+  const { go } = useApp();
   const me = useLoad('/me', 60000);
-  const fixtures = useLoad('/fixtures', 10000); // so WATCH LIVE appears soon after kickoff
-  const comps = useLoad('/competitions', 60000);
-  if (!me.data) return <Screen><Waiting {...me} /></Screen>;
-  const u = me.data;
-  const c = comps.data;
-  const freezes = `${u.freezes_earned} earned, ${u.freezes_bought} bought`;
-  const links = [
-    ['league', 'League table', c?.league ? `${c.league.divisionName}, rank ${c.league.rank}` : 'Not started'],
-    ['cup', 'LoC Cup', c ? `${CUP[c.cup.status]}${c.cup.round ? ` (${c.cup.round})` : ''}` : ''],
-    ['ulc', 'ULC', c ? (c.ulc.qualified ? 'Qualified' : 'Not qualified') : ''],
-  ];
+  const clubSettings = useLoad('/settings/club');
+  const squad = useLoad('/squad', 60000);
+  const tactics = useLoad('/tactics', 60000);
+  const players = squad.data?.players ?? [];
+  const selected = tactics.data?.inPossession?.starters?.length ?? 0;
+  const idle = Math.max(0, players.length - selected);
+
   return (
     <Screen>
-      <Title>{u.clubName}</Title>
-      <Row style={{ flexWrap: 'wrap' }}>
-        <Chip>LVL {u.level}</Chip><Chip>{u.current_division.replace('DIV_', '')}</Chip><Chip>STREAK {u.streak_count}</Chip><Chip>{num(u.cr)} CR</Chip>
+      <Row style={s.clubHeader}>
+        <View style={s.clubLogo}>
+          {clubSettings.data?.logoData ? <Image source={{ uri: clubSettings.data.logoData }} resizeMode="contain" style={s.clubLogoImage} />
+            : <T style={s.clubLogoText}>FC</T>}
+        </View>
+        <View style={s.clubText}>
+          <T style={s.clubName} numberOfLines={1}>{me.data?.clubName ?? 'Your Club'}</T>
+          <Muted>CLUB HUB</Muted>
+        </View>
+        <Pressable accessibilityRole="button" accessibilityLabel="Club settings" onPress={() => go('settings')} style={s.settings}>
+          <T style={s.settingsGlyph}>⚙</T>
+        </Pressable>
       </Row>
-      <Muted>{u.xpForNextLevel ? `${u.current_xp} / ${u.xpForNextLevel} XP to level ${u.level + 1}` : 'Max level'} · Freezes: {freezes} · {num(u.fans)} fans</Muted>
-      <DailyClaim me={u} onClaimed={me.reload} />
-      {fixtures.data ? <NextMatch fixture={fixtures.data.fixtures[0]} /> : <Waiting {...fixtures} />}
-      <Card style={{ gap: 0, paddingVertical: 6 }}>
-        {links.map(([tab, label, status]) => (
-          <Pressable key={tab} accessibilityRole="link" onPress={() => go('competitions', { tab })}
-            style={{ minHeight: 44, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-            <T>{label}</T><T style={{ color: tab === 'league' ? C.lime : C.muted }}>{status} ›</T>
-          </Pressable>
-        ))}
-      </Card>
-      <Link label="Log out" onPress={async () => { try { await api('/auth/logout', { method: 'POST' }); } catch { /* token dropped anyway */ } signIn(null); }} />
+
+      <View style={s.grid}>
+        {MENU.map((item) => {
+          const detail = item.id === 'finance' && me.data
+            ? `${num(me.data.cr)} CR available`
+            : item.id === 'squad' && players.length
+              ? `${idle} idle player${idle === 1 ? '' : 's'}`
+              : null;
+          return <MenuCard key={item.id} item={item} detail={detail} onPress={() => go(item.id)} />;
+        })}
+      </View>
+
+      <Pressable accessibilityRole="button" onPress={() => go('squad', { tab: 'tactics' })}>
+        <Card style={s.formation}>
+          <View style={s.formationPitch}><T style={s.pitchMark}>⚽</T></View>
+          <View style={{ flex: 1 }}>
+            <T style={s.formationTitle}>Formation</T>
+            <Muted>Set up your tactical lineup</Muted>
+          </View>
+          <T style={s.chevron}>›</T>
+        </Card>
+      </Pressable>
     </Screen>
   );
 }
+
+const s = StyleSheet.create({
+  clubHeader: { minHeight: 66, gap: 12, marginBottom: 2 },
+  clubLogo: { width: 48, height: 48, borderRadius: 10, backgroundColor: C.charcoal, borderColor: C.border, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
+  clubLogoImage: { width: '100%', height: '100%' },
+  clubLogoText: { color: C.lime, fontSize: 13, fontWeight: '800' },
+  clubText: { flex: 1, gap: 2 },
+  clubName: { fontSize: 19, fontWeight: '700' },
+  settings: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center', borderRadius: 12, borderColor: C.border, borderWidth: 1, backgroundColor: C.charcoal },
+  settingsGlyph: { color: C.violetSoft, fontSize: 21 },
+  grid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', rowGap: 8 },
+  menuPressable: { width: '49%' },
+  menuCard: { minHeight: 78, padding: 10, justifyContent: 'space-between', gap: 4 },
+  menuTop: { justifyContent: 'space-between' },
+  menuIcon: { color: C.violetSoft, fontSize: 17, fontWeight: '700' },
+  menuTitle: { fontSize: 14, fontWeight: '700' },
+  chevron: { color: C.muted, fontSize: 20, lineHeight: 22 },
+  formation: { minHeight: 76, flexDirection: 'row', alignItems: 'center', padding: 12 },
+  formationPitch: { width: 48, height: 48, borderRadius: 10, borderColor: C.violet, borderWidth: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: C.black },
+  pitchMark: { color: C.lime, fontSize: 20 },
+  formationTitle: { fontSize: 16, fontWeight: '700' },
+});

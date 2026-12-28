@@ -7,6 +7,8 @@ const { runDue } = require('../server/src/runner');
 const { drawUlc } = require('../server/src/ulc');
 const { seedClub } = require('../server/src/squad');
 const { grade } = require('../server/src/views');
+const { pickLineup } = require('../engine/lineup');
+const { defaultInstructions } = require('../shared/tactics');
 const { createTestPool } = require('./support/pool');
 
 let pool, server, base, me, seasonId, clock = new Date('2041-01-01T00:30:00Z');
@@ -16,6 +18,12 @@ const at = (s) => new Date(`${s}Z`);
 
 async function post(path, body, headers = {}) {
   const res = await fetch(base + path, { method: 'POST', headers, body: JSON.stringify(body) });
+  return { status: res.status, body: await res.json() };
+}
+async function put(path, body) {
+  const res = await fetch(base + path, {
+    method: 'PUT', headers: { authorization: `Bearer ${me.token}`, 'content-type': 'application/json' }, body: JSON.stringify(body),
+  });
   return { status: res.status, body: await res.json() };
 }
 async function get(path, user = me) {
@@ -40,7 +48,7 @@ test('grade bands', () => {
 });
 
 test('every read route needs a login', async () => {
-  for (const path of ['/me', '/squad', '/lineup', '/league', '/cup', '/ulc', '/competitions', '/results']) {
+  for (const path of ['/me', '/squad', '/lineup', '/tactics', '/league', '/cup', '/ulc', '/competitions', '/results', '/matches/1/data-hub']) {
     assert.strictEqual((await get(path, null)).status, 401, path);
   }
 });
@@ -86,6 +94,9 @@ test('/squad: morale and grades, availability, never hidden attributes', async (
   for (const p of players) {
     assert.deepStrictEqual([p.grade, p.morale, p.available], [grade(p.ovr), 50, true]);
     assert.deepStrictEqual(Object.keys(p.attributeGrades), Object.keys(p.attributes));
+    assert.ok(Array.isArray(p.traits) && Array.isArray(p.traitDetails));
+    assert.ok(p.tacticalFit.rating >= 0 && p.tacticalFit.rating <= 100);
+    assert.ok(p.tacticalFit.stars >= 0 && p.tacticalFit.stars <= 5);
   }
   assert.doesNotMatch(JSON.stringify(players), /consistency|dirtiness|injury_proneness|versatility|important_matches/);
 
@@ -104,6 +115,134 @@ test('/lineup: eleven in a 4-3-3 and a bench, leaving out the suspended player',
   assert.strictEqual(l.starters[0].slot, 'GK');
   assert.ok(![...l.starters, ...l.bench].some((p) => p.id === banned));
   await q('UPDATE players SET suspended_matches=0, morale=50, morale_date=NULL');
+});
+
+test('/tactics: save a custom formation, style and coordinates; reject duplicates and unavailable players', async () => {
+  const before = (await get('/tactics')).body;
+  assert.ok(before.formations.some((item) => item.id === '3-5-2'));
+  assert.ok(before.styles.some((item) => item.id === 'LOW_BLOCK'));
+  assert.strictEqual(before.rosterPlayerTactics.length, before.players.length);
+  assert.ok(['LEFT', 'RIGHT'].includes(before.players[0].preferredFoot));
+  assert.deepStrictEqual([before.starters.length, before.styleFit.rating > 0, before.depthWarnings.length], [11, true, 0]);
+  assert.deepStrictEqual([before.tacticSlots.length, before.tacticSlots.filter((item) => item.isPrimary).length], [3, 1]);
+  assert.deepStrictEqual([before.inPossession.starters.length, before.outOfPossession.starters.length], [11, 11]);
+
+  const formationId = '5-4-1', formationOopId = '4-2-3-1';
+  const players = before.players.map((p) => ({ ...p, unavailable: !p.available }));
+  const picked = pickLineup(players, formationId);
+  const defending = pickLineup(picked.starters, formationOopId);
+  const slots = picked.starters.map((p, index) => ({
+    slotId: p.slot,
+    playerId: p.id,
+    x: index === 1 ? 31 : p.x,
+    y: index === 1 ? 9 : p.y,
+  }));
+  const oopSlots = defending.starters.map((p, index) => ({
+    slotId: p.slot,
+    playerId: p.id,
+    x: index === 2 ? 18 : p.x,
+    y: index === 2 ? 35 : p.y,
+  }));
+  const ipPositions = new Map(before.formations.find((item) => item.id === formationId)
+    .slots.map(([slotId, position]) => [slotId, position]));
+  const oopPositions = new Map(before.formations.find((item) => item.id === formationOopId)
+    .slots.map(([slotId, position]) => [slotId, position]));
+  const playerTactics = slots.map((slot) => ({
+    playerId: slot.playerId,
+    ipRoleId: before.defaultRoles.IP[ipPositions.get(slot.slotId)],
+    oopRoleId: before.defaultRoles.OOP[oopPositions.get(oopSlots.find((other) => other.playerId === slot.playerId).slotId)],
+    instructions: [],
+  }));
+  const reserve = before.players.find((player) => player.available
+    && player.position !== 'GK' && !slots.some((slot) => slot.playerId === player.id));
+  const reserveRecord = before.rosterPlayerTactics.find((player) => player.playerId === reserve.id);
+  const striker = playerTactics.find((player) => ipPositions.get(slots.find((slot) => slot.playerId === player.playerId).slotId) === 'ST');
+  striker.instructions = ['DRIBBLE_MORE'];
+  playerTactics.push({ ...reserveRecord, instructions: ['TIGHT_MARKING'] });
+  const instructions = defaultInstructions();
+  instructions.inPossession.finalThird = ['WHIPPED_CROSSES', 'THROUGH_BALLS'];
+  instructions.outOfPossession.offsideTrap = true;
+  const body = {
+    slotIndex: 2,
+    primary: true,
+    styleId: 'GEGENPRESS',
+    oppositionInstructions: [
+      { targetPosition: 'ST', instructionId: 'ALWAYS_PRESS' },
+      { targetPosition: 'W', instructionId: 'SHOW_WEAKER_FOOT' },
+    ],
+    setPiecePlan: {
+      ...before.defaultSetPiecePlan,
+      attackingCorner: ['CREATOR', 'AERIAL_THREAT', 'EDGE_OF_BOX', 'STAY_BACK'],
+      cornerTaker: 'EDGE_OF_BOX',
+    },
+    captainPriority: before.players.slice(0, 4).map((player) => player.id),
+    instructions,
+    inPossession: { formationId, slots },
+    outOfPossession: { formationId: formationOopId, slots: oopSlots },
+    playerTactics,
+  };
+  const saved = await put('/tactics', body);
+  assert.strictEqual(saved.status, 200);
+  assert.deepStrictEqual([
+    saved.body.inPossession.formationId,
+    saved.body.outOfPossession.formationId,
+    saved.body.styleId,
+    saved.body.inPossession.starters.length,
+  ], [formationId, formationOopId, 'GEGENPRESS', 11]);
+  assert.strictEqual(saved.body.instructions.inPossession.finalThird.includes('WHIPPED_CROSSES'), true);
+  assert.deepStrictEqual(saved.body.oppositionInstructions, body.oppositionInstructions);
+  assert.deepStrictEqual(saved.body.setPiecePlan, body.setPiecePlan);
+  assert.deepStrictEqual(saved.body.captainPriority, body.captainPriority);
+  assert.strictEqual(saved.body.playerTactics.find((player) => player.playerId === striker.playerId).instructions[0], 'DRIBBLE_MORE');
+  assert.deepStrictEqual(
+    saved.body.rosterPlayerTactics.find((player) => player.playerId === reserve.id).instructions,
+    ['TIGHT_MARKING'],
+  );
+  assert.strictEqual(saved.body.complexity.score > before.complexity.score, true);
+  assert.deepStrictEqual(
+    [saved.body.inPossession.starters[1].slot, Number(saved.body.inPossession.starters[1].x), Number(saved.body.inPossession.starters[1].y)],
+    [slots[1].slotId, 31, 9],
+  );
+  assert.deepStrictEqual(
+    [Number(saved.body.outOfPossession.starters[2].x), Number(saved.body.outOfPossession.starters[2].y)],
+    [18, 35],
+  );
+  const persisted = (await get('/tactics?slot=2')).body;
+  assert.deepStrictEqual([persisted.formationId, persisted.formationOopId, persisted.styleId], [formationId, formationOopId, 'GEGENPRESS']);
+  assert.strictEqual(persisted.primary, true);
+  assert.ok(persisted.complexity.score > 0 && persisted.effectiveness.tacticalUnderstanding > 0);
+  assert.deepStrictEqual(persisted.oppositionInstructions, body.oppositionInstructions);
+  assert.deepStrictEqual(persisted.setPiecePlan, body.setPiecePlan);
+  assert.deepStrictEqual(persisted.captainPriority, body.captainPriority);
+  assert.strictEqual((await get('/tactics?slot=1')).body.primary, false);
+  assert.strictEqual((await get('/tactics?slot=0')).status, 400);
+
+  const lockedPI = structuredClone(body);
+  const lockedStriker = lockedPI.playerTactics.find((player) => player.playerId === striker.playerId);
+  lockedStriker.ipRoleId = 'TARGET_FORWARD';
+  lockedStriker.instructions = ['HOLD_UP_BALL'];
+  assert.deepStrictEqual(await put('/tactics', lockedPI), { status: 400, body: { error: 'BAD_TACTICS' } });
+
+  const badOI = structuredClone(body);
+  badOI.oppositionInstructions.push({ targetPosition: 'GK', instructionId: 'ALWAYS_PRESS' });
+  assert.deepStrictEqual(await put('/tactics', badOI), { status: 400, body: { error: 'BAD_TACTICS' } });
+  const badCaptain = structuredClone(body);
+  badCaptain.captainPriority[0] = '00000000-0000-0000-0000-000000000000';
+  assert.deepStrictEqual(await put('/tactics', badCaptain), { status: 400, body: { error: 'BAD_TACTICS' } });
+
+  const duplicate = structuredClone(body);
+  duplicate.inPossession.slots[1].playerId = duplicate.inPossession.slots[2].playerId;
+  assert.deepStrictEqual(await put('/tactics', duplicate), { status: 400, body: { error: 'BAD_TACTICS' } });
+
+  const mismatch = structuredClone(body);
+  mismatch.outOfPossession.slots[0].playerId = before.players.find((p) => p.available && p.position !== 'GK'
+    && !slots.some((slot) => slot.playerId === p.id)).id;
+  assert.deepStrictEqual(await put('/tactics', mismatch), { status: 400, body: { error: 'BAD_TACTICS' } });
+
+  const unavailablePlayer = slots.find((slot) => slot.slotId !== 'GK').playerId;
+  await q('UPDATE players SET suspended_matches=1 WHERE id=$1', [unavailablePlayer]);
+  assert.deepStrictEqual(await put('/tactics', body), { status: 409, body: { error: 'PLAYER_UNAVAILABLE' } });
+  await q('UPDATE players SET suspended_matches=0 WHERE id=$1', [unavailablePlayer]);
 });
 
 test('league, cup and results during a season', async () => {
@@ -136,6 +275,11 @@ test('league, cup and results during a season', async () => {
     assert.ok(['W', 'D', 'L'].includes(r.outcome));
     assert.ok(r.rewards.xp >= 0 && r.rewards.matchCr >= 0);
   }
+  const dataHub = (await get(`/matches/${results[0].fixtureId}/data-hub`)).body.dataHub;
+  assert.ok(dataHub.players.length > 0);
+  assert.deepStrictEqual([dataHub.zoneColumns, dataHub.zoneRows], [5, 4]);
+  assert.ok(dataHub.players.some((player) => player.inPossession.samples + player.outOfPossession.samples > 0));
+  assert.ok(Array.isArray(dataHub.passing) && Array.isArray(dataHub.losses));
   const summary = (await get('/competitions')).body;
   assert.deepStrictEqual(summary.league, { rank: mine.rank, divisionName: 'Terra' });
 });

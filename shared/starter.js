@@ -2,6 +2,7 @@
 // Starter squad and staff generator. rng(n) returns an integer from 0 to n-1.
 const crypto = require('node:crypto');
 const { config } = require('./rules');
+const { traitsForPlayer } = require('./playerTraits');
 
 const OUTFIELD = ['aerial', 'crossing', 'dribbling', 'passing', 'shooting', 'tackling', 'technique', 'aggression',
   'creativity', 'decisions', 'leadership', 'movement', 'positioning', 'teamwork', 'pace', 'stamina', 'strength'];
@@ -62,9 +63,15 @@ function generateSquad(rng = (n) => crypto.randomInt(n)) {
   const used = new Set();
   return Object.entries(composition).flatMap(([position, count]) => Array.from({ length: count }, () => {
     const ovr = between(rng, ovrRange[0], ovrRange[1]);
+    const name = makeName(rng, used);
+    const footSeed = [...name].reduce((sum, character) => sum + character.charCodeAt(0), 0);
+    const attributes = makeAttributes(rng, position, ovr);
     return {
-      name: makeName(rng, used), position, isGoalkeeper: position === 'GK', ovr,
-      attributes: makeAttributes(rng, position, ovr),
+      name, position, isGoalkeeper: position === 'GK', ovr,
+      preferredFoot: footSeed % 2 === 0 ? 'LEFT' : 'RIGHT',
+      preferredFootRating: footSeed % 5 + 1,
+      attributes,
+      traits: traitsForPlayer(position, attributes),
       hidden: Object.fromEntries(HIDDEN.map((k) => [k, between(rng, 20, 80)])),
       avatar: Object.fromEntries(Object.entries(AVATAR_PARTS).map(([k, n]) => [k, rng(n)])),
     };

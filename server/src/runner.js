@@ -2,12 +2,17 @@
 const crypto = require('node:crypto');
 const { config, utcDate, daysBetween } = require('../../shared/rules');
 const { createMatch, replay } = require('../../engine/match');
-const { pickLineup } = require('../../engine/lineup');
+const { pickDualLineup } = require('../../engine/lineup');
 const { applyResult, dailyDrift } = require('../../engine/morale');
 const { transaction } = require('./db');
 const { drawCupRound } = require('./schedule');
 const { advanceUlc } = require('./ulc');
 const { payRewards } = require('./rewards');
+const {
+  definitions: tacticsConfig, style: getStyle, styleFit, defaultInstructions, normalizeInstructions,
+  assessTactics, resolvePlayerTactics,
+} = require('../../shared/tactics');
+const { loadClubTactics, loadTacticalContext } = require('./tactics');
 
 // Cup, playoff and ULC knockout ties must produce a winner; ULC group matches may be drawn
 const isKnockout = (f) => f.competition === 'LOC_CUP' || f.competition === 'PLAYOFF' || (f.competition === 'ULC' && f.stage !== 'GROUP');
@@ -16,6 +21,7 @@ const FIXTURE_COLUMNS = `f.id, f.season_id, f.competition, f.league_id, f.matchd
   f.kickoff_utc, (SELECT continent FROM clubs WHERE id = f.home_club_id) AS continent,
   (SELECT division FROM leagues WHERE id = f.league_id) AS division,
   (SELECT stage FROM ulc_fixtures WHERE fixture_id = f.id) AS stage`;
+const MIN_PARTNERSHIP_APPEARANCE_MINUTES = 10;
 
 // Earliest due fixture whose two clubs have nothing older still waiting.
 async function claimFixture(db, now, skip) {
@@ -38,7 +44,7 @@ async function loadSquad(db, clubId, date, kickoffUtc) {
   const { rows } = await db.query(
     `SELECT p.id, p.name, p.position, p.ovr, p.attributes, p.morale, p.morale_date::text AS morale_date,
             (p.suspended_matches > 0 OR COALESCE(p.injured_until_utc > $2, FALSE)) AS unavailable,
-            h.consistency, h.dirtiness
+            p.preferred_foot, p.traits, h.consistency, h.dirtiness
        FROM players p LEFT JOIN player_hidden h ON h.player_id = p.id
       WHERE p.club_id = $1 ORDER BY p.id FOR UPDATE OF p`, [clubId, kickoffUtc.toISOString()]);
   return rows.map((p) => {
@@ -46,6 +52,8 @@ async function loadSquad(db, clubId, date, kickoffUtc) {
     for (let d = p.morale_date ? daysBetween(p.morale_date, date) : 0; d > 0; d--) morale = dailyDrift(morale);
     return {
       id: p.id, name: p.name, position: p.position, ovr: p.ovr, attributes: p.attributes, morale, unavailable: p.unavailable,
+      preferredFoot: p.preferred_foot,
+      traits: p.traits ?? [],
       hidden: { consistency: p.consistency ?? 50, dirtiness: p.dirtiness ?? 50 },
     };
   });
@@ -62,6 +70,21 @@ async function moraleContext(db, clubId) {
   return { northLevel: north?.level ?? 0, lossMoraleReductionPct };
 }
 
+async function loadPartnerships(db, clubId, players) {
+  const ids = players.map((player) => player.id);
+  if (ids.length < 2) return [];
+  const rows = (await db.query(
+    `SELECT player_a_id, player_b_id, adjacent_appearances, adjacent_minutes
+       FROM club_player_partnerships
+      WHERE club_id=$1 AND player_a_id=ANY($2::uuid[]) AND player_b_id=ANY($2::uuid[])`,
+    [clubId, ids])).rows;
+  return rows.map((row) => ({
+    playerAId: row.player_a_id,
+    playerBId: row.player_b_id,
+    strength: Math.min(100, row.adjacent_appearances * 8 + Math.floor(row.adjacent_minutes / 10)),
+  }));
+}
+
 const insertRows = (db, sql, rows) => (rows.length ? db.query(sql, [JSON.stringify(rows)]) : null);
 
 // Users before clubs, each in id order: the same order daily claims use, so no deadlocks
@@ -76,16 +99,80 @@ async function prepareFixture(db, f, startedAt, lease = null) {
   await lockParties(db, f);
   const date = utcDate(f.kickoff_utc);
   const clubs = { home: f.home_club_id, away: f.away_club_id };
-  const lineups = {}, tiers = {};
+  const lineups = {}, tiers = {}, tactics = {};
   for (const [side, clubId] of Object.entries(clubs)) {
-    lineups[side] = pickLineup(await loadSquad(db, clubId, date, f.kickoff_utc));
+    const squad = await loadSquad(db, clubId, date, f.kickoff_utc);
+    const saved = await loadClubTactics(db, clubId);
+    const staffContext = await loadTacticalContext(db, clubId);
+    const primaryIndex = saved.profiles.find((item) => item.isPrimary)?.slotIndex ?? 1;
+    const profile = saved.profiles.find((item) => item.slotIndex === primaryIndex);
+    const slotIndex = profile?.slotIndex ?? primaryIndex;
+    const formationIpId = profile?.formationIpId ?? tacticsConfig.defaultFormation;
+    const formationOopId = profile?.formationOopId ?? tacticsConfig.defaultFormation;
+    const instructions = normalizeInstructions(profile?.instructions ?? defaultInstructions());
+    const oppositionInstructions = profile?.oppositionInstructions ?? [];
+    const setPiecePlan = profile?.setPiecePlan ?? tacticsConfig.setPieces.defaultPlan;
+    const captainPriority = profile?.captainPriority ?? [];
+    lineups[side] = pickDualLineup(squad,
+      { formationId: formationIpId, slots: saved.slots.get(`${slotIndex}:IP`) ?? null },
+      { formationId: formationOopId, slots: saved.slots.get(`${slotIndex}:OOP`) ?? null });
+    const partnerships = await loadPartnerships(db, clubId, lineups[side].starters);
+    const styleId = profile?.styleId ?? tacticsConfig.defaultStyle;
+    const preset = getStyle(styleId);
+    const playerTactics = resolvePlayerTactics(lineups[side], profile?.playerTactics ?? {}, instructions);
+    const selectedStyleFit = styleFit(lineups[side].starters, styleId);
+    const assessment = assessTactics(
+      lineups[side].starters,
+      lineups[side].inPossession.starters,
+      lineups[side].outOfPossession.starters,
+      instructions,
+      {
+        playerTactics,
+        oppositionInstructions,
+        staffContributions: staffContext.staffContributions,
+        managerReputation: staffContext.managerReputation,
+        philosophyAlignment: selectedStyleFit.rating,
+      },
+    );
+    tactics[side] = {
+      slotIndex,
+      primary: true,
+      styleId,
+      style: preset,
+      instructions,
+      complexity: assessment.complexity,
+      pillars: assessment.pillars,
+      effectiveness: assessment.effectiveness,
+      staffContributions: staffContext.staffContributions,
+      managerReputation: staffContext.managerReputation,
+      nextMatchInfo: staffContext.nextMatchInfo,
+      playerTactics,
+      oppositionInstructions,
+      setPiecePlan,
+      captainPriority,
+      partnerships,
+      styleFit: selectedStyleFit,
+      inPossession: {
+        formationId: formationIpId,
+        slots: lineups[side].inPossession.starters.map(({ id, slot, slotPosition, x, y, familiarity, familiarityPenaltyPct }) => ({
+          slotId: slot, playerId: id, position: slotPosition, x, y, familiarity, familiarityPenaltyPct,
+        })),
+      },
+      outOfPossession: {
+        formationId: formationOopId,
+        slots: lineups[side].outOfPossession.starters.map(({ id, slot, slotPosition, x, y, familiarity, familiarityPenaltyPct }) => ({
+          slotId: slot, playerId: id, position: slotPosition, x, y, familiarity, familiarityPenaltyPct,
+        })),
+      },
+    };
     const division = (await db.query('SELECT current_division FROM clubs WHERE id=$1', [clubId])).rows[0].current_division;
     tiers[side] = config.pyramid.divisions.find((d) => d.id === division).tier;
   }
   const seed = crypto.randomBytes(32).toString('hex');
   const setup = {
     matchId: String(f.id), seed, competition: f.competition, knockout: isKnockout(f),
-    home: { divisionTier: tiers.home, ...lineups.home }, away: { divisionTier: tiers.away, ...lineups.away },
+    home: { divisionTier: tiers.home, ...lineups.home, tactics: tactics.home },
+    away: { divisionTier: tiers.away, ...lineups.away, tactics: tactics.away },
   };
   await db.query(
     `INSERT INTO matches(fixture_id, seed, engine_version, config_version, setup, started_at_utc, lease_owner, lease_until_utc)
@@ -108,11 +195,24 @@ async function finishFixture(db, f, setup, result) {
   const date = utcDate(f.kickoff_utc);
   const started = (await db.query('SELECT started_at_utc FROM matches WHERE fixture_id=$1', [f.id])).rows[0].started_at_utc;
   await db.query(
-    `UPDATE matches SET home_goals=$2, away_goals=$3, home_pens=$4, away_pens=$5, winner_club_id=$6, stats=$7,
-            finished_at_utc=$8, lease_owner=NULL, lease_until_utc=NULL WHERE fixture_id=$1`,
+    `UPDATE matches SET home_goals=$2, away_goals=$3, home_pens=$4, away_pens=$5, winner_club_id=$6, stats=$7, data_hub=$8,
+            finished_at_utc=$9, lease_owner=NULL, lease_until_utc=NULL WHERE fixture_id=$1`,
     [f.id, result.score.home, result.score.away, result.penalties?.home ?? null, result.penalties?.away ?? null,
       result.winner ? clubs[result.winner] : null, JSON.stringify(result.stats),
+      JSON.stringify(result.dataHub ?? {}),
       new Date(started.getTime() + result.seconds * 1000).toISOString()]);
+
+  for (const partnership of result.dataHub?.partnerships ?? []) {
+    if (partnership.adjacentMinutes < MIN_PARTNERSHIP_APPEARANCE_MINUTES) continue;
+    const [playerAId, playerBId] = [partnership.playerAId, partnership.playerBId].sort();
+    await db.query(
+      `INSERT INTO club_player_partnerships(club_id, player_a_id, player_b_id, adjacent_appearances, adjacent_minutes)
+       VALUES ($1,$2,$3,1,$4)
+       ON CONFLICT (club_id, player_a_id, player_b_id) DO UPDATE SET
+         adjacent_appearances=club_player_partnerships.adjacent_appearances+1,
+         adjacent_minutes=club_player_partnerships.adjacent_minutes+EXCLUDED.adjacent_minutes`,
+      [clubs[partnership.side], playerAId, playerBId, Math.floor(partnership.adjacentMinutes)]);
+  }
 
   await insertRows(db,
     `INSERT INTO match_inputs(fixture_id, seq, tick, club_id, command)

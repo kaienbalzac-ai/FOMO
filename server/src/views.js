@@ -1,7 +1,18 @@
 'use strict';
 // Read-only data for the app screens. Nothing here writes, locks or exposes hidden attributes.
 const { config, utcDate, daysBetween, seasonDay, xpForLevel } = require('../../shared/rules');
-const { pickLineup, SHAPE } = require('../../engine/lineup');
+const { pickDualLineup } = require('../../engine/lineup');
+const {
+  definitions: tacticsConfig, formation, style, styleFit, depthWarnings,
+  roles, playerInstructions, defaultRoles, defaultRole, roleSuitability, instructionLockReason,
+  resolvePlayerTactics, defaultInstructions, normalizeInstructions, assessTactics,
+  oppositionInstructionOptions, oppositionTargetPositions, setPieceArchetypes,
+  normalizeOppositionInstructions, defaultSetPiecePlan, normalizeSetPiecePlan,
+} = require('../../shared/tactics');
+const { loadClubTactics, loadTacticalContext } = require('./tactics');
+const { traits, traitDetails } = require('../../shared/playerTraits');
+const { evaluateTacticalFit } = require('../../shared/tacticalFit');
+const { HttpError } = require('./db');
 const { dailyDrift } = require('../../engine/morale');
 const { leagueTable } = require('./runner');
 const { groupTables } = require('./ulc');
@@ -12,6 +23,44 @@ const PLAYOFFS = config.pyramid.playoffs;
 const grade = (value) => Object.entries(config.grades).find(([, min]) => value >= min)[0];
 const rows = async (db, sql, params) => (await db.query(sql, params)).rows;
 const myClub = async (db, userId) => (await rows(db, 'SELECT id, name, continent, current_division FROM clubs WHERE user_id=$1', [userId]))[0];
+
+function rosterTactics(players, saved, active, inPossession, outOfPossession, instructions) {
+  const activeById = new Map(active.map((player) => [player.playerId, player]));
+  const ipPositions = new Map(inPossession.map((player) => [player.id, player.slotPosition]));
+  const oopPositions = new Map(outOfPossession.map((player) => [player.id, player.slotPosition]));
+  return players.map((player) => {
+    const current = activeById.get(player.id);
+    const previous = saved[player.id] ?? {};
+    const ipPosition = ipPositions.get(player.id) ?? player.position;
+    const oopPosition = oopPositions.get(player.id) ?? player.position;
+    const chooseRole = (phase, position, requested) => roles.some((item) => (
+      item.id === requested && item.phase === phase && item.positions.includes(position)
+    )) ? requested : defaultRole(phase, position);
+    const ipRoleId = current?.ipRoleId ?? chooseRole('IP', ipPosition, previous.ipRoleId);
+    const oopRoleId = current?.oopRoleId ?? chooseRole('OOP', oopPosition, previous.oopRoleId);
+    const roleFor = (roleId) => roles.find((item) => item.id === roleId);
+    const instructionLocks = Object.fromEntries(playerInstructions.map((item) => [
+      item.id,
+      instructionLockReason(item.id, item.phase === 'IP' ? ipRoleId : oopRoleId, instructions),
+    ]));
+    const selectedInstructions = current?.instructions ?? previous.instructions ?? [];
+    return {
+      playerId: player.id,
+      ipPosition,
+      oopPosition,
+      ipRoleId,
+      oopRoleId,
+      instructions: selectedInstructions.filter((id) => playerInstructions.some((item) => (
+        item.id === id && !instructionLocks[id]
+      ))),
+      ipSuitability: current?.ipSuitability ?? roleSuitability(player, ipPosition, ipRoleId),
+      oopSuitability: current?.oopSuitability ?? roleSuitability(player, oopPosition, oopRoleId),
+      instructionLocks,
+      ipRole: roleFor(ipRoleId),
+      oopRole: roleFor(oopRoleId),
+    };
+  });
+}
 
 // Home: club name, XP needed, claim and streak status
 async function homeStatus(db, userId, now) {
@@ -56,44 +105,370 @@ function moraleOn(value, from, date) {
 }
 
 async function squadView(db, userId, now) {
+  const club = await myClub(db, userId);
+  const lineup = await tacticsView(db, userId, now);
+  const starters = new Set(lineup.starters.map((player) => player.id));
+  const reserves = new Set(lineup.bench.map((player) => player.id));
+  const saved = await loadClubTactics(db, club.id);
+  const primary = saved.profiles.find((profile) => profile.isPrimary);
+  const slotIndex = primary?.slotIndex ?? 1;
+  const activeTacticSlot = {
+    styleId: primary?.styleId ?? tacticsConfig.defaultStyle,
+    formationIpId: primary?.formationIpId ?? tacticsConfig.defaultFormation,
+    inPossession: {
+      formationId: primary?.formationIpId ?? tacticsConfig.defaultFormation,
+      slots: saved.slots.get(`${slotIndex}:IP`) ?? [],
+    },
+    playerTactics: primary?.playerTactics ?? {},
+  };
   const players = await rows(db,
-    `SELECT p.id, p.name, p.position, p.ovr, p.attributes, p.avatar, p.morale, p.morale_date::text AS morale_date,
+    `SELECT p.id, p.name, p.position, p.ovr, p.attributes, p.avatar, p.traits, p.preferred_foot AS "preferredFoot",
+            p.preferred_foot_rating AS "preferredFootRating", p.age, p.country_code AS "countryCode",
+            p.personality, p.energy, p.potential, p.experience, p.contract_months AS "contractMonths",
+            p.wage_cr AS "wageCr", p.morale, p.morale_date::text AS morale_date,
             p.injured_until_utc, p.suspended_matches
-       FROM players p JOIN clubs c ON c.id = p.club_id WHERE c.user_id=$1 ORDER BY p.ovr DESC, p.name`, [userId]);
+       FROM players p WHERE p.club_id=$1 ORDER BY p.ovr DESC, p.name`, [club.id]);
   const today = utcDate(now);
   return players.map(({ morale_date: from, injured_until_utc: injured, suspended_matches: banned, ...p }) => {
     const injuredUntilUtc = injured && injured > now ? injured.toISOString() : null;
     return {
       ...p,
+      age: Number(p.age),
+      energy: Number(p.energy),
+      potential: Number(p.potential),
+      experience: Number(p.experience),
+      preferredFootRating: Number(p.preferredFootRating),
+      contractMonths: Number(p.contractMonths),
+      wageCr: Number(p.wageCr),
+      traits: p.traits ?? [],
+      traitDetails: traitDetails(p.traits ?? []),
+      tacticalFit: evaluateTacticalFit(p, activeTacticSlot),
       grade: grade(p.ovr),
       attributeGrades: Object.fromEntries(Object.entries(p.attributes).map(([k, v]) => [k, grade(v)])),
       morale: moraleOn(p.morale, from, today),
       injuredUntilUtc,
       suspendedMatches: banned,
       available: !injuredUntilUtc && banned === 0,
+      squadStatus: starters.has(p.id) ? 'FIRST_ELEVEN' : reserves.has(p.id) ? 'RESERVE' : 'IDLE',
     };
   });
 }
 
-// The team the server would field for the next match
-async function lineupView(db, userId, now) {
+async function playerProfile(db, userId, playerId, now) {
+  const club = await myClub(db, userId);
+  const player = (await rows(db,
+    `SELECT p.id, p.name, p.position, p.age, p.country_code AS "countryCode", p.personality,
+            p.ovr, p.potential, p.attributes, p.avatar, p.traits, p.preferred_foot AS "preferredFoot",
+            p.preferred_foot_rating AS "preferredFootRating", p.morale, p.morale_date::text AS "moraleDate",
+            p.energy, p.experience, p.contract_months AS "contractMonths", p.wage_cr AS "wageCr",
+            p.club_id
+       FROM players p WHERE p.id=$1 AND p.club_id=$2`, [playerId, club.id]))[0];
+  if (!player) throw new HttpError(404, 'SQUAD_PLAYER_NOT_FOUND');
+
+  const chemistry = await rows(db,
+    `SELECT teammate.id, teammate.name, teammate.position, teammate.morale, teammate.morale_date::text AS "moraleDate",
+            CASE WHEN partnership.player_a_id=$2 THEN partnership.player_b_id ELSE partnership.player_a_id END AS "playerId",
+            partnership.adjacent_appearances AS appearances,
+            partnership.adjacent_minutes AS "minutesTogether"
+       FROM club_player_partnerships partnership
+       JOIN players teammate ON teammate.id=CASE
+         WHEN partnership.player_a_id=$2 THEN partnership.player_b_id ELSE partnership.player_a_id END
+      WHERE partnership.club_id=$1 AND (partnership.player_a_id=$2 OR partnership.player_b_id=$2)
+      ORDER BY partnership.adjacent_appearances DESC, teammate.name LIMIT 8`,
+    [club.id, player.id]);
+  const awards = await rows(db,
+    `SELECT award_name AS name, category, season_label AS season, awarded_at_utc AS "awardedAt"
+       FROM player_awards WHERE player_id=$1 ORDER BY awarded_at_utc DESC LIMIT 20`, [player.id]);
+  const form = await rows(db,
+    `SELECT f.id, f.competition, f.kickoff_utc AS "kickoffUtc",
+            CASE WHEN f.home_club_id=$2 THEN a.name ELSE h.name END AS opponent,
+            CASE WHEN f.home_club_id=$2 THEN m.home_goals ELSE m.away_goals END AS "goalsFor",
+            CASE WHEN f.home_club_id=$2 THEN m.away_goals ELSE m.home_goals END AS "goalsAgainst"
+       FROM match_lineups lineup
+       JOIN fixtures f ON f.id=lineup.fixture_id
+       JOIN matches m ON m.fixture_id=f.id
+       JOIN clubs h ON h.id=f.home_club_id JOIN clubs a ON a.id=f.away_club_id
+      WHERE lineup.player_id=$1 AND lineup.club_id=$2 AND f.status='FINISHED' AND m.finished_at_utc IS NOT NULL
+      ORDER BY f.kickoff_utc DESC LIMIT 5`,
+    [player.id, club.id]);
+
+  const currentMorale = moraleOn(player.morale, player.moraleDate, utcDate(now));
+  return {
+    ...player,
+    countryCode: player.countryCode.trim(),
+    morale: currentMorale,
+    energy: Number(player.energy),
+    ovr: Number(player.ovr),
+    potential: Number(player.potential),
+    experience: Number(player.experience),
+    preferredFootRating: Number(player.preferredFootRating),
+    wageCr: Number(player.wageCr),
+    contract: {
+      club: club.name,
+      type: 'Full-Time',
+      durationMonths: Number(player.contractMonths),
+      wageCr: Number(player.wageCr),
+      status: 'Not For Sale',
+    },
+    traits: player.traits ?? [],
+    traitDetails: traitDetails(player.traits ?? []),
+    chemistry: chemistry.map(({ morale, moraleDate, ...teammate }) => ({
+      ...teammate,
+      morale: moraleOn(morale, moraleDate, utcDate(now)),
+      strength: Math.min(100, Number(teammate.appearances) * 8 + Math.floor(Number(teammate.minutesTogether) / 10)),
+    })),
+    awards,
+    recentForm: form.map((match) => {
+      const goalsFor = Number(match.goalsFor);
+      const goalsAgainst = Number(match.goalsAgainst);
+      return {
+        ...match,
+        goalsFor,
+        goalsAgainst,
+        result: goalsFor > goalsAgainst ? 'WIN' : goalsFor < goalsAgainst ? 'LOSS' : 'DRAW',
+      };
+    }),
+  };
+}
+
+// The saved primary tactic, or its automatic default if the club has not saved one.
+async function tacticsView(db, userId, now, requestedSlot = null) {
   const club = await myClub(db, userId);
   const [next] = await rows(db,
     `SELECT kickoff_utc FROM fixtures WHERE (home_club_id=$1 OR away_club_id=$1) AND status='SCHEDULED'
       ORDER BY kickoff_utc LIMIT 1`, [club.id]);
   const players = await rows(db,
-    `SELECT id, name, position, ovr, (suspended_matches > 0 OR COALESCE(injured_until_utc > $2, FALSE)) AS unavailable
+    `SELECT id, name, position, ovr, attributes, traits, preferred_foot AS "preferredFoot",
+            morale, morale_date::text AS morale_date,
+            (suspended_matches > 0 OR COALESCE(injured_until_utc > $2, FALSE)) AS unavailable
        FROM players WHERE club_id=$1`, [club.id, (next?.kickoff_utc ?? now).toISOString()]);
-  const show = ({ unavailable, ...p }) => ({ ...p, grade: grade(p.ovr) });
-  const base = { formation: '4-3-3', automatic: true, pitch: { length: 105, width: 68 } };
+  const today = utcDate(now);
+  const roster = players.map((player) => ({
+    ...player,
+    morale: moraleOn(player.morale, player.morale_date, today),
+  }));
+  const saved = await loadClubTactics(db, club.id);
+  const staffContext = await loadTacticalContext(db, club.id);
+  const primarySlotIndex = saved.profiles.find((profile) => profile.isPrimary)?.slotIndex ?? 1;
+  const slotIndex = requestedSlot ?? primarySlotIndex;
+  if (!Number.isInteger(slotIndex) || slotIndex < 1 || slotIndex > tacticsConfig.slotLimit) throw new HttpError(400, 'BAD_TACTIC_SLOT');
+  const profile = saved.profiles.find((item) => item.slotIndex === slotIndex);
+  const formationIpId = profile?.formationIpId ?? tacticsConfig.defaultFormation;
+  const formationOopId = profile?.formationOopId ?? tacticsConfig.defaultFormation;
+  const styleId = profile?.styleId ?? tacticsConfig.defaultStyle;
+  const instructions = normalizeInstructions(profile?.instructions ?? defaultInstructions());
+  const oppositionInstructions = normalizeOppositionInstructions(profile?.oppositionInstructions ?? []);
+  const setPiecePlan = normalizeSetPiecePlan(profile?.setPiecePlan ?? defaultSetPiecePlan());
+  const captainPriority = profile?.captainPriority ?? [];
+  const slots = Array.from({ length: tacticsConfig.slotLimit }, (_, index) => {
+    const i = index + 1;
+    const tactic = saved.profiles.find((item) => item.slotIndex === i);
+    return {
+      slotIndex: i,
+      name: `Tactic ${i}`,
+      saved: !!tactic,
+      isPrimary: tactic ? tactic.isPrimary : !saved.profiles.length && i === 1,
+    };
+  });
+  const display = ({ unavailable, attributes, morale_date, ...player }) => ({
+    ...player,
+    grade: grade(player.ovr),
+  });
   let picked;
-  try { picked = pickLineup(players); } catch { return { ...base, starters: [], bench: [], problem: 'NOT_ENOUGH_ELIGIBLE' }; }
+  try {
+    picked = pickDualLineup(roster,
+      { formationId: formationIpId, slots: saved.slots.get(`${slotIndex}:IP`) ?? null },
+      { formationId: formationOopId, slots: saved.slots.get(`${slotIndex}:OOP`) ?? null });
+  } catch (err) {
+    if (err.message !== 'not enough eligible players or no available goalkeeper') throw err;
+    const assessment = assessTactics([], [], [], instructions, {
+      staffContributions: staffContext.staffContributions,
+      managerReputation: staffContext.managerReputation,
+      oppositionInstructions,
+    });
+    return {
+      slotIndex, primarySlotIndex, primary: slots.find((item) => item.slotIndex === slotIndex)?.isPrimary ?? false,
+      saved: !!profile, tacticSlots: slots, formationId: formationIpId, formation: formation(formationIpId).name,
+      formationOopId, styleId, styleName: style(styleId).name, styleApproach: style(styleId).approach,
+      automatic: !profile, pitch: tacticsConfig.pitch, depthWarnings: depthWarnings(roster),
+      styleFit: styleFit([], styleId), complexity: assessment.complexity,
+      pillars: assessment.pillars, effectiveness: assessment.effectiveness,
+      staffContributions: staffContext.staffContributions,
+      managerReputation: staffContext.managerReputation,
+      nextMatchInfo: staffContext.nextMatchInfo,
+      dressingRoomSupport: assessment.dressingRoomSupport,
+      philosophyAlignment: assessment.philosophyAlignment,
+      rosterPlayerTactics: rosterTactics(roster, profile?.playerTactics ?? {}, [], [], [], instructions),
+      inPossession: { formationId: formationIpId, formation: formation(formationIpId).name, instructions: instructions.inPossession, starters: [] },
+      outOfPossession: { formationId: formationOopId, formation: formation(formationOopId).name, instructions: instructions.outOfPossession, starters: [] },
+      instructions, playerTactics: [], oppositionInstructions, setPiecePlan, captainPriority,
+      starters: [], bench: [], problem: 'NOT_ENOUGH_ELIGIBLE',
+    };
+  }
+  const playerTactics = resolvePlayerTactics(picked, profile?.playerTactics ?? {}, instructions);
+  const rosterPlayerTactics = rosterTactics(
+    roster, profile?.playerTactics ?? {}, playerTactics,
+    picked.inPossession.starters, picked.outOfPossession.starters, instructions,
+  );
+  const fit = styleFit(picked.starters, styleId);
+  const assessment = assessTactics(
+    picked.starters, picked.inPossession.starters, picked.outOfPossession.starters, instructions,
+    {
+      playerTactics,
+      oppositionInstructions,
+      setPiecePlan,
+      captainPriority,
+      staffContributions: staffContext.staffContributions,
+      managerReputation: staffContext.managerReputation,
+      philosophyAlignment: fit.rating,
+    },
+  );
+  const showPhase = (playersForPhase) => playersForPhase.map(display);
+  const inPossession = {
+    formationId: formationIpId,
+    formation: formation(formationIpId).name,
+    instructions: instructions.inPossession,
+    starters: showPhase(picked.inPossession.starters),
+  };
+  const outOfPossession = {
+    formationId: formationOopId,
+    formation: formation(formationOopId).name,
+    instructions: instructions.outOfPossession,
+    starters: showPhase(picked.outOfPossession.starters),
+  };
+  const activeStyle = style(styleId);
+  const base = {
+    slotIndex,
+    primarySlotIndex,
+    primary: profile ? profile.isPrimary : !saved.profiles.length && slotIndex === 1,
+    saved: !!profile,
+    tacticSlots: slots,
+    formationId: formationIpId,
+    formation: inPossession.formation,
+    formationOopId,
+    styleId,
+    styleName: activeStyle.name,
+    styleApproach: activeStyle.approach,
+    automatic: !profile,
+    pitch: tacticsConfig.pitch,
+    depthWarnings: depthWarnings(roster),
+    styleFit: fit,
+    complexity: assessment.complexity,
+    pillars: assessment.pillars,
+    effectiveness: assessment.effectiveness,
+    staffContributions: staffContext.staffContributions,
+    managerReputation: staffContext.managerReputation,
+    nextMatchInfo: staffContext.nextMatchInfo,
+    dressingRoomSupport: assessment.dressingRoomSupport,
+    philosophyAlignment: assessment.philosophyAlignment,
+    playerTactics,
+    rosterPlayerTactics,
+    oppositionInstructions,
+    setPiecePlan,
+    captainPriority,
+    inPossession,
+    outOfPossession,
+    instructions,
+  };
+  const bench = picked.bench.map(display);
   return {
     ...base,
-    starters: picked.starters.map((p, i) => ({ ...show(p), slot: SHAPE[i][0], x: SHAPE[i][1], y: SHAPE[i][2] })),
-    bench: picked.bench.map(show),
+    starters: inPossession.starters,
+    bench,
     problem: null,
   };
+}
+
+// Backwards-compatible view of the primary tactic's in-possession shape.
+async function lineupView(db, userId, now) {
+  const view = await tacticsView(db, userId, now);
+  return {
+    formation: view.inPossession.formation,
+    formationId: view.inPossession.formationId,
+    styleId: view.styleId,
+    styleName: view.styleName,
+    styleApproach: view.styleApproach,
+    automatic: view.automatic,
+    pitch: view.pitch,
+    depthWarnings: view.depthWarnings,
+    styleFit: view.styleFit,
+    starters: view.starters,
+    inPossession: view.inPossession,
+    outOfPossession: view.outOfPossession,
+    complexity: view.complexity,
+    pillars: view.pillars,
+    effectiveness: view.effectiveness,
+    staffContributions: view.staffContributions,
+    managerReputation: view.managerReputation,
+    nextMatchInfo: view.nextMatchInfo,
+    dressingRoomSupport: view.dressingRoomSupport,
+    philosophyAlignment: view.philosophyAlignment,
+    playerTactics: view.playerTactics,
+    oppositionInstructions: view.oppositionInstructions,
+    setPiecePlan: view.setPiecePlan,
+    captainPriority: view.captainPriority,
+    bench: view.bench,
+    problem: view.problem,
+  };
+}
+
+async function tacticsMetadata(db, userId, now, requestedSlot = null) {
+  const active = await tacticsView(db, userId, now, requestedSlot);
+  const club = await myClub(db, userId);
+  const players = await rows(db,
+    `SELECT id, name, position, ovr, attributes, preferred_foot AS "preferredFoot",
+            traits,
+            NOT (suspended_matches > 0 OR COALESCE(injured_until_utc > $2, FALSE)) AS available
+       FROM players WHERE club_id=$1 ORDER BY ovr DESC, name`,
+    [club.id, (await rows(db,
+      `SELECT kickoff_utc FROM fixtures WHERE (home_club_id=$1 OR away_club_id=$1) AND status='SCHEDULED'
+        ORDER BY kickoff_utc LIMIT 1`, [club.id]))[0]?.kickoff_utc ?? now]);
+  return {
+    ...active,
+    formations: tacticsConfig.formations,
+    styles: tacticsConfig.styles.map(({ id, name, approach, attributes, weights }) => ({ id, name, approach, attributes, weights })),
+    roles,
+    playerInstructions,
+    defaultRoles,
+    oppositionOptions: {
+      instructions: oppositionInstructionOptions,
+      targetPositions: oppositionTargetPositions,
+      maximum: tacticsConfig.oppositionInstructions.maximum,
+    },
+    setPieceArchetypes,
+    traits,
+    partnerships: await partnershipView(db, club.id, active.inPossession.starters),
+    defaultSetPiecePlan: defaultSetPiecePlan(),
+    instructionOptions: tacticsConfig.instructionOptions,
+    defaultInstructions: defaultInstructions(),
+    familiarity: {
+      secondary: tacticsConfig.familiarity.secondary,
+      penaltyPercent: tacticsConfig.familiarity.penaltyPercent,
+    },
+    players: players.map((player) => ({
+      ...player,
+      traits: player.traits ?? [],
+      traitDetails: traitDetails(player.traits ?? []),
+      tacticalFit: evaluateTacticalFit(player, active),
+    })),
+  };
+}
+
+async function partnershipView(db, clubId, starters) {
+  const ids = starters.map((player) => player.id);
+  if (ids.length < 2) return [];
+  const records = await rows(db,
+    `SELECT player_a_id, player_b_id, adjacent_appearances, adjacent_minutes
+       FROM club_player_partnerships
+      WHERE club_id=$1 AND player_a_id=ANY($2::uuid[]) AND player_b_id=ANY($2::uuid[])`,
+    [clubId, ids]);
+  return records.map((record) => ({
+    playerAId: record.player_a_id,
+    playerBId: record.player_b_id,
+    appearances: record.adjacent_appearances,
+    minutesTogether: record.adjacent_minutes,
+    strength: Math.min(100, record.adjacent_appearances * 8 + Math.floor(record.adjacent_minutes / 10)),
+  }));
 }
 
 // The club's running season, or its next one if it has not started yet
@@ -251,6 +626,18 @@ async function resultsView(db, userId) {
   });
 }
 
+async function matchDataHubView(db, userId, fixtureId) {
+  const [match] = await rows(db,
+    `SELECT f.status, m.data_hub
+       FROM fixtures f JOIN matches m ON m.fixture_id=f.id
+       JOIN clubs h ON h.id=f.home_club_id JOIN clubs a ON a.id=f.away_club_id
+      WHERE f.id=$1 AND (h.user_id=$2 OR a.user_id=$2)`,
+    [fixtureId, userId]);
+  if (!match) throw new HttpError(404, 'MATCH_NOT_FOUND');
+  if (match.status !== 'FINISHED') throw new HttpError(409, 'MATCH_NOT_FINISHED');
+  return { fixtureId: String(fixtureId), dataHub: match.data_hub };
+}
+
 // The three lines on the Home competitions card
 async function competitionsSummary(db, userId, now) {
   const league = await leagueView(db, userId, now);
@@ -263,4 +650,7 @@ async function competitionsSummary(db, userId, now) {
   };
 }
 
-module.exports = { grade, homeStatus, squadView, lineupView, leagueView, cupView, ulcView, resultsView, competitionsSummary };
+module.exports = {
+  grade, homeStatus, squadView, playerProfile, lineupView, tacticsView, tacticsMetadata,
+  leagueView, cupView, ulcView, resultsView, matchDataHubView, competitionsSummary,
+};

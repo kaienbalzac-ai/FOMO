@@ -5,7 +5,16 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { createMatch, replay, pickLineup, moraleModifier, applyResult, dailyDrift, physics } = require('../engine');
 const { config } = require('../shared/rules');
+const {
+  definitions: tactics, familiarity, styleFit, defaultInstructions, assessTactics,
+  defaultRole, defaultRoles, roleSuitability, autoPickDualLineup, instructionLockReason,
+  resolvePlayerTactics, tacticalStaffContext,
+  normalizeOppositionInstructions, defaultSetPiecePlan, normalizeSetPiecePlan,
+} = require('../shared/tactics');
+const { pickDualLineup } = require('../engine/lineup');
 const { setup, team } = require('../scripts/fixtures');
+const { traitsForPlayer } = require('../shared/playerTraits');
+const { evaluateTacticalFit } = require('../shared/tacticalFit');
 
 const HZ = config.match.tickHz;
 const runUntil = (m, tick) => { while (m.snapshot().tick < tick) m.step(); };
@@ -106,6 +115,55 @@ test('scoring stays in a football-like range', () => {
   assert.ok(goals / 150 > 1.8 && goals / 150 < 3.5, String(goals / 150));
 });
 
+test('match data hub samples both phases, zones, passing links and losses', () => {
+  const result = createMatch(setup(808)).run();
+  const hub = result.dataHub;
+  assert.strictEqual(hub.players.length, 40);
+  assert.deepStrictEqual([hub.zoneColumns, hub.zoneRows], [5, 4]);
+  assert.ok(hub.passing.some((edge) => edge.attempted > 0));
+  assert.ok(hub.losses.length > 0 && hub.keyEvents.length > 0);
+  assert.ok(hub.partnerships.some((partnership) => partnership.adjacentMinutes > 0));
+  for (const player of hub.players) {
+    for (const phase of [player.inPossession, player.outOfPossession]) {
+      assert.strictEqual(phase.zones.reduce((sum, count) => sum + count, 0), phase.samples);
+      if (phase.averagePosition) {
+        assert.ok(phase.averagePosition.x >= 0 && phase.averagePosition.x <= 105);
+        assert.ok(phase.averagePosition.y >= 0 && phase.averagePosition.y <= 68);
+      }
+    }
+  }
+});
+
+test('player traits are deterministic and tactical-fit reports a five-star style rating', () => {
+  assert.deepStrictEqual(traitsForPlayer('W', { dribbling: 75, technique: 76, movement: 72, decisions: 70 }),
+    ['CUTS_INSIDE', 'BEATS_OFFSIDE_TRAP']);
+  const player = {
+    id: 'fit-player', position: 'W', ovr: 75,
+    attributes: { pace: 80, dribbling: 80, technique: 76, crossing: 70, creativity: 68, passing: 65 },
+    traits: ['CUTS_INSIDE'],
+  };
+  const activeTacticSlot = {
+    styleId: 'TIKI_TAKA',
+    inPossession: { formationId: '4-3-3', slots: [{ slotId: 'LW', playerId: player.id }] },
+    playerTactics: { [player.id]: { ipRoleId: 'INSIDE_FORWARD' } },
+  };
+  const fit = evaluateTacticalFit(player, activeTacticSlot);
+  const withoutTrait = evaluateTacticalFit({ ...player, traits: [] }, activeTacticSlot);
+  assert.deepStrictEqual([fit.position, fit.familiarity], ['W', 'NATURAL']);
+  assert.ok(fit.rating > withoutTrait.rating);
+  assert.ok(fit.stars > 0 && fit.stars <= 5);
+});
+
+test('preferred-move traits alter positioning and match decisions', () => {
+  const ordinary = setup(880);
+  const changed = structuredClone(ordinary);
+  const winger = changed.home.starters.find((player) => player.position === 'W');
+  winger.traits = ['CUTS_INSIDE'];
+  const normalData = createMatch(ordinary).run().dataHub.players.find((player) => player.playerId === winger.id);
+  const traitData = createMatch(changed).run().dataHub.players.find((player) => player.playerId === winger.id);
+  assert.notDeepStrictEqual(traitData.inPossession.averagePosition, normalData.inPossession.averagePosition);
+});
+
 test('bot lineup picks the best eligible players and a keeper', () => {
   const a = team('x'), b = team('y', { boost: 15 });
   const all = [...a.starters, ...a.bench, ...b.starters, ...b.bench];
@@ -114,6 +172,284 @@ test('bot lineup picks the best eligible players and a keeper', () => {
   assert.ok(l.starters.every((p) => p.id.startsWith('y')));
   const hurt = pickLineup(all.map((p) => (p.id === l.starters[9].id ? { ...p, unavailable: true } : p)));
   assert.ok(![...hurt.starters, ...hurt.bench].some((p) => p.id === l.starters[9].id));
+});
+
+test('tactic presets define complete 3-, 4- and 5-at-the-back shapes and style fit', () => {
+  for (const [id, centreBacks] of [['3-5-2', 3], ['4-4-2-DIAMOND', 2], ['5-4-1', 3]]) {
+    const preset = tactics.formations.find((item) => item.id === id);
+    assert.strictEqual(preset.slots.length, 11);
+    assert.strictEqual(preset.slots.filter((slot) => slot[1] === 'GK').length, 1);
+    assert.strictEqual(preset.slots.filter((slot) => slot[1] === 'CB').length, centreBacks);
+  }
+  assert.deepStrictEqual([
+    familiarity('CM', 'CM'),
+    familiarity('DM', 'CM'),
+    familiarity('ST', 'CB'),
+  ].map((item) => [item.level, item.penaltyPercent]), [['NATURAL', 0], ['SECONDARY', 10], ['OUT_OF_POSITION', 25]]);
+  const players = ['passing', 'technique', 'decisions', 'teamwork', 'creativity'].map((attribute, i) => ({
+    id: String(i), position: 'CM', ovr: 70, attributes: { [attribute]: 90 },
+  }));
+  const fit = styleFit(players, 'TIKI_TAKA');
+  assert.ok(fit.rating > 70);
+  assert.ok(fit.reasons.some((reason) => reason.kind === 'STRENGTH'));
+});
+
+test('match setup positions and style modifiers are used by the simulation', () => {
+  const s = setup(51);
+  const player = s.home.starters[1];
+  Object.assign(player, { x: 34, y: 12, familiarityPenaltyPct: 25 });
+  const match = createMatch(s);
+  const initial = match.snapshot().players.find((p) => p.id === player.id);
+  assert.deepStrictEqual([initial.x, initial.y], [34, 12]);
+
+  const baseline = setup(51), defensive = setup(51);
+  defensive.away.tactics = { style: { modifiers: tactics.styles.find((item) => item.id === 'LOW_BLOCK').modifiers } };
+  const neutral = createMatch(baseline), lowBlock = createMatch(defensive);
+  while (neutral.snapshot().phase !== 'FIRST_HALF') neutral.step();
+  while (lowBlock.snapshot().phase !== 'FIRST_HALF') lowBlock.step();
+  neutral.step();
+  lowBlock.step();
+  assert.notDeepStrictEqual(lowBlock.snapshot().players, neutral.snapshot().players);
+});
+
+test('dual-phase shapes and defensive instructions affect play and remain replayable', () => {
+  const base = setup(61);
+  const defender = base.away.starters.find((player) => player.position === 'CB');
+  defender.ip = { x: 20, y: 20, position: 'CB', familiarityPenaltyPct: 0 };
+  defender.oop = { x: 28, y: 20, position: 'CB', familiarityPenaltyPct: 0 };
+  const advanced = structuredClone(base);
+  advanced.away.tactics = { instructions: defaultInstructions() };
+  advanced.away.tactics.instructions.outOfPossession.defensiveLine = 'HIGH';
+  advanced.away.tactics.instructions.outOfPossession.lineEngagement = 'ALL_OVER';
+  const baseline = createMatch(base), instructed = createMatch(advanced);
+  while (baseline.snapshot().phase !== 'FIRST_HALF') baseline.step();
+  while (instructed.snapshot().phase !== 'FIRST_HALF') instructed.step();
+  baseline.step();
+  instructed.step();
+  const awayDefender = (match) => match.snapshot().players.find((player) => player.id === defender.id);
+  assert.notDeepStrictEqual(awayDefender(baseline), awayDefender(instructed));
+
+  const live = createMatch(advanced).run();
+  assert.deepStrictEqual(replay(advanced, live.inputs), live);
+});
+
+test('tactic complexity and effectiveness are computed from instructions and both phase roles', () => {
+  const players = team('assessment').starters;
+  const instructions = defaultInstructions();
+  instructions.inPossession.finalThird = ['WHIPPED_CROSSES', 'THROUGH_BALLS'];
+  instructions.outOfPossession.offsideTrap = true;
+  const lineup = players.map((player) => ({ ...player, familiarityPenaltyPct: 0 }));
+  const result = assessTactics(lineup, lineup, lineup.map((player) => ({
+    ...player, familiarityPenaltyPct: 25,
+  })), instructions);
+  assert.deepStrictEqual([result.complexity.score, result.complexity.overloaded], [3, false]);
+  assert.strictEqual(result.effectiveness.roleSuitability, 88);
+  assert.ok(result.effectiveness.tacticalUnderstanding > 0);
+  assert.ok(result.effectiveness.playerBuyIn > 0);
+});
+
+test('phase roles expose star suitability, PI locks, and staff preparation ratings', () => {
+  const winger = { position: 'W', ovr: 70, attributes: { dribbling: 90, movement: 80, shooting: 70 } };
+  const insideForward = roleSuitability(winger, 'W', 'INSIDE_FORWARD');
+  assert.deepStrictEqual([insideForward.rating, insideForward.stars], [80, 4]);
+  const instructions = defaultInstructions();
+  assert.strictEqual(instructionLockReason('DRIBBLE_MORE', 'INSIDE_FORWARD', instructions), 'ENFORCED_BY_ROLE');
+  assert.strictEqual(instructionLockReason('HOLD_UP_BALL', 'ADVANCED_FORWARD', {
+    ...instructions,
+    inPossession: { ...instructions.inPossession, passingStyle: 'LONG' },
+  }), 'CONFLICTS_WITH_TEAM_INSTRUCTION');
+
+  const context = tacticalStaffContext(100, [
+    { role: 'TACTICAL_COACH', tier: 4 },
+    { role: 'SCOUT', tier: 3 },
+  ]);
+  assert.deepStrictEqual(context, {
+    managerReputation: { level: 100, rating: 50 },
+    staffContributions: {
+      firstTeamCoach: { tier: 4, rating: 80 },
+      performanceAnalystScout: { tier: 3, rating: 60 },
+    },
+    nextMatchInfo: { rating: 60, preparationModifier: 1.018 },
+  });
+});
+
+test('dual-phase auto pick keeps one available XI and role-fit pick maximizes role suitability', () => {
+  const players = [...setup(8805).home.starters, ...setup(8805).home.bench];
+  const makePhase = (formationId) => {
+    const shape = tactics.formations.find((item) => item.id === formationId);
+    return {
+      formationId,
+      slots: shape.slots.map(([slotId, , x, y]) => ({ slotId, x, y, playerId: '' })),
+    };
+  };
+  const ip = makePhase('4-3-3'), oop = makePhase('4-2-3-1');
+  const standard = autoPickDualLineup(players, ip, oop);
+  const roleFit = autoPickDualLineup(players, ip, oop, {}, 'BEST_ROLE_FIT');
+  assert.ok(standard && roleFit);
+  for (const lineup of [standard, roleFit]) {
+    const ipIds = lineup.inPossession.slots.map((slot) => slot.playerId);
+    const oopIds = lineup.outOfPossession.slots.map((slot) => slot.playerId);
+    assert.strictEqual(new Set(ipIds).size, 11);
+    assert.deepStrictEqual([...ipIds].sort(), [...oopIds].sort());
+    assert.ok(ipIds.every((id) => players.find((player) => player.id === id)?.available !== false));
+    assert.strictEqual(lineup.inPossession.slots.filter((slot) => (
+      players.find((player) => player.id === slot.playerId)?.position === 'GK'
+    )).length, 1);
+  }
+  const roleScore = (lineup) => {
+    const playersById = new Map(players.map((player) => [player.id, player]));
+    return ['inPossession', 'outOfPossession'].reduce((total, phase) => {
+      const phaseName = phase === 'inPossession' ? 'IP' : 'OOP';
+      const shape = tactics.formations.find((item) => item.id === lineup[phase].formationId);
+      const positions = new Map(shape.slots.map(([slotId, position]) => [slotId, position]));
+      return total + lineup[phase].slots.reduce((sum, slot) => (
+        sum + roleSuitability(
+          playersById.get(slot.playerId),
+          positions.get(slot.slotId),
+          defaultRoles[phaseName][positions.get(slot.slotId)],
+        ).rating
+      ), 0);
+    }, 0);
+  };
+  assert.ok(roleScore(roleFit) >= roleScore(standard));
+});
+
+test('opposition orders add complexity and set-piece archetype plans validate', () => {
+  const players = team('opposition').starters.map((player) => ({ ...player, familiarityPenaltyPct: 0 }));
+  const instruction = { targetPosition: 'ST', instructionId: 'TACKLE_HARDER' };
+  const assessment = assessTactics(players, players, players, defaultInstructions(), {
+    oppositionInstructions: [instruction],
+  });
+  assert.strictEqual(assessment.complexity.score, 1);
+  assert.deepStrictEqual(normalizeOppositionInstructions([instruction]), [instruction]);
+  assert.throws(() => normalizeOppositionInstructions([instruction, instruction]), /duplicate opposition/);
+
+  const defaults = defaultSetPiecePlan();
+  assert.strictEqual(normalizeSetPiecePlan(defaults).cornerTaker, 'CREATOR');
+  assert.throws(() => normalizeSetPiecePlan({ ...defaults, attackingCorner: ['AERIAL_THREAT', 'AERIAL_THREAT'] }), /set-piece roles/);
+});
+
+test('mentality dial and touchline shouts are validated, simulated and replayable', () => {
+  const setupWithCommands = setup(8804);
+  const match = createMatch(setupWithCommands);
+  assert.throws(() => match.submit('home', { type: 'MENTALITY', value: 'TOO_ATTACKING' }), /invalid command/);
+  match.submit('home', { type: 'MENTALITY', value: 'VERY_ATTACKING' });
+  match.submit('away', { type: 'MENTALITY', value: 'VERY_DEFENSIVE' });
+  match.submit('home', { type: 'TWEAK', value: 'SWAP_WINGS' });
+  match.submit('away', { type: 'TWEAK', value: 'BOX_FAR_POST' });
+  const result = match.run();
+  assert.deepStrictEqual(result.events.filter((event) => event.type === 'MENTALITY').map((event) => event.detail.value), [
+    'VERY_ATTACKING', 'VERY_DEFENSIVE',
+  ]);
+  assert.deepStrictEqual(result.events.filter((event) => event.type === 'TWEAK').map((event) => event.detail.value), [
+    'SWAP_WINGS', 'BOX_FAR_POST',
+  ]);
+  assert.deepStrictEqual(replay(setupWithCommands, result.inputs), result);
+});
+
+test('opposition marking changes defensive movement and corner roles survive a substitution', () => {
+  const base = setup(8712);
+  const marked = structuredClone(base);
+  marked.home.tactics = {
+    oppositionInstructions: [{ targetPosition: 'W', instructionId: 'TIGHT_MARKING' }],
+  };
+  const defender = base.home.starters.find((player) => player.position === 'CB');
+  const baselineMatch = createMatch(base), markedMatch = createMatch(marked);
+  for (const match of [baselineMatch, markedMatch]) while (match.snapshot().phase !== 'FIRST_HALF') match.step();
+  for (let i = 0; i < 600; i++) {
+    baselineMatch.step();
+    markedMatch.step();
+  }
+  const baselineDefender = baselineMatch.snapshot().players.find((player) => player.id === defender.id);
+  const markedDefender = markedMatch.snapshot().players.find((player) => player.id === defender.id);
+  assert.ok(Math.hypot(baselineDefender.x - markedDefender.x, baselineDefender.y - markedDefender.y) > 1);
+
+  const cornerSetup = setup(8900);
+  const outgoing = cornerSetup.home.starters.find((player) => player.position === 'ST');
+  const incoming = cornerSetup.home.bench.find((player) => player.position !== 'GK');
+  const cornerMatch = createMatch(cornerSetup);
+  cornerMatch.submit('home', { type: 'SUB', out: outgoing.id, in: incoming.id });
+  const result = cornerMatch.run();
+  const corner = result.events.find((event) => event.type === 'CORNER_TAKEN');
+  assert.ok(corner);
+  assert.strictEqual(corner.detail.targetArchetype, 'AERIAL_THREAT');
+  assert.strictEqual(corner.detail.assignedAttackers, 4);
+  assert.strictEqual(corner.detail.assignedDefenders, 4);
+  assert.deepStrictEqual(replay(cornerSetup, result.inputs), result);
+});
+
+test('saved player roles and PIs resolve by player across both shapes and add complexity', () => {
+  const squad = team('roles');
+  const lineup = pickDualLineup(
+    [...squad.starters, ...squad.bench],
+    { formationId: '4-3-3' },
+    { formationId: '4-4-2' },
+  );
+  const winger = lineup.starters.find((player) => player.position === 'W');
+  const instructions = defaultInstructions();
+  const assigned = resolvePlayerTactics(lineup, {
+    [winger.id]: { ipRoleId: 'INSIDE_FORWARD', instructions: [] },
+  }, instructions);
+  const resolved = assigned.find((player) => player.playerId === winger.id);
+  assert.strictEqual(resolved.ipRoleId, 'INSIDE_FORWARD');
+  assert.strictEqual(resolved.oopRoleId, defaultRole('OOP', winger.oop.position));
+  assert.ok(resolved.ipSuitability.stars >= 0 && resolved.ipSuitability.stars <= 5);
+  assert.strictEqual(winger.ip.roleId, 'INSIDE_FORWARD');
+
+  const low = lineup.starters.map((player) => ({
+    ...player,
+    attributes: { ...player.attributes, decisions: 20, teamwork: 20 },
+    morale: 20,
+    ip: { ...player.ip, roleSuitability: { rating: 30 } },
+    oop: { ...player.oop, roleSuitability: { rating: 30 } },
+  }));
+  const overloaded = assessTactics(
+    low, low, low, instructions,
+    {
+      playerTactics: low.map((player) => ({ instructions: ['STAY_WIDER', 'DRIBBLE_MORE'] })),
+      staffContributions: { firstTeamCoach: { rating: 20 }, performanceAnalystScout: { rating: 20 } },
+      managerReputation: { rating: 10 },
+      philosophyAlignment: 20,
+    },
+  );
+  assert.strictEqual(overloaded.complexity.score, 22);
+  assert.ok(overloaded.complexity.executionErrorProbability > 0);
+  assert.strictEqual(overloaded.pillars.nextMatchInfo, 20);
+});
+
+test('inside-forward, tracking-winger, and Stay Wider behaviors change player movement', () => {
+  const run = (seed, side, playerId, rolePhase, roleId, instruction, ticks) => {
+    const baseline = setup(seed);
+    const adjusted = structuredClone(baseline);
+    for (const candidate of [baseline, adjusted]) {
+      const player = candidate[side].starters.find((item) => item.id === playerId);
+      player.traits = [];
+      player.ip = { x: player.x, y: player.y, position: player.slotPosition, familiarityPenaltyPct: 0 };
+      player.oop = { x: player.x, y: player.y, position: player.slotPosition, familiarityPenaltyPct: 0 };
+    }
+    const player = adjusted[side].starters.find((item) => item.id === playerId);
+    if (rolePhase) player[rolePhase].roleId = roleId;
+    if (instruction) player.individualInstructions = [instruction];
+    const matches = [createMatch(baseline), createMatch(adjusted)];
+    for (const match of matches) while (match.snapshot().phase !== 'FIRST_HALF') match.step();
+    for (let i = 0; i < ticks; i++) for (const match of matches) match.step();
+    return matches.map((match) => match.snapshot().players.find((item) => item.id === playerId));
+  };
+
+  const insideBase = setup(8801);
+  const insideWinger = insideBase.home.starters.find((player) => player.position === 'W');
+  const [wide, inside] = run(8801, 'home', insideWinger.id, 'ip', 'INSIDE_FORWARD', null, 30);
+  assert.ok(Math.abs(inside.y - 34) < Math.abs(wide.y - 34));
+
+  const trackingBase = setup(8802);
+  const trackingWinger = trackingBase.away.starters.find((player) => player.position === 'W');
+  const [higher, tracking] = run(8802, 'away', trackingWinger.id, 'oop', 'TRACKING_WINGER', null, 30);
+  assert.ok(105 - tracking.x < 105 - higher.x);
+
+  const instructionBase = setup(8803);
+  const instructedWinger = instructionBase.home.starters.find((player) => player.position === 'W');
+  const [normal, stayingWide] = run(8803, 'home', instructedWinger.id, null, null, 'STAY_WIDER', 600);
+  assert.notStrictEqual(stayingWide.y, normal.y);
 });
 
 test('client snapshot exposes no attributes or seed', () => {
