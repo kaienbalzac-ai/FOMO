@@ -221,7 +221,8 @@ test('admin tools require a hidden role and safely grant rewards, inspect abilit
   assert.strictEqual(foundPlayers.status, 200);
   const foundRecipientPlayer = foundPlayers.body.players.find((player) => player.username === recipient.username);
   assert.ok(foundRecipientPlayer);
-  assert.equal(foundRecipientPlayer.ovr, null);
+  assert.ok(Number.isInteger(foundRecipientPlayer.ovr));
+  assert.ok(foundRecipientPlayer.attributes && foundRecipientPlayer.abilities);
   const beforeFunds = Number((await pool.query('SELECT club_balance_cash FROM clubs WHERE user_id=$1', [recipient.userId])).rows[0].club_balance_cash);
   const fundsPath = `/admin/users/${recipient.userId}/funds`;
   const injected = await call(fundsPath, { token: admin.token, key: 'funds-once', body: { amount: 5000, reason: 'Launch fund' } });
@@ -254,10 +255,22 @@ test('admin tools require a hidden role and safely grant rewards, inspect abilit
   const hiddenBefore = (await pool.query('SELECT * FROM player_hidden WHERE player_id=$1', [player.id])).rows[0];
   assert.strictEqual((await call(`/admin/players/${player.id}/hidden-abilities`, { token: recipient.token, method: 'GET' })).status, 403);
   const hiddenWhileUnscouted = await call(`/admin/players/${player.id}/hidden-abilities`, { token: admin.token, method: 'GET' });
-  assert.deepStrictEqual(
-    [hiddenWhileUnscouted.body.ovr, hiddenWhileUnscouted.body.attributes, hiddenWhileUnscouted.body.abilities],
-    [null, null, null],
-  );
+  assert.equal(hiddenWhileUnscouted.body.ovr, Number((await pool.query(
+    'SELECT ovr FROM players WHERE id=$1', [player.id])).rows[0].ovr));
+  assert.ok(hiddenWhileUnscouted.body.attributes);
+  assert.deepStrictEqual(hiddenWhileUnscouted.body.abilities, {
+    consistency: hiddenBefore.consistency,
+    important_matches: hiddenBefore.important_matches,
+    injury_proneness: hiddenBefore.injury_proneness,
+    dirtiness: hiddenBefore.dirtiness,
+    versatility: hiddenBefore.versatility,
+  });
+  const playerAudit = await pool.query(
+    `SELECT action_type FROM admin_audit_log
+      WHERE admin_user_id=$1 AND target_player_id=$2`,
+    [admin.userId, player.id]);
+  assert.ok(playerAudit.rows.some((entry) => entry.action_type === 'PLAYER_DATA_VIEWED'));
+  assert.ok(playerAudit.rows.some((entry) => entry.action_type === 'HIDDEN_ABILITIES_VIEWED'));
   const scout = (await pool.query(
     `SELECT id FROM staff WHERE role='SCOUT' AND club_id=(SELECT id FROM clubs WHERE user_id=$1)`,
     [admin.userId])).rows[0];
