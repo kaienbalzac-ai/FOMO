@@ -1,6 +1,6 @@
 import { useState } from 'react';
-import { View } from 'react-native';
-import { useLoad } from '../context';
+import { Pressable, View } from 'react-native';
+import { useApp, useLoad } from '../context';
 import { short, when } from '../format';
 import { C } from '../theme';
 import { Card, Empty, Muted, Row, Screen, T, Tabs, Title, Waiting } from '../ui';
@@ -38,23 +38,35 @@ function Table({ data }) {
   );
 }
 
-function Tie({ tie, showDivision }) {
+function Tie({ tie, showDivision, onOpenLive }) {
+  const [open, setOpen] = useState(false);
+  const { go } = useApp();
   const name = (side) => `${side.name}${showDivision && side.division ? ` (${side.division.replace('DIV_', '').toLowerCase()})` : ''}`;
   const { score, penalties: p } = tie;
   const result = !score ? 'v' : p ? `${score.home} (${p.home}) - ${score.away} (${p.away}) pens` : `${score.home} - ${score.away}`;
   const state = tie.status === 'FINISHED' ? 'Full time' : tie.status === 'LIVE' ? 'Live now' : when(tie.kickoffUtc);
+  const openMatch = () => {
+    if (tie.status === 'FINISHED') setOpen((value) => !value);
+    else {
+      if (onOpenLive) onOpenLive(tie.fixtureId);
+      else go('live', { fixtureId: tie.fixtureId });
+    }
+  };
   return (
-    <Card style={(tie.home.isYou || tie.away.isYou) && { borderColor: C.lime }}>
-      <Row>
-        <View style={{ flex: 1, gap: 4 }}>
-          {[tie.home, tie.away].map((side) => <T key={side.clubId} numberOfLines={1} style={side.isYou && { fontWeight: '700' }}>{name(side)}</T>)}
-        </View>
-        <View style={{ alignItems: 'flex-end', gap: 4 }}>
-          <T style={{ fontWeight: '700' }}>{result}</T>
-          <Muted style={tie.status === 'LIVE' && { color: C.redSoft }}>{state}</Muted>
-        </View>
-      </Row>
-    </Card>
+    <Pressable accessibilityRole="button" onPress={openMatch}>
+      <Card style={(tie.home.isYou || tie.away.isYou) && { borderColor: C.lime }}>
+        <Row>
+          <View style={{ flex: 1, gap: 4 }}>
+            {[tie.home, tie.away].map((side) => <T key={side.clubId} numberOfLines={1} style={side.isYou && { fontWeight: '700' }}>{name(side)}</T>)}
+          </View>
+          <View style={{ alignItems: 'flex-end', gap: 4 }}>
+            <T style={{ fontWeight: '700' }}>{result}</T>
+            <Muted style={tie.status === 'LIVE' && { color: C.redSoft }}>{state}</Muted>
+          </View>
+        </Row>
+        {open ? <Muted>{tie.status === 'FINISHED' ? `Finished · ${new Date(tie.kickoffUtc).toLocaleDateString()}` : state}</Muted> : null}
+      </Card>
+    </Pressable>
   );
 }
 
@@ -109,7 +121,57 @@ function Ulc({ data }) {
   );
 }
 
-const VIEWS = { league: ['/league', Table], cup: ['/cup', Cup], ulc: ['/ulc', Ulc] };
+function DivisionMatches() {
+  const { go } = useApp();
+  const fixtures = useLoad('/fixtures', 60000);
+  const results = useLoad('/results', 60000);
+  const rows = fixtures.data?.fixtures ?? [];
+  const recent = results.data?.results ?? [];
+
+  return (
+    <>
+      <Muted>FIXTURES</Muted>
+      {rows.length ? rows.map((fixture) => (
+        <Pressable key={fixture.id} accessibilityRole="button" onPress={() => go('live', { fixtureId: String(fixture.id) })}>
+          <Card>
+            <Row>
+              <View style={{ flex: 1 }}>
+                <T style={{ fontWeight: '700' }} numberOfLines={1}>{fixture.home} v {fixture.away}</T>
+                <Muted>{fixture.competition.replace(/_/g, ' ')} · {fixture.status === 'LIVE' ? 'Live now' : when(fixture.kickoff_utc)}</Muted>
+              </View>
+              <T style={{ color: fixture.status === 'LIVE' ? C.redSoft : C.lime }}>{fixture.status === 'LIVE' ? 'LIVE' : '›'}</T>
+            </Row>
+          </Card>
+        </Pressable>
+      )) : <Empty>No upcoming or live matches.</Empty>}
+      <Muted>RECENT RESULTS</Muted>
+      {recent.length ? recent.slice(0, 5).map((result) => (
+        <Card key={result.fixtureId}>
+          <Row>
+            <View style={{ flex: 1 }}>
+              <T numberOfLines={1}>{result.home.name} v {result.away.name}</T>
+              <Muted>{result.competition.replace(/_/g, ' ')} · {new Date(result.kickoffUtc).toLocaleDateString()}</Muted>
+            </View>
+            <T style={{ color: result.outcome === 'W' ? C.lime : result.outcome === 'L' ? C.redSoft : C.muted, fontWeight: '700' }}>
+              {result.score.home} - {result.score.away} · {result.outcome}
+            </T>
+          </Row>
+        </Card>
+      )) : <Empty>No completed match results yet.</Empty>}
+    </>
+  );
+}
+
+function Division({ data }) {
+  return (
+    <>
+      <Table data={data} />
+      <DivisionMatches />
+    </>
+  );
+}
+
+const VIEWS = { league: ['/league', Division], cup: ['/cup', Cup], ulc: ['/ulc', Ulc] };
 
 function Panel({ tab }) {
   const [path, View_] = VIEWS[tab];
@@ -122,7 +184,7 @@ export default function Competitions({ initial = 'league' }) {
   return (
     <Screen>
       <Title>Competitions</Title>
-      <Tabs value={tab} onChange={setTab} items={[['league', 'LEAGUE'], ['cup', 'LOC CUP'], ['ulc', 'ULC']]} />
+      <Tabs value={tab} onChange={setTab} items={[['league', 'DIVISION'], ['cup', 'LOC'], ['ulc', 'ULC']]} />
       <Panel key={tab} tab={tab} />
     </Screen>
   );

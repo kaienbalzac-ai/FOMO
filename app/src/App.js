@@ -107,9 +107,9 @@ export default function App() {
           {showBack ? (
             <View style={s.header}>
               <Pressable accessibilityRole="button"
-                accessibilityLabel={route.name === 'squad' && route.from === 'home' ? 'Back to Club Hub' : 'Back to homepage'}
+                accessibilityLabel="Back to Club Hub"
                 onPress={() => go('home')} style={s.back}>
-                <T style={s.backArrow}>‹</T>
+                <T style={s.backArrow}>‹ Club Hub</T>
               </Pressable>
               <T style={s.headerTitle}>
                 {route.name === 'squad' && route.from === 'home'
@@ -132,8 +132,8 @@ const s = StyleSheet.create({
   splash: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   logo: { color: C.lime, fontSize: 48, fontWeight: '700' },
   header: { height: 52, maxWidth: 480, width: '100%', alignSelf: 'center', flexDirection: 'row', alignItems: 'center', borderBottomWidth: 1, borderBottomColor: C.border, backgroundColor: C.black },
-  back: { width: 56, height: 52, alignItems: 'center', justifyContent: 'center' },
-  backArrow: { color: C.lime, fontSize: 36, lineHeight: 40 },
+  back: { minWidth: 112, height: 52, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 8 },
+  backArrow: { color: C.lime, fontSize: 14, lineHeight: 18, fontWeight: '700' },
   headerTitle: { fontSize: 15, fontWeight: '700' },
   placeholder: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 8, padding: 24 },
   placeholderTitle: { color: C.white, fontSize: 22, fontWeight: '700' },

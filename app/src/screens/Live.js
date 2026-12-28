@@ -133,7 +133,7 @@ function FullTime({ state }) {
       {p ? <T>Penalties {p.home} - {p.away}</T> : null}
       {r ? <T>+{num(r.xp)} XP · +{num(Number(r.match_cr) + Number(r.ticket_cr) + Number(r.prize_cr))} CR</T> : null}
       {r && Number(r.ticket_cr) > 0 ? <Muted>Tickets {num(r.ticket_cr)} CR from {num(r.attendance)} fans</Muted> : null}
-      <Button label="BACK TO HOME" onPress={() => go('home')} />
+      <Button label="BACK TO CLUB HUB" onPress={() => go('home')} />
     </View>
   );
 }
@@ -261,7 +261,7 @@ export default function Live({ fixtureId }) {
   if (!state.joined) {
     return (
       <Screen>
-        <Link label="← Home" onPress={() => go('home')} />
+        <Link label="‹ Club Hub" onPress={() => go('home')} />
         {state.notice ? <T>{errorText(state.notice)}</T> : <Waiting />}
       </Screen>
     );
@@ -270,7 +270,7 @@ export default function Live({ fixtureId }) {
   return (
     <Screen>
       <Row style={{ justifyContent: 'space-between' }}>
-        <Link label="← Home" onPress={() => go('home')} />
+        <Link label="‹ Club Hub" onPress={() => go('home')} />
         <View style={s.badge}><T style={{ fontSize: 12, fontWeight: '600' }}>{state.over ? 'FINISHED' : 'LIVE SIMULATION'}</T></View>
         <View style={{ width: 44 }} />
       </Row>

@@ -6,6 +6,8 @@ import { Card, Muted, Row, Screen, T } from '../ui';
 
 const MENU = [
   { id: 'inbox', title: 'Inbox', icon: '✉' },
+  { id: 'competitions', title: 'Competitions', icon: '◆' },
+  { id: 'live', title: 'Matches', icon: '◉' },
   { id: 'talent', title: 'Talents', icon: '◇' },
   { id: 'shop', title: 'Shop', icon: '▣' },
   { id: 'finance', title: 'Finance', icon: '¤' },
@@ -32,6 +34,8 @@ function MenuCard({ item, onPress, detail }) {
 export default function Home() {
   const { go } = useApp();
   const me = useLoad('/me', 60000);
+  const competitions = useLoad('/competitions', 60000);
+  const fixtures = useLoad('/fixtures', 60000);
   const clubSettings = useLoad('/settings/club');
   const squad = useLoad('/squad', 60000);
   const tactics = useLoad('/tactics', 60000);
@@ -61,6 +65,12 @@ export default function Home() {
             ? `${num(me.data.cr)} CR available`
             : item.id === 'squad' && squad.data && tactics.data
               ? `${idle} idle player${idle === 1 ? '' : 's'}`
+              : item.id === 'competitions' && competitions.data?.league
+                ? `${competitions.data.league.divisionName} · ${competitions.data.league.rank ? `#${competitions.data.league.rank}` : 'Division'}`
+                : item.id === 'live'
+                  ? (fixtures.data?.fixtures?.[0]
+                    ? `${fixtures.data.fixtures[0].status === 'LIVE' ? 'Live now' : 'Next'} · ${fixtures.data.fixtures[0].home} v ${fixtures.data.fixtures[0].away}`
+                    : 'No scheduled match')
               : null;
           return <MenuCard key={item.id} item={item} detail={detail} onPress={() => go(item.id)} />;
         })}
