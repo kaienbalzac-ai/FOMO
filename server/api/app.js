@@ -13,12 +13,15 @@ const { talentPoints } = require('../src/progression');
 const { HttpError } = require('../src/db');
 
 function readBody(req) {
+  const isClubSettingsUpdate = req.method === 'PUT'
+    && new URL(req.url, 'http://localhost').pathname === '/settings/club';
+  const maxBytes = isClubSettingsUpdate ? 800000 : 10000;
   return new Promise((resolve, reject) => {
     const chunks = [];
     let size = 0;
     req.on('data', (c) => {
       size += c.length;
-      if (size > 10000) return reject(new HttpError(413, 'TOO_LARGE'));
+      if (size > maxBytes) return reject(new HttpError(413, 'TOO_LARGE'));
       chunks.push(c);
     });
     req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));

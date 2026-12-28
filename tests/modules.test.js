@@ -26,7 +26,7 @@ async function call(path, { token, method = 'GET', body } = {}) {
   const response = await fetch(base + path, {
     method,
     headers: { ...(token && { authorization: `Bearer ${token}` }), ...(body && { 'content-type': 'application/json' }) },
-    body: body && JSON.stringify(body),
+    body: body && (typeof body === 'string' ? body : JSON.stringify(body)),
   });
   return { status: response.status, body: await response.json() };
 }
@@ -244,4 +244,26 @@ test('season market listings support bot transfers, ledger settlement and offer 
   assert.ok((await pool.query(
     `SELECT 1 FROM cr_ledger WHERE club_id=$1 AND amount=-$2::bigint`,
     [(await pool.query('SELECT id FROM clubs WHERE user_id=$1', [buyer.userId])).rows[0].id, botListing.askingFeeCr])).rows.length);
+});
+
+test('only PUT /settings/club accepts bodies above 10,000 bytes, up to 800,000', async () => {
+  const rawBody = (size) => `{"x":"${'a'.repeat(size - 8)}"}`;
+  assert.strictEqual(Buffer.byteLength(rawBody(10001)), 10001);
+  assert.strictEqual(Buffer.byteLength(rawBody(800000)), 800000);
+
+  assert.strictEqual((await call('/settings/club', {
+    method: 'PUT', body: rawBody(10001),
+  })).status, 401);
+  assert.strictEqual((await call('/settings/club', {
+    method: 'PUT', body: rawBody(800000),
+  })).status, 401);
+  assert.strictEqual((await call('/settings/club', {
+    method: 'PUT', body: rawBody(800001),
+  })).status, 413);
+  assert.strictEqual((await call('/settings/club', {
+    method: 'POST', body: rawBody(10001),
+  })).status, 413);
+  assert.strictEqual((await call('/unknown', {
+    method: 'PUT', body: rawBody(10001),
+  })).status, 413);
 });
