@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
-import { useApp } from '../context';
+import { useApp, useLoad } from '../context';
 import { errorText, num } from '../format';
 import {
   MAX_SUBS, clockText, cooldownLeft, currentMentality, currentStrategy, latestLine, teamSheet, varText,
 } from '../liveState';
+import { FIT_COLOR, rankReplacements } from '../lineupHelp';
 import { C } from '../theme';
 import { useLiveMatch } from '../useLiveMatch';
 import { Button, Card, Muted, Row, Screen, T, Tabs, Title, Waiting } from '../ui';
@@ -22,7 +23,7 @@ const BOX_FOCUS = [
 const at = (x, y, size) => ({ position: 'absolute', left: `${(x / 105) * 100}%`, top: `${(y / 68) * 100}%`, width: size, height: size, marginLeft: -size / 2, marginTop: -size / 2, borderRadius: size / 2 });
 
 // Positions arrive 10 times a second. Your side is lime.
-function Pitch({ frame, mine }) {
+function Pitch({ frame, mine, onPick }) {
   return (
     <View style={s.pitch} accessibilityLabel="2D pitch with both teams and the ball">
       <View style={[s.mark, { left: '50%', top: 0, bottom: 0, width: 1 }]} />
@@ -31,38 +32,70 @@ function Pitch({ frame, mine }) {
       {frame?.players.map((p) => (
         <View key={p.id} style={[at(p.x, p.y, 12), p.side === mine ? { backgroundColor: C.lime } : { backgroundColor: C.violetSoft, borderWidth: 2, borderColor: C.white }]} />
       ))}
-      {frame ? <View style={[at(frame.ball.x, frame.ball.y, 8 + Math.min(frame.ball.z, 4)), { backgroundColor: C.white }]} /> : null}
+      {onPick ? frame?.players.filter((p) => p.side === mine).map((p) => (
+        <Pressable key={`tap-${p.id}`} accessibilityRole="button" accessibilityLabel="Replace this player" onPress={() => onPick(p.id)} style={at(p.x, p.y, 34)} />
+      )) : null}
+      {frame ? <View pointerEvents="none" style={[at(frame.ball.x, frame.ball.y, 8 + Math.min(frame.ball.z, 4)), { backgroundColor: C.white }]} /> : null}
     </View>
   );
 }
 
-function Subs({ state, send, visible, onClose }) {
-  const [out, setOut] = useState(null);
-  const { pitch, bench } = teamSheet(state, state.side);
-  const close = () => { setOut(null); onClose(); };
-  const list = out ? bench : pitch;
+// Choose who comes off, then the bench is sorted with the best replacement first
+function Subs({ state, send, firstOut, onClose }) {
+  const squad = useLoad('/squad');
+  const [outId, setOutId] = useState(firstOut);
+  const [inId, setInId] = useState(null);
+  const { pitch, bench, subs } = teamSheet(state, state.side);
+  const info = new Map((squad.data?.players ?? []).map((p) => [p.id, p]));
+  const full = (p) => ({ ...info.get(p.id), ...p });
+  const out = pitch.find((p) => p.id === outId);
+  const ranked = out ? rankReplacements(bench.map(full), out.position) : [];
+  const vitals = (p) => (p.energy === undefined ? '' : `⚡ ${Math.round(p.energy)}%  ♥ ${Math.round(p.morale)}%`);
+  const row = (p, selected, onPress, right) => (
+    <Pressable key={p.id} accessibilityRole="button" accessibilityState={{ selected }} onPress={onPress} style={[s.sheetRow, selected && s.sheetRowOn]}>
+      <T style={{ width: 28, fontSize: 12, fontWeight: '700' }}>{p.position}</T>
+      <View style={{ flex: 1, gap: 2 }}><T numberOfLines={1}>{p.name}</T><Muted>{vitals(p)}</Muted></View>
+      {right}
+    </Pressable>
+  );
   return (
-    <Modal transparent visible={visible} animationType="slide" onRequestClose={close}>
+    <Modal transparent visible animationType="slide" onRequestClose={onClose}>
       <View style={{ flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,0.6)' }}>
         <View style={s.sheet}>
-          <T style={{ fontWeight: '700' }}>{out ? `Who replaces ${out.name}?` : 'Who comes off?'}</T>
-          <ScrollView>
-            {list.map((p) => (
-              <Pressable key={p.id} accessibilityRole="button" style={s.sheetRow}
-                onPress={() => { if (!out) return setOut(p); send({ type: 'SUB', out: out.id, in: p.id }); return close(); }}>
-                <Muted style={{ width: 30 }}>{p.position}</Muted><T>{p.name}</T>
-              </Pressable>
-            ))}
+          <Row style={{ justifyContent: 'space-between' }}>
+            <T style={{ fontWeight: '700', fontSize: 16 }}>Substitution</T><Muted>{MAX_SUBS - subs} left</Muted>
+          </Row>
+          {out ? (
+            <>
+              <Row>
+                <T style={{ flex: 1, color: C.redSoft }} numberOfLines={1}>▼ {out.position} {out.name}</T>
+                <Pressable accessibilityRole="button" onPress={() => { setOutId(null); setInId(null); }} style={{ minHeight: 44, justifyContent: 'center' }}>
+                  <T style={{ color: C.violetSoft }}>Change</T>
+                </Pressable>
+              </Row>
+              <Muted style={{ fontWeight: '700' }}>BENCH · BEST FIRST</Muted>
+            </>
+          ) : <Muted style={{ fontWeight: '700' }}>WHO COMES OFF?</Muted>}
+          <ScrollView style={{ flexShrink: 1 }}>
+            {out ? ranked.map(({ player: p, tag, rating }, i) => row(p, p.id === inId, () => setInId(p.id), (
+              <View style={{ alignItems: 'flex-end' }}>
+                <T style={{ color: FIT_COLOR[tag], fontWeight: '700' }}>{p.ovr === undefined ? '' : rating}</T>
+                <T style={{ color: FIT_COLOR[tag], fontSize: 10, fontWeight: '700' }}>{i === 0 ? '★ BEST · ' : ''}{tag}</T>
+              </View>
+            ))) : pitch.map(full).map((p) => row(p, false, () => setOutId(p.id), <T style={{ fontWeight: '700' }}>{p.ovr ?? ''}</T>))}
+            {out && !ranked.length ? <Muted>Nobody on the bench can replace this player.</Muted> : null}
           </ScrollView>
-          <Button label="CANCEL" kind="quiet" onPress={close} />
+          <Row>
+            <View style={{ flex: 1 }}><Button label="CANCEL" kind="quiet" onPress={onClose} /></View>
+            <View style={{ flex: 1 }}><Button label="CONFIRM" disabled={!out || !inId} onPress={() => { send({ type: 'SUB', out: outId, in: inId }); onClose(); }} /></View>
+          </Row>
         </View>
       </View>
     </Modal>
   );
 }
 
-function Controls({ state, send }) {
-  const [subs, setSubs] = useState(false);
+function Controls({ state, send, onSubs }) {
   const strategy = currentStrategy(state);
   const mentality = currentMentality(state);
   const used = teamSheet(state, state.side).subs;
@@ -117,8 +150,7 @@ function Controls({ state, send }) {
           );
         })}
       </Row>
-      <Button label={`SUBS ${used} / ${MAX_SUBS}`} disabled={used >= MAX_SUBS} reason="No substitutions left." onPress={() => setSubs(true)} />
-      <Subs state={state} send={send} visible={subs} onClose={() => setSubs(false)} />
+      <Button label={`SUBS ${used} / ${MAX_SUBS}`} disabled={used >= MAX_SUBS} reason="No substitutions left." onPress={onSubs} />
     </>
   );
 }
@@ -251,6 +283,7 @@ function DataHub({ state }) {
 export default function Live({ fixtureId }) {
   const { token, go } = useApp();
   const { state, send, dispatch } = useLiveMatch(token, fixtureId);
+  const [subs, setSubs] = useState(null); // { out } while the substitution sheet is open
 
   useEffect(() => {
     if (!state.notice) return undefined;
@@ -266,6 +299,8 @@ export default function Live({ fixtureId }) {
     );
   }
   const review = varText(state);
+  const used = state.side ? teamSheet(state, state.side).subs : 0;
+  const canSub = !!state.side && !state.over && used < MAX_SUBS;
   return (
     <Screen>
       <Row style={{ justifyContent: 'center' }}>
@@ -279,11 +314,18 @@ export default function Live({ fixtureId }) {
       <T style={{ textAlign: 'center', color: C.muted }}>{clockText(state.phase, state.minute)}</T>
       {state.connection === 'LOST' ? <T style={s.banner}>Connection lost. Rejoining; your tactics stay.</T> : null}
       {review ? <T style={s.banner} accessibilityLiveRegion="assertive">{review}</T> : null}
-      <Pitch frame={state.frame} mine={state.side ?? 'home'} />
+      <Pitch frame={state.frame} mine={state.side ?? 'home'} onPick={canSub ? (out) => setSubs({ out }) : null} />
+      {state.side && !state.over ? (
+        <Row style={{ justifyContent: 'center' }}>
+          {Array.from({ length: MAX_SUBS }, (_, i) => <T key={i} style={{ color: i < MAX_SUBS - used ? C.lime : C.line, fontWeight: '700' }}>⇄</T>)}
+          <Muted>{canSub ? 'Tap one of your players to replace him' : 'No substitutions left'}</Muted>
+        </Row>
+      ) : null}
+      {subs && canSub ? <Subs state={state} send={send} firstOut={subs.out} onClose={() => setSubs(null)} /> : null}
       {latestLine(state) ? <T style={s.event}>{latestLine(state)}</T> : null}
       {state.notice ? <T style={{ textAlign: 'center', color: C.redSoft }}>{errorText(state.notice)}</T> : null}
       <DataHub state={state} />
-      {state.over ? <FullTime state={state} /> : state.side ? <Controls state={state} send={send} /> : <Muted>You are watching. Only the two managers can change tactics.</Muted>}
+      {state.over ? <FullTime state={state} /> : state.side ? <Controls state={state} send={send} onSubs={() => setSubs({ out: null })} /> : <Muted>You are watching. Only the two managers can change tactics.</Muted>}
     </Screen>
   );
 }
@@ -304,8 +346,9 @@ const s = StyleSheet.create({
   mentality: { minWidth: 90, minHeight: 42 },
   touchlineControl: { minWidth: 92, minHeight: 44, paddingHorizontal: 10, borderRadius: 999, borderWidth: 2, backgroundColor: C.charcoal, alignItems: 'center', justifyContent: 'center' },
   controlText: { fontSize: 10, fontWeight: '600', textAlign: 'center' },
-  sheet: { maxHeight: '70%', backgroundColor: C.charcoal, borderTopLeftRadius: 16, borderTopRightRadius: 16, padding: 16, gap: 8 },
-  sheetRow: { flexDirection: 'row', gap: 8, minHeight: 44, alignItems: 'center' },
+  sheet: { maxHeight: '80%', backgroundColor: C.charcoal, borderTopLeftRadius: 16, borderTopRightRadius: 16, padding: 16, gap: 8 },
+  sheetRow: { flexDirection: 'row', gap: 8, minHeight: 50, alignItems: 'center', paddingHorizontal: 6, borderRadius: 8, borderBottomWidth: 1, borderBottomColor: C.border },
+  sheetRowOn: { backgroundColor: '#2B1B4D' },
   result: { gap: 8 },
   dataPitch: { width: '100%', aspectRatio: 105 / 68, borderWidth: 1, borderColor: C.violet, backgroundColor: '#10251B', overflow: 'hidden' },
   dataToggle: { flex: 1, minHeight: 36, justifyContent: 'center', alignItems: 'center', borderRadius: 8, borderWidth: 1, borderColor: C.border },

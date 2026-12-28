@@ -49,6 +49,39 @@ test('app: every component a screen draws is imported or defined there', () => {
   }
 });
 
+test('app: talent skills cover every node once, in order, and say what is missing', async () => {
+  const { skillBranches, skillState } = await load('talentTree.js');
+  const tree = require('../config/balance.json').talents;
+  const branches = skillBranches(tree);
+  const nodes = branches.flatMap((b) => b.skills.flatMap((x) => x.levels.map((l) => l.node)));
+  assert.deepStrictEqual([...nodes].sort((a, b) => a - b), Array.from({ length: tree.count }, (_, i) => i + 1));
+  const [first] = branches;
+  const watchlist = first.skills.find((x) => x.id === 'WATCHLIST_SLOT');
+  assert.strictEqual(skillState(first, watchlist, new Set(), 5).blocked, 'Upgrade Squad Slots to level 1 first');
+  assert.deepStrictEqual([skillState(first, watchlist, new Set([1]), 5).canUpgrade, skillState(first, watchlist, new Set([1]), 0).canUpgrade], [true, false]);
+  assert.match(first.skills.find((x) => x.id === 'SCOUT_TIME').levels.at(-1).text, /^-35% scouting time$/);
+});
+
+test('app: replacements are ranked by fit; drops snap, swap and keep the goalkeeper in goal', async () => {
+  const { rankReplacements, dropPlayer, cellOf } = await load('lineupHelp.js');
+  const p = (id, position, ovr) => ({ id, name: id, position, ovr, energy: 90, morale: 50 });
+  const ranked = rankReplacements([p('st', 'ST', 70), p('gk', 'GK', 99), p('fb', 'FB', 68), p('cb', 'CB', 64)], 'CB');
+  assert.deepStrictEqual(ranked.map((r) => [r.player.id, r.tag, r.rating]), [['cb', 'NATURAL', 64], ['fb', 'ACCOMPLISHED', 61], ['st', 'UNFAMILIAR', 53]]);
+  assert.deepStrictEqual(rankReplacements([p('gk', 'GK', 50), p('cb', 'CB', 90)], 'GK').map((r) => r.player.id), ['gk']);
+
+  const slots = [{ slotId: 'GK', playerId: 'g', x: 5, y: 34 }, { slotId: 'LB', playerId: 'l', x: 25, y: 10 }, { slotId: 'ST', playerId: 's', x: 74, y: 34 }];
+  const keeper = (s) => s.slotId === 'GK';
+  const drop = (slotId, x, y) => {
+    const { x: ox, y: oy } = slots.find((s) => s.slotId === slotId);
+    return dropPlayer(slots.map((s) => (s.slotId === slotId ? { ...s, x, y } : s)), slotId, { x: ox, y: oy }, keeper);
+  };
+  assert.deepStrictEqual(drop('LB', 45, 8)[1], { slotId: 'LB', playerId: 'l', x: 43, y: 6.8 });
+  assert.deepStrictEqual(drop('LB', 76, 33).map((s) => [s.playerId, s.x]), [['g', 5], ['s', 25], ['l', 74]]);
+  assert.deepStrictEqual(drop('GK', 50, 34), slots);
+  assert.deepStrictEqual(drop('ST', 3, 34), slots);
+  assert.deepStrictEqual(cellOf({ x: 5, y: 34 }), { row: 0, col: 2 });
+});
+
 test('squad release uses a web-compatible confirmation and explicitly posts', () => {
   const source = fs.readFileSync(path.join(__dirname, '../app/src/screens/Squad.js'), 'utf8');
   assert.match(source, /<Modal\b/);

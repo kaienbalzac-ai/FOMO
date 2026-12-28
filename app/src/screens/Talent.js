@@ -1,17 +1,10 @@
 import { useMemo, useState } from 'react';
-import { Modal, Pressable, View } from 'react-native';
+import { Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useApp, useLoad } from '../context';
 import { errorText } from '../format';
+import { skillBranches, skillState } from '../talentTree';
 import { C } from '../theme';
-import { Button, Card, Muted, Row, Screen, T, Tabs, Title, Waiting } from '../ui';
-
-const words = (value) => value.toLowerCase().split('_').map((word) => word[0].toUpperCase() + word.slice(1)).join(' ');
-const nodeEffects = (tree, id) => tree.effects.filter((effect) => effect.nodes.includes(id));
-
-function effectAmount(effect) {
-  const amount = `${effect.perNode > 0 ? '+' : ''}${effect.perNode}`;
-  return effect.unit === 'percent' ? `${amount}%` : `${amount} ${effect.unit}`;
-}
+import { Button, Card, Muted, Row, Screen, T, Title, Waiting } from '../ui';
 
 function ResetDialog({ visible, onCancel, onConfirm, busy }) {
   return (
@@ -19,7 +12,7 @@ function ResetDialog({ visible, onCancel, onConfirm, busy }) {
       <View style={{ flex: 1, justifyContent: 'center', padding: 24, backgroundColor: 'rgba(0,0,0,0.75)' }}>
         <Card style={{ borderColor: C.violet }}>
           <T style={{ fontSize: 18, fontWeight: '700' }}>Reset talent tree?</T>
-          <Muted>All unlocked nodes will be cleared and their points refunded. This uses one daily reset.</Muted>
+          <Muted>All upgrades will be cleared and their points refunded. This uses one daily reset.</Muted>
           <Button label={busy ? 'RESETTING…' : 'RESET TALENTS'} onPress={onConfirm} disabled={busy} />
           <Button label="CANCEL" kind="quiet" onPress={onCancel} disabled={busy} />
         </Card>
@@ -28,54 +21,48 @@ function ResetDialog({ visible, onCancel, onConfirm, busy }) {
   );
 }
 
-function NodeCard({ id, tree, unlocked, points, level, busy, onUnlock }) {
-  const root = [...tree.roots].reverse().find((node) => id >= node);
-  const prerequisite = id === root ? null : id - 1;
-  const isUnlocked = unlocked.has(id);
-  const hasPrerequisite = prerequisite === null || unlocked.has(prerequisite);
-  const canUnlock = !isUnlocked && hasPrerequisite && points > 0 && level >= tree.minPlayerLevel;
-  const reason = isUnlocked ? 'Already unlocked'
-    : level < tree.minPlayerLevel ? `Requires level ${tree.minPlayerLevel}`
-      : points < 1 ? 'No talent points available'
-        : !hasPrerequisite ? `Unlock node ${prerequisite} first` : null;
-  const effects = nodeEffects(tree, id);
-
+// One card per level; only the next level can be bought
+function SkillSheet({ skill, state, points, busy, onUpgrade, onClose }) {
   return (
-    <Card style={{ borderColor: isUnlocked ? C.lime : C.border }}>
-      <Row style={{ justifyContent: 'space-between' }}>
-        <T style={{ fontWeight: '700' }}>NODE {id}</T>
-        <T style={{ color: isUnlocked ? C.lime : C.muted, fontSize: 12, fontWeight: '600' }}>
-          {isUnlocked ? 'UNLOCKED' : canUnlock ? 'AVAILABLE' : 'LOCKED'}
-        </T>
-      </Row>
-      <Muted>{prerequisite === null ? 'Branch root · no prerequisite' : `Requires node ${prerequisite} · ${hasPrerequisite ? 'unlocked' : 'locked'}`}</Muted>
-      {effects.length ? effects.map((effect) => (
-        <Muted key={effect.effect}>{words(effect.effect)} · {effectAmount(effect)}</Muted>
-      )) : <Muted>No configured effect.</Muted>}
-      {!isUnlocked ? (
-        <Button label={busy ? 'UNLOCKING…' : 'UNLOCK NODE'} onPress={() => onUnlock(id)} disabled={!canUnlock || busy} reason={reason} />
-      ) : null}
-    </Card>
+    <Modal transparent visible animationType="slide" onRequestClose={onClose}>
+      <View style={s.scrim}>
+        <View style={s.sheet}>
+          <Row style={{ justifyContent: 'space-between' }}>
+            <T style={{ fontSize: 18, fontWeight: '700', flex: 1 }}>{skill.name}</T>
+            <T style={{ color: C.lime, fontWeight: '700' }}>{points} {points === 1 ? 'POINT' : 'POINTS'}</T>
+          </Row>
+          <Muted>Level {state.reached} of {skill.levels.length} · each level costs 1 point</Muted>
+          {skill.active ? null : <Muted style={{ color: '#FACC15' }}>This talent is saved, but its effect is not in the game yet.</Muted>}
+          <ScrollView style={{ flexShrink: 1 }} contentContainerStyle={{ gap: 8 }}>
+            {skill.levels.map((l) => {
+              const done = l.level <= state.reached;
+              const isNext = l === state.next;
+              return (
+                <Card key={l.node} style={[{ gap: 6 }, done && { borderColor: C.lime }, isNext && { borderColor: C.violet }]}>
+                  <Row style={{ justifyContent: 'space-between' }}>
+                    <T style={{ fontWeight: '700' }}>Level {l.level}</T>
+                    <T style={{ fontSize: 11, fontWeight: '700', color: done ? C.lime : isNext ? C.violetSoft : C.muted }}>{done ? '✓ OWNED' : isNext ? 'NEXT' : 'LOCKED'}</T>
+                  </Row>
+                  <Muted>{l.text}</Muted>
+                  {isNext ? <Button label={busy ? 'UPGRADING…' : 'UPGRADE'} disabled={busy || !state.canUpgrade} reason={state.blocked} onPress={() => onUpgrade(l)} /> : null}
+                </Card>
+              );
+            })}
+          </ScrollView>
+          <Button label="CLOSE" kind="quiet" onPress={onClose} />
+        </View>
+      </View>
+    </Modal>
   );
 }
 
 export default function Talent() {
   const { api, notify } = useApp();
   const talent = useLoad('/talents');
-  const [branchRoot, setBranchRoot] = useState(null);
+  const [open, setOpen] = useState(null); // [branch root, skill id]
   const [busy, setBusy] = useState(false);
   const [confirmReset, setConfirmReset] = useState(false);
-
-  const branches = useMemo(() => {
-    if (!talent.data) return [];
-    return talent.data.tree.roots.map((root, index) => {
-      const last = talent.data.tree.roots[index + 1] ? talent.data.tree.roots[index + 1] - 1 : talent.data.tree.count;
-      const effects = [...new Set(talent.data.tree.effects
-        .filter((effect) => effect.nodes.some((node) => node >= root && node <= last))
-        .map((effect) => words(effect.effect)))];
-      return { root, last, effects };
-    });
-  }, [talent.data]);
+  const branches = useMemo(() => (talent.data ? skillBranches(talent.data.tree) : []), [talent.data]);
 
   const perform = async (path, body, successMessage) => {
     setBusy(true);
@@ -90,61 +77,69 @@ export default function Talent() {
     setBusy(false);
   };
 
-  if (!talent.data) return <Screen><Title>Talent</Title><Waiting {...talent} /></Screen>;
-
-  const { tree, unlockedNodeIds, talentPoints, resetInfo, level } = talent.data;
+  if (!talent.data) return <Screen><Title>Talents</Title><Waiting {...talent} /></Screen>;
+  const { tree, unlockedNodeIds, talentPoints, resetInfo } = talent.data;
   const unlocked = new Set(unlockedNodeIds);
-  const selectedRoot = branches.some((branch) => branch.root === branchRoot) ? branchRoot : branches[0]?.root;
-  const branch = branches.find((item) => item.root === selectedRoot);
   const canReset = unlocked.size > 0 && resetInfo.remaining > 0 && !busy;
-  const resetReason = unlocked.size === 0 ? 'Unlock a node before resetting.'
-    : resetInfo.remaining === 0 ? 'No resets left today.' : null;
+  const openBranch = open && branches.find((b) => b.root === open[0]);
+  const openSkill = openBranch?.skills.find((x) => x.id === open[1]);
 
   return (
     <Screen>
-      <Row style={{ justifyContent: 'space-between' }}>
-        <Title>Talent</Title>
-        <T style={{ color: C.lime, fontWeight: '700' }}>LEVEL {level}</T>
-      </Row>
       <Card style={{ borderColor: C.violet }}>
         <Row style={{ justifyContent: 'space-between' }}>
-          <T style={{ fontWeight: '600' }}>POINTS AVAILABLE</T>
-          <T style={{ color: C.lime, fontSize: 22, fontWeight: '700' }}>{talentPoints}</T>
-        </Row>
-        <Muted>{unlocked.size} of {tree.count} nodes unlocked</Muted>
-      </Card>
-      <Card>
-        <Row style={{ justifyContent: 'space-between' }}>
-          <View style={{ flex: 1 }}>
-            <T style={{ fontWeight: '600' }}>RESET TALENTS</T>
-            <Muted>{resetInfo.remaining}/{resetInfo.perDay} resets left today · {Math.round(resetInfo.refundRatio * 100)}% refund</Muted>
+          <View style={{ gap: 2 }}>
+            <Muted>POINTS AVAILABLE</Muted>
+            <T style={{ color: C.lime, fontSize: 22, fontWeight: '700' }}>{talentPoints}</T>
+            <Muted>{unlocked.size} / {tree.count} used</Muted>
           </View>
-          <Pressable accessibilityRole="button" accessibilityState={{ disabled: !canReset }}
-            disabled={!canReset} onPress={() => setConfirmReset(true)}
-            style={{ minHeight: 44, justifyContent: 'center', paddingHorizontal: 12, borderRadius: 10,
-              backgroundColor: canReset ? C.violet : C.black, borderWidth: 1, borderColor: C.border }}>
-            <T style={{ fontWeight: '600' }}>RESET</T>
-          </Pressable>
+          <View style={{ alignItems: 'center', gap: 4 }}>
+            <Button label="RESET" kind="quiet" disabled={!canReset} onPress={() => setConfirmReset(true)} />
+            <Muted>{resetInfo.remaining}/{resetInfo.perDay} left today</Muted>
+          </View>
         </Row>
-        <Muted>{resetReason || `Resets at ${resetInfo.nextResetUtc.slice(11, 16)} UTC · refund ${Math.round(resetInfo.refundRatio * 100)}%`}</Muted>
       </Card>
-      <Title>Talent tree</Title>
-      <Tabs small value={String(selectedRoot)} onChange={(value) => setBranchRoot(Number(value))}
-        items={branches.map((item, index) => [String(item.root), `TREE ${index + 1}`])} />
-      {branch ? (
-        <>
-          <Card style={{ borderColor: C.violet }}>
-            <T style={{ fontWeight: '600' }}>NODES {branch.root}-{branch.last}</T>
-            <Muted>{branch.effects.join(' · ')}</Muted>
-          </Card>
-          {Array.from({ length: branch.last - branch.root + 1 }, (_, index) => branch.root + index).map((id) => (
-            <NodeCard key={id} id={id} tree={tree} unlocked={unlocked} points={talentPoints} level={level}
-              busy={busy} onUnlock={(nodeId) => perform('/talents/unlock', { nodeId }, `Node ${nodeId} unlocked.`)} />
-          ))}
-        </>
+      {branches.map((branch) => (
+        <View key={branch.root} style={{ gap: 6 }}>
+          <Muted style={{ fontWeight: '700' }}>{branch.name}</Muted>
+          <View style={s.branch}>
+            {branch.skills.map((skill, i) => {
+              const state = skillState(branch, skill, unlocked, talentPoints);
+              const full = !state.next;
+              return [
+                i ? <T key={`${skill.id}-arrow`} style={[s.arrow, state.reached > 0 && { color: C.lime }]}>→</T> : null,
+                <Pressable key={skill.id} accessibilityRole="button" accessibilityLabel={`${skill.name}, level ${state.reached} of ${skill.levels.length}`}
+                  onPress={() => setOpen([branch.root, skill.id])}
+                  style={[s.node, state.canUpgrade && { borderColor: C.violet }, state.reached > 0 && { borderColor: C.lime }, full && { backgroundColor: '#1E2A0B' }]}>
+                  <T style={s.nodeName}>{skill.name}</T>
+                  <T style={[s.nodeLevel, state.reached > 0 && { color: C.lime }]}>{full ? 'MAX' : `${state.reached}/${skill.levels.length}`}</T>
+                  <View style={s.track}><View style={[s.fill, { width: `${(state.reached / skill.levels.length) * 100}%` }]} /></View>
+                </Pressable>,
+              ];
+            })}
+          </View>
+        </View>
+      ))}
+      <Muted>Tap a talent to see its levels. Purple can be upgraded now; green has been started.</Muted>
+      {openSkill ? (
+        <SkillSheet skill={openSkill} state={skillState(openBranch, openSkill, unlocked, talentPoints)} points={talentPoints} busy={busy}
+          onClose={() => setOpen(null)}
+          onUpgrade={(l) => perform('/talents/unlock', { nodeId: l.node }, `${openSkill.name} is now level ${l.level}.`)} />
       ) : null}
       <ResetDialog visible={confirmReset} onCancel={() => setConfirmReset(false)}
         onConfirm={() => perform('/talents/reset', {}, 'Talent tree reset. Points refunded.')} busy={busy} />
     </Screen>
   );
 }
+
+const s = StyleSheet.create({
+  branch: { flexDirection: 'row', alignItems: 'center' },
+  node: { flex: 1, minHeight: 84, borderRadius: 12, borderWidth: 1, borderColor: C.border, backgroundColor: C.charcoal, padding: 6, justifyContent: 'space-between', alignItems: 'center' },
+  nodeName: { fontSize: 11, fontWeight: '700', textAlign: 'center' },
+  nodeLevel: { fontSize: 11, fontWeight: '700', color: C.muted },
+  track: { alignSelf: 'stretch', height: 4, borderRadius: 2, backgroundColor: C.border, overflow: 'hidden' },
+  fill: { height: '100%', backgroundColor: C.lime },
+  arrow: { width: 16, textAlign: 'center', color: C.muted, fontSize: 13 },
+  scrim: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,0.72)' },
+  sheet: { maxHeight: '85%', gap: 10, padding: 16, backgroundColor: C.charcoal, borderTopLeftRadius: 18, borderTopRightRadius: 18, borderWidth: 1, borderColor: C.violet },
+});

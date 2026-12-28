@@ -2,10 +2,12 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useApp, useLoad } from '../context';
 import { errorText, num } from '../format';
+import { FIT_COLOR, dropPlayer, fitTag, rankReplacements } from '../lineupHelp';
 import { C } from '../theme';
 import { Button, Card, Muted, Row, Screen, T, Tabs, Title, Waiting } from '../ui';
 import { autoPickDualLineup } from '../../../shared/tactics';
 import { taskImpact } from '../../../shared/playerTasks';
+import PlayerProfile, { flag, positionName } from './PlayerProfile';
 
 const LINES = { GK: ['GK'], DEF: ['CB', 'FB'], MID: ['DM', 'CM', 'AM'], ATT: ['W', 'ST'] };
 const title = (s) => s.replace(/([a-z0-9])([A-Z])/g, '$1 $2')
@@ -92,7 +94,7 @@ function List({ players, onSaved }) {
           </Card>
         </Pressable>
       ))}
-      {openPlayerId ? <PlayerProfileModal playerId={openPlayerId} onClose={() => setOpenPlayerId(null)} onRelease={release} /> : null}
+      {openPlayerId ? <PlayerProfile playerId={openPlayerId} onClose={() => setOpenPlayerId(null)} onRelease={release} /> : null}
       <TaskModal visible={taskOpen} players={players} onClose={() => setTaskOpen(false)} onStart={assign} />
       <Modal transparent visible={Boolean(confirmReleasePlayer)} animationType="fade"
         onRequestClose={() => { if (!releasing) setConfirmReleasePlayer(null); }}>
@@ -106,146 +108,6 @@ function List({ players, onSaved }) {
         </View>
       </Modal>
     </>
-  );
-}
-
-const POSITION_NAMES = { GK: 'Goalkeeper', CB: 'Centre Back', FB: 'Full Back', DM: 'Defensive Midfielder', CM: 'Midfielder', AM: 'Attacking Midfielder', W: 'Right Wing', ST: 'Striker' };
-const positionName = (position) => POSITION_NAMES[position] ?? position;
-const flag = (code) => code
-  ? String.fromCodePoint(...[...code.trim()].map((letter) => 127397 + letter.charCodeAt(0)))
-  : '⚑';
-const FOOT_SCALE = ['#EF4444', '#F97316', '#FACC15', '#A3E635', '#C6FF34'];
-
-function PlayerProfileModal({ playerId, onClose, onRelease }) {
-  const profile = useLoad(`/squad/players/${playerId}/profile`);
-  const [attribute, setAttribute] = useState('ability');
-  const [detail, setDetail] = useState(null);
-  const player = profile.data;
-
-  return (
-    <Modal transparent visible animationType="slide" onRequestClose={detail ? () => setDetail(null) : onClose}>
-      <View style={s.profileScrim}>
-        <View style={s.profileModal}>
-          <Row style={s.profileTop}>
-            <Pressable accessibilityRole="button" accessibilityLabel={detail ? 'Back to player profile' : 'Close player profile'}
-              onPress={detail ? () => setDetail(null) : onClose} style={s.profileClose}>
-              <T style={s.profileCloseText}>{detail ? '‹' : '×'}</T>
-            </Pressable>
-            <T style={s.profileTitle}>{detail ?? 'Player profile'}</T>
-            <View style={{ width: 38 }} />
-          </Row>
-          {!player ? <Waiting {...profile} /> : detail
-            ? <ProfileDetail player={player} detail={detail} />
-            : (
-              <ScrollView contentContainerStyle={s.profileContent}>
-                <Card style={s.profileSummary}>
-                  <View style={s.profileAvatar}><T style={s.profileAvatarText}>{player.name.split(' ').map((part) => part[0]).slice(0, 2).join('')}</T></View>
-                  <View style={s.profileIdentity}>
-                    <T style={s.profileName} numberOfLines={1}>{player.name}</T>
-                    <Muted>{player.age} · {flag(player.countryCode)} · {positionName(player.position)}</Muted>
-                    <Row style={s.profileBadges}>
-                      <T style={s.profileBadge}>{player.personality.replace(/_/g, ' ')}</T>
-                      <T style={s.profileBadge}>{positionName(player.position)}</T>
-                    </Row>
-                    <Muted>♥ {Math.round(player.morale)}%   ⚡ {Math.round(player.energy)}%</Muted>
-                  </View>
-                  <View style={s.footScale} accessibilityLabel={`Preferred foot strength ${player.preferredFootRating} of 5`}>
-                    {FOOT_SCALE.map((color, index) => (
-                      <View key={color} style={[s.footTier, { backgroundColor: color, opacity: index < player.preferredFootRating ? 1 : 0.25 }]} />
-                    ))}
-                    <Muted style={s.footLabel}>{player.preferredFoot}</Muted>
-                  </View>
-                </Card>
-
-                <Card style={s.attributeCard}>
-                  <T style={{ fontWeight: '700' }}>MAIN ATTRIBUTES</T>
-                  <Tabs small value={attribute} onChange={setAttribute} items={[['ability', 'Ability'], ['potential', 'Potential']]} />
-                  <T style={s.attributeOverall}>{attribute === 'ability' ? player.ovr : player.potential}</T>
-                  <Muted>{attribute === 'ability' ? 'Current ability' : 'Player potential'} · fully scouted</Muted>
-                  <ScrollView style={s.attributeList} nestedScrollEnabled>
-                    {Object.entries(attribute === 'ability' ? player.attributes : { potential: player.potential }).map(([key, value]) => (
-                      <Row key={key} style={s.attributeLine}>
-                        <T style={{ flex: 1 }}>{title(key)}</T>
-                        <T style={{ color: C.lime, fontWeight: '700' }}>{value}</T>
-                      </Row>
-                    ))}
-                  </ScrollView>
-                </Card>
-
-                <View style={s.profileActions}>
-                  {['Chemistry', 'Contract', 'Awards', 'Player Traits', 'Recent Form'].map((name) => (
-                    <Pressable key={name} accessibilityRole="button" onPress={() => setDetail(name)} style={s.profileAction}>
-                      <T style={s.profileActionText}>{name}</T>
-                    </Pressable>
-                  ))}
-                </View>
-              </ScrollView>
-            )}
-          {player && !detail ? <Button label="RELEASE PLAYER" onPress={() => onRelease(player)} /> : null}
-        </View>
-      </View>
-    </Modal>
-  );
-}
-
-function ProfileDetail({ player, detail }) {
-  if (detail === 'Chemistry') {
-    return (
-      <ScrollView contentContainerStyle={s.profileContent}>
-        {player.chemistry.length ? player.chemistry.map((teammate) => (
-          <Card key={teammate.playerId}>
-            <Row style={{ justifyContent: 'space-between' }}>
-              <T style={s.playerName}>{teammate.name}</T><T style={{ color: C.lime }}>{teammate.strength}% synergy</T>
-            </Row>
-            <Muted>{positionName(teammate.position)} · {teammate.appearances} shared appearances · Morale {Math.round(teammate.morale)}%</Muted>
-          </Card>
-        )) : <Card><Muted>No teammate chemistry links yet.</Muted></Card>}
-      </ScrollView>
-    );
-  }
-  if (detail === 'Contract') {
-    const { contract } = player;
-    return (
-      <View style={s.detailGrid}>
-        {[['Club', contract.club], ['Type', contract.type], ['Duration', `${contract.durationMonths} months`],
-          ['Wage', `${num(contract.wageCr)} CR /day`], ['Status', contract.status]].map(([key, value]) => (
-          <Card key={key} style={s.detailCard}><Muted>{key.toUpperCase()}</Muted><T style={s.detailValue}>{value}</T></Card>
-        ))}
-      </View>
-    );
-  }
-  if (detail === 'Awards') {
-    return (
-      <ScrollView contentContainerStyle={s.profileContent}>
-        {player.awards.length ? player.awards.map((award, index) => (
-          <Card key={`${award.name}-${index}`}><T style={s.playerName}>{award.name}</T><Muted>{award.category} · {award.season}</Muted></Card>
-        )) : <Card><Muted>No trophies or individual awards earned yet.</Muted></Card>}
-      </ScrollView>
-    );
-  }
-  if (detail === 'Player Traits') {
-    return (
-      <ScrollView contentContainerStyle={s.profileContent}>
-        {player.traitDetails.length ? player.traitDetails.map((trait) => (
-          <Card key={trait.id}><T style={s.playerName}>{trait.name}</T><Muted>{trait.description}</Muted></Card>
-        )) : <Card><Muted>No preferred playing moves or styles.</Muted></Card>}
-      </ScrollView>
-    );
-  }
-  return (
-    <ScrollView contentContainerStyle={s.profileContent}>
-      {player.recentForm.length ? player.recentForm.map((match) => (
-        <Card key={match.id}>
-          <Row style={{ justifyContent: 'space-between' }}>
-            <T style={s.playerName}>{match.opponent}</T>
-            <T style={{ color: match.result === 'WIN' ? C.lime : match.result === 'LOSS' ? C.redSoft : C.muted }}>
-              {match.result} · {match.goalsFor}–{match.goalsAgainst}
-            </T>
-          </Row>
-          <Muted>{match.competition.replace(/_/g, ' ')} · {new Date(match.kickoffUtc).toLocaleDateString()}</Muted>
-        </Card>
-      )) : <Card><Muted>No completed matches in this player’s form yet.</Muted></Card>}
-    </ScrollView>
   );
 }
 
@@ -601,6 +463,39 @@ function PlayerTacticalDrawer({
   );
 }
 
+// Tap a player on the pitch: who could play here instead, best first
+function ReplaceSheet({ player, position, squad, onPick, onRoles, onClose }) {
+  const ranked = rankReplacements(squad, position);
+  const now = player ? fitTag(player.position, position) : null;
+  return (
+    <Modal transparent visible animationType="slide" onRequestClose={onClose}>
+      <View style={s.drawerScrim}>
+        <View style={[s.playerDrawer, { maxHeight: '80%' }]}>
+          <T style={{ fontSize: 17, fontWeight: '700' }}>{player?.name ?? 'Empty place'}</T>
+          {now ? <Row><Muted>Playing {position} · OVR {player.ovr}</Muted><T style={{ fontSize: 12, fontWeight: '700', color: FIT_COLOR[now.tag] }}>{now.tag}</T></Row> : null}
+          {player ? <Button label="ROLES & INSTRUCTIONS" kind="quiet" onPress={onRoles} /> : null}
+          <Muted style={{ fontWeight: '700' }}>REPLACE WITH · BEST FIRST</Muted>
+          <ScrollView style={{ flexShrink: 1 }}>
+            {ranked.map(({ player: p, tag, rating }) => (
+              <Pressable key={p.id} accessibilityRole="button" onPress={() => onPick(p)} style={[s.rosterRow, { minHeight: 52 }]}>
+                <T style={{ width: 28, fontSize: 12, fontWeight: '700' }}>{p.position}</T>
+                <View style={{ flex: 1, gap: 2 }}>
+                  <T numberOfLines={1}>{p.name}</T>
+                  <Muted>⚡ {Math.round(p.energy)}%  ♥ {Math.round(p.morale)}%</Muted>
+                </View>
+                <T style={{ color: FIT_COLOR[tag], fontSize: 10, fontWeight: '700' }}>{tag}</T>
+                <T style={{ width: 28, textAlign: 'right', fontWeight: '700', color: FIT_COLOR[tag] }}>{rating}</T>
+              </Pressable>
+            ))}
+            {!ranked.length ? <Muted>No available player can play here.</Muted> : null}
+          </ScrollView>
+          <Button label="CLOSE" kind="quiet" onPress={onClose} />
+        </View>
+      </View>
+    </Modal>
+  );
+}
+
 function localStyleFit(style, slots, players) {
   const outfield = slots.map((slot) => players.get(slot.playerId)).filter((p) => p && p.position !== 'GK');
   if (!style || !outfield.length) return { rating: 0, reasons: [] };
@@ -627,6 +522,7 @@ function Tactics({ squadPlayers }) {
   const [editor, setEditor] = useState(null);
   const [selectedSlot, setSelectedSlot] = useState(null);
   const [drawerPlayerId, setDrawerPlayerId] = useState(null);
+  const [replacing, setReplacing] = useState(false);
   const [pitchSize, setPitchSize] = useState({ width: 0, height: 0 });
   const pitchRef = useRef(null);
   const pitchWindow = useRef({ x: 0, y: 0 });
@@ -825,14 +721,32 @@ function Tactics({ squadPlayers }) {
     }));
   }
 
+  const slotPositionOf = (slot) => preset.slots.find(([id]) => id === slot.slotId)?.[1];
+
+  // Snaps to the grid, or swaps the two players if someone is already in that cell
+  function dropOnGrid(slotId, origin, at = null) {
+    setEditor((old) => {
+      const before = at ? old[phase].slots.map((slot) => (slot.slotId === slotId ? { ...slot, ...at } : slot)) : old[phase].slots;
+      const slots = dropPlayer(before, slotId, origin, (slot) => slotPositionOf(slot) === 'GK');
+      const ipSlots = phase === 'inPossession' ? slots : old.inPossession.slots;
+      const oopSlots = phase === 'outOfPossession' ? slots : old.outOfPossession.slots;
+      return {
+        ...old,
+        [phase]: { ...old[phase], slots },
+        playerTactics: alignPlayerTactics(old.playerTactics, ipSlots, oopSlots, old.inPossession.formationId, old.outOfPossession.formationId),
+      };
+    });
+    setMessage(null);
+  }
+
   function moveSelected(event) {
     if (!selectedSlot || !pitchSize.width || !pitchSize.height) return;
     const { locationX, locationY } = event.nativeEvent;
-    updateSlotPosition(
-      selectedSlot,
-      Math.max(0, Math.min(data.pitch.length, (1 - locationY / pitchSize.height) * data.pitch.length)),
-      Math.max(0, Math.min(data.pitch.width, (locationX / pitchSize.width) * data.pitch.width)),
-    );
+    const { x, y } = phaseEditor.slots.find((slot) => slot.slotId === selectedSlot);
+    dropOnGrid(selectedSlot, { x, y }, {
+      x: Math.max(0, Math.min(data.pitch.length, (1 - locationY / pitchSize.height) * data.pitch.length)),
+      y: Math.max(0, Math.min(data.pitch.width, (locationX / pitchSize.width) * data.pitch.width)),
+    });
   }
 
   function moveDraggedPlayer(slotId, event) {
@@ -848,8 +762,12 @@ function Tactics({ squadPlayers }) {
 
   function startPlayerDrag(slotId, event) {
     setSelectedSlot(slotId);
+    // Scrolling moves the pitch without a new layout event, so measure it at the start of every drag
+    pitchRef.current?.measureInWindow((x, y) => { pitchWindow.current = { x, y }; });
+    const { x, y } = phaseEditor.slots.find((slot) => slot.slotId === slotId);
     drag.current = {
       slotId,
+      origin: { x, y },
       pageX: event.nativeEvent.pageX,
       pageY: event.nativeEvent.pageY,
       moved: false,
@@ -866,10 +784,11 @@ function Tactics({ squadPlayers }) {
     if (drag.current.moved) moveDraggedPlayer(drag.current.slotId, event);
   }
 
-  function finishPlayerDrag(playerId) {
-    const moved = drag.current?.moved;
+  function finishPlayerDrag() {
+    const ended = drag.current;
     drag.current = null;
-    if (!moved) setDrawerPlayerId(playerId);
+    if (ended?.moved) dropOnGrid(ended.slotId, ended.origin);
+    else if (ended) setReplacing(true);
   }
 
   function updateInstruction(phaseName, key, value) {
@@ -1071,16 +990,20 @@ function Tactics({ squadPlayers }) {
             </Row>
           </ScrollView>
           <Row style={{ flexWrap: 'wrap' }}>
-            <Button label="AUTO PICK" kind="quiet" onPress={() => autoPick('BEST_AVAILABLE')} />
-            <Button label="AUTO PICK · ROLE FIT" kind="quiet" onPress={() => autoPick('BEST_ROLE_FIT')} />
+            <Button label="QUICK PICK" kind="quiet" onPress={() => autoPick('BEST_AVAILABLE')} />
+            <Button label="QUICK PICK · ROLE FIT" kind="quiet" onPress={() => autoPick('BEST_ROLE_FIT')} />
           </Row>
-          <Muted>Drag a player to reposition. Tap a player to open their tactics; tap the pitch to move the selected player as a fallback.</Muted>
+          <Muted>Drag a player to any free cell, or onto a team-mate to swap them. Tap a player to replace them.</Muted>
           <View ref={pitchRef} onLayout={(event) => {
             setPitchSize(event.nativeEvent.layout);
             pitchRef.current?.measureInWindow((x, y) => { pitchWindow.current = { x, y }; });
           }} style={s.editorPitch}>
             <Pressable accessibilityRole="button" accessibilityLabel="Move selected player to this pitch position"
               style={s.pitchTouch} onPress={moveSelected} />
+            <View pointerEvents="none" style={StyleSheet.absoluteFill}>
+              {[1, 2, 3, 4].map((col) => <View key={`c${col}`} style={[s.gridLine, { left: `${col * 20}%`, top: 0, bottom: 0, width: 1 }]} />)}
+              {[12, 25, 37, 49, 61, 73].map((x) => <View key={`r${x}`} style={[s.gridLine, { top: `${100 - (x / data.pitch.length) * 100}%`, left: 0, right: 0, height: 1 }]} />)}
+            </View>
             <View pointerEvents="none" style={[s.pitchLine, { top: '50%' }]} />
             <View pointerEvents="none" style={[s.pitchCircle]} />
             <View pointerEvents="none" style={StyleSheet.absoluteFill}>
@@ -1118,45 +1041,26 @@ function Tactics({ squadPlayers }) {
                   onMoveShouldSetResponder={() => true}
                   onResponderGrant={(event) => startPlayerDrag(slot.slotId, event)}
                   onResponderMove={continuePlayerDrag}
-                  onResponderRelease={() => finishPlayerDrag(player?.id)}
-                  onResponderTerminate={() => { drag.current = null; }}
+                  onResponderRelease={finishPlayerDrag}
+                  onResponderTerminate={() => {
+                    if (drag.current?.moved) updateSlotPosition(drag.current.slotId, drag.current.origin.x, drag.current.origin.y);
+                    drag.current = null;
+                  }}
                   onResponderTerminationRequest={() => false}
                   onAccessibilityTap={() => {
                     setSelectedSlot(slot.slotId);
-                    setDrawerPlayerId(player?.id ?? null);
+                    setReplacing(true);
                   }}
                   style={[s.playerToken, isSelected && s.playerTokenSelected,
-                    { left: `${(slot.y / data.pitch.width) * 100}%`, top: `${100 - (slot.x / data.pitch.length) * 100}%` }]}>
-                  <T style={s.playerTokenOvr}>{player?.ovr ?? '-'}</T>
+                    { left: `${(slot.y / data.pitch.width) * 100}%`, top: `${Math.min(93, 100 - (slot.x / data.pitch.length) * 100)}%` }]}>
+                  <T style={[s.playerTokenOvr, player && { borderWidth: 2, borderColor: FIT_COLOR[fitTag(player.position, slotPosition).tag] }]}>{player?.ovr ?? '-'}</T>
                   <T numberOfLines={1} style={s.playerTokenName}>{player?.name.split(' ').at(-1) ?? slot.slotId}</T>
                   <Muted style={s.playerTokenPosition}>{slotPosition}</Muted>
                 </Pressable>
               );
             })}
           </View>
-          <Muted>Partnership links: yellow developing · lime established. Player list fit is shown as stars.</Muted>
-          <Card>
-            <T style={{ fontWeight: '600' }}>Assign to {selectedSlot} · {targetPosition}</T>
-            <Muted>Tap a player to inspect their roles and instructions, then assign them here.</Muted>
-            <ScrollView style={{ maxHeight: 250 }} nestedScrollEnabled>
-              {roster.map((player) => {
-                const fit = fitFor(player.position, targetPosition, data.familiarity);
-                const disabled = !player.available || ((player.position === 'GK') !== (targetPosition === 'GK'));
-                return (
-                  <Pressable key={player.id} accessibilityRole="button" accessibilityState={{ disabled, selected: selected?.playerId === player.id }}
-                    disabled={disabled} onPress={() => setDrawerPlayerId(player.id)} style={[s.rosterRow, disabled && { opacity: 0.4 }]}>
-                    <Muted style={{ width: 32 }}>{player.position}</Muted>
-                    <T numberOfLines={1} style={{ flex: 1 }}>{player.name}</T>
-                    <Muted style={{ color: player.tacticalFit?.rating >= 65 ? C.lime : C.violetSoft }}>
-                      {player.tacticalFit?.stars?.toFixed(1) ?? '–'}★
-                    </Muted>
-                    <Muted style={{ color: fit.level === 'OUT_OF_POSITION' ? C.redSoft : C.lime }}>{fit.level.replace(/_/g, ' ')} · -{fit.penalty}%</Muted>
-                    <T style={{ color: C.lime, width: 28, textAlign: 'right' }}>{player.ovr}</T>
-                  </Pressable>
-                );
-              })}
-            </ScrollView>
-          </Card>
+          <Muted>Ring: green natural · yellow accomplished · red unfamiliar. Lines show partnerships.</Muted>
         </>
       ) : section === 'STYLE' ? (
         <>
@@ -1330,6 +1234,13 @@ function Tactics({ squadPlayers }) {
           ))
           : <Muted style={{ color: C.lime }}>No depth gaps against the recommended squad targets.</Muted>}
       </Card>
+      {replacing && selected ? (
+        <ReplaceSheet player={playerById.get(selected.playerId)} position={targetPosition}
+          squad={roster.filter((p) => p.available && !activePlayerIds.has(p.id))}
+          onPick={(p) => { assignPlayer(p); setReplacing(false); }}
+          onRoles={() => { setReplacing(false); setDrawerPlayerId(selected.playerId); }}
+          onClose={() => setReplacing(false)} />
+      ) : null}
       <PlayerTacticalDrawer
         player={playerById.get(drawerPlayerId)}
         data={data}
@@ -1393,6 +1304,7 @@ const s = StyleSheet.create({
   selectedChip: { borderColor: C.lime, backgroundColor: C.violet },
   chipText: { fontSize: 12, fontWeight: '600' },
   editorPitch: { aspectRatio: 0.82, borderWidth: 1, borderColor: C.violet, borderRadius: 12, backgroundColor: C.charcoal, overflow: 'hidden' },
+  gridLine: { position: 'absolute', backgroundColor: C.border, opacity: 0.9 },
   pitchTouch: { ...StyleSheet.absoluteFillObject },
   pitchLine: { position: 'absolute', left: 0, right: 0, height: 1, backgroundColor: C.border },
   pitchCircle: { position: 'absolute', left: '50%', top: '50%', width: 54, height: 54, marginLeft: -27, marginTop: -27, borderRadius: 27, borderWidth: 1, borderColor: C.border },
@@ -1420,31 +1332,9 @@ const s = StyleSheet.create({
   playerVitals: { minWidth: 55, gap: 2 },
   profileScrim: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,0.76)' },
   profileModal: { maxHeight: '92%', backgroundColor: C.charcoal, borderTopLeftRadius: 18, borderTopRightRadius: 18, borderWidth: 1, borderColor: C.violet, padding: 12, gap: 8 },
-  profileTop: { justifyContent: 'space-between', minHeight: 40 },
   profileClose: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center', backgroundColor: C.black, borderWidth: 1, borderColor: C.border },
   profileCloseText: { color: C.lime, fontSize: 24, lineHeight: 26 },
   profileTitle: { flex: 1, textAlign: 'center', color: C.white, fontSize: 17, fontWeight: '700' },
-  profileContent: { gap: 8, paddingBottom: 4 },
-  profileSummary: { flexDirection: 'row', alignItems: 'center', padding: 10, gap: 8 },
-  profileAvatar: { width: 56, height: 56, borderRadius: 16, alignItems: 'center', justifyContent: 'center', backgroundColor: C.black, borderWidth: 1, borderColor: C.violet },
-  profileAvatarText: { color: C.lime, fontSize: 17, fontWeight: '700' },
-  profileIdentity: { flex: 1, gap: 3, minWidth: 0 },
-  profileName: { color: C.white, fontSize: 16, fontWeight: '700' },
-  profileBadges: { gap: 4, flexWrap: 'wrap' },
-  profileBadge: { color: C.violetSoft, fontSize: 9, fontWeight: '700', borderRadius: 999, borderWidth: 1, borderColor: C.border, paddingHorizontal: 6, paddingVertical: 2, overflow: 'hidden' },
-  footScale: { width: 38, gap: 3, alignItems: 'stretch' },
-  footTier: { height: 6, borderRadius: 3 },
-  footLabel: { fontSize: 8, textAlign: 'center' },
-  attributeCard: { padding: 10, gap: 5 },
-  attributeOverall: { color: C.lime, fontSize: 24, fontWeight: '800' },
-  attributeList: { maxHeight: 100 },
-  attributeLine: { minHeight: 27, borderBottomWidth: 1, borderBottomColor: C.border },
-  profileActions: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, justifyContent: 'space-between' },
-  profileAction: { width: '32%', minHeight: 42, alignItems: 'center', justifyContent: 'center', borderRadius: 10, backgroundColor: C.black, borderWidth: 1, borderColor: C.border, paddingHorizontal: 4 },
-  profileActionText: { textAlign: 'center', fontSize: 11, fontWeight: '600' },
-  detailGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 7 },
-  detailCard: { width: '48%', padding: 10 },
-  detailValue: { color: C.lime, fontWeight: '700' },
   taskModal: { maxHeight: '96%', padding: 12, gap: 8, backgroundColor: C.charcoal, borderTopLeftRadius: 18, borderTopRightRadius: 18, borderWidth: 1, borderColor: C.violet },
   taskDurations: { gap: 6 },
   taskDuration: { flex: 1, minHeight: 40, alignItems: 'center', justifyContent: 'center', borderRadius: 9, borderWidth: 1, borderColor: C.border, backgroundColor: C.black },
