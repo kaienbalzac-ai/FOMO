@@ -65,6 +65,30 @@ test('squad player list exposes football status and compact profile detail data'
   assert.deepStrictEqual([forbidden.status, forbidden.body.error], [404, 'SQUAD_PLAYER_NOT_FOUND']);
 });
 
+test('completed task history does not duplicate players in the squad view', async () => {
+  const user = await newUser();
+  const squad = await call('/squad', { token: user.token, method: 'GET' });
+  const playerId = squad.body.players[0].id;
+  const clubId = (await pool.query('SELECT id FROM clubs WHERE user_id=$1', [user.userId])).rows[0].id;
+  const finishedAt = new Date(clock.getTime() - 60 * 60 * 1000);
+  const startedAt = new Date(finishedAt.getTime() - 60 * 60 * 1000);
+  const taskIds = [];
+
+  for (let index = 0; index < 3; index += 1) {
+    const taskId = (await pool.query(
+      `INSERT INTO squad_tasks(club_id,task_type,duration_hours,started_at_utc,finishes_at_utc,completed_at_utc)
+       VALUES ($1,'REST',1,$2,$3,$3) RETURNING id`,
+      [clubId, startedAt, finishedAt])).rows[0].id;
+    taskIds.push(taskId);
+    await pool.query('INSERT INTO squad_task_players(task_id,player_id) VALUES ($1,$2)', [taskId, playerId]);
+  }
+
+  const withHistory = await call('/squad', { token: user.token, method: 'GET' });
+  assert.equal(withHistory.body.players.length, 25);
+  assert.equal(new Set(withHistory.body.players.map((player) => player.id)).size, 25);
+  await pool.query('DELETE FROM squad_tasks WHERE id=ANY($1::uuid[])', [taskIds]);
+});
+
 test('training and rest tasks apply validated impacts to selected squad members', async () => {
   const user = await newUser();
   const squad = await call('/squad', { token: user.token, method: 'GET' });

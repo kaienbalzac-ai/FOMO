@@ -129,8 +129,13 @@ async function squadView(db, userId, now) {
             p.injured_until_utc, p.suspended_matches, st.task_type AS "taskType",
             st.finishes_at_utc AS "taskFinishesAt"
        FROM players p
-       LEFT JOIN squad_task_players tp ON tp.player_id=p.id
-       LEFT JOIN squad_tasks st ON st.id=tp.task_id AND st.completed_at_utc IS NULL
+       LEFT JOIN LATERAL (
+         SELECT t.task_type, t.finishes_at_utc
+           FROM squad_task_players tp JOIN squad_tasks t ON t.id=tp.task_id
+          WHERE tp.player_id=p.id AND t.completed_at_utc IS NULL
+          ORDER BY t.finishes_at_utc
+          LIMIT 1
+       ) st ON true
       WHERE p.club_id=$1 ORDER BY p.ovr DESC, p.name`, [club.id]);
   const today = utcDate(now);
   return players.map(({ morale_date: from, injured_until_utc: injured, suspended_matches: banned, ...p }) => {
