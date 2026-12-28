@@ -6,6 +6,7 @@ const { claimDaily } = require('../src/claims');
 const { getSquad } = require('../src/squad');
 const tasks = require('../src/tasks');
 const scouting = require('../src/scouting');
+const playerProfiles = require('../src/playerProfiles');
 const views = require('../src/views');
 const { talentPoints } = require('../src/progression');
 const { HttpError } = require('../src/db');
@@ -113,6 +114,11 @@ function createApp({ pool, now = () => new Date(), discordSecret = process.env.D
       const { staff } = await getSquad(pool, me.userId);
       return { status: 200, body: { players: await views.squadView(pool, me.userId, at), staff } };
     }
+    if (path === 'GET /players') {
+      return { status: 200, body: await playerProfiles.listPlayers(pool, me.userId, at) };
+    }
+    const profile = /^GET \/players\/([0-9a-f-]{36})$/i.exec(path);
+    if (profile) return { status: 200, body: await playerProfiles.playerProfile(pool, me.userId, profile[1], at) };
     if (path === 'GET /tasks') return { status: 200, body: await tasks.getTasks(pool, me.userId, at) };
     if (path === 'GET /missions') return { status: 200, body: await tasks.missionProgress(pool, me.userId, at) };
     if (path === 'POST /scouting') {

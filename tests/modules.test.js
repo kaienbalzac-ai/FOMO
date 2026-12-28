@@ -107,3 +107,18 @@ test('scouting reports unlock after a real timer and count completed reports onl
   assert.strictEqual((await call('/missions', { token: scout.token })).body.scouting.completed, 1);
   clock = new Date('2042-01-02T12:00:00Z');
 });
+
+test('unscouted player lists and profiles redact exact overall, potential and attributes', async () => {
+  const viewer = await createUser();
+  const owner = await createUser();
+  const target = (await call('/squad', { token: owner.token })).body.players[0];
+  const listing = await call('/players', { token: viewer.token });
+  assert.strictEqual(listing.status, 200);
+  const listed = listing.body.players.find((player) => player.id === target.id);
+  assert.ok(listed);
+  assert.deepStrictEqual([listed.ovr, listed.potential, listed.attributes], [null, null, null]);
+
+  const profile = await call(`/players/${target.id}`, { token: viewer.token });
+  assert.deepStrictEqual([profile.status, profile.body.ovr, profile.body.potential, profile.body.attributes],
+    [200, null, null, null]);
+});
