@@ -43,8 +43,7 @@ async function missionProgress(db, clubId, userId, now) {
   const training = await db.query(
     `SELECT COALESCE(sum(duration_hours),0)::int AS hours FROM squad_tasks
       WHERE club_id=$1 AND task_type='TRAINING'
-        AND completed_at_utc IS NOT NULL
-        AND completed_at_utc >= $2::date AND completed_at_utc <= GREATEST($3::timestamptz, now())`, [clubId, dailyStart, now]);
+        AND started_at_utc >= $2::date AND started_at_utc <= GREATEST($3::timestamptz, now())`, [clubId, dailyStart, now]);
   const scouting = await db.query(
     `SELECT count(*)::int AS count FROM scouting_reports
       WHERE user_id=$1 AND completed_at_utc IS NOT NULL

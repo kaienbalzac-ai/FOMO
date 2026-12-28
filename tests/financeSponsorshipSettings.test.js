@@ -77,7 +77,7 @@ test('sponsorship activation pays once and completed training missions are claim
 
   const missions = await call('/sponsorship', { token: user.token });
   const trainingMission = missions.body.missions.find((mission) => mission.id === 'training_daily');
-  assert.equal(trainingMission.progress, 0);
+  assert.equal(trainingMission.progress, 2);
 
   clock = new Date(task.body.finishesAt);
   const completedMissions = await call('/sponsorship', { token: user.token });
@@ -89,6 +89,23 @@ test('sponsorship activation pays once and completed training missions are claim
   assert.deepEqual([duplicateClaim.status, duplicateClaim.body.error], [409, 'SPONSOR_MISSION_ALREADY_CLAIMED']);
   assert.equal((await call('/sponsorship', { token: user.token })).body.missions
     .find((mission) => mission.id === 'training_daily').claimed, true);
+});
+
+test('sponsorship training mission counts hours as soon as training is assigned', async () => {
+  clock = new Date('2027-01-03T12:00:00Z');
+  const user = await newUser();
+  const player = (await call('/squad', { token: user.token })).body.players[0];
+  const task = await call('/squad/tasks', {
+    token: user.token, body: { taskType: 'TRAINING', durationHours: 1, playerIds: [player.id] },
+  });
+  assert.equal(task.status, 202);
+
+  const mission = (await call('/sponsorship', { token: user.token })).body.missions
+    .find((item) => item.id === 'training_daily');
+  assert.equal(mission.progress, 1);
+  const activeTask = (await pool.query(
+    'SELECT completed_at_utc FROM squad_tasks WHERE id=$1', [task.body.taskId])).rows[0];
+  assert.equal(activeTask.completed_at_utc, null);
 });
 
 test('club settings persist country and validate uploaded logo image data', async () => {
