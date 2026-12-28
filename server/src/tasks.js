@@ -1,5 +1,6 @@
 'use strict';
 const { transaction, HttpError } = require('./db');
+const { missionCount: scoutingCount } = require('./scouting');
 
 const ENERGY_COST = 20;
 const TASKS = {
@@ -81,7 +82,10 @@ async function missionProgress(pool, userId, now) {
     `SELECT count(*)::int AS completed FROM player_tasks t
        JOIN players p ON p.id=t.player_id JOIN clubs c ON c.id=p.club_id
       WHERE c.user_id=$1 AND t.task_type='TRAIN' AND t.status='COMPLETED'`, [userId]);
-  return { training: { completed: rows[0].completed } };
+  return {
+    training: { completed: rows[0].completed },
+    scouting: { completed: await scoutingCount(pool, userId, now) },
+  };
 }
 
 const settleTasks = (pool, userId, now) => transaction(pool, (db) => completeDueTasks(db, userId, now));

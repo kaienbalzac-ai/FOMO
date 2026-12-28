@@ -5,6 +5,7 @@ const admin = require('../src/admin');
 const { claimDaily } = require('../src/claims');
 const { getSquad } = require('../src/squad');
 const tasks = require('../src/tasks');
+const scouting = require('../src/scouting');
 const views = require('../src/views');
 const { talentPoints } = require('../src/progression');
 const { HttpError } = require('../src/db');
@@ -114,6 +115,14 @@ function createApp({ pool, now = () => new Date(), discordSecret = process.env.D
     }
     if (path === 'GET /tasks') return { status: 200, body: await tasks.getTasks(pool, me.userId, at) };
     if (path === 'GET /missions') return { status: 200, body: await tasks.missionProgress(pool, me.userId, at) };
+    if (path === 'POST /scouting') {
+      return { status: 202, body: await scouting.startScoutJob(pool, me.userId, parse(raw).playerId, at) };
+    }
+    if (path === 'GET /scouting/reports') {
+      return { status: 200, body: await scouting.reports(pool, me.userId, at) };
+    }
+    const report = /^GET \/scouting\/reports\/(\d+)$/.exec(path);
+    if (report) return { status: 200, body: await scouting.report(pool, me.userId, report[1], at) };
     const playerTask = /^POST \/players\/([0-9a-f-]{36})\/tasks$/i.exec(path);
     if (playerTask) {
       const body = parse(raw);

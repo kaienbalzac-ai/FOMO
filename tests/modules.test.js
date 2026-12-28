@@ -78,3 +78,32 @@ test('training rejects players without enough energy', async () => {
   });
   assert.deepStrictEqual([result.status, result.body.error], [422, 'ENERGY_TOO_LOW']);
 });
+
+test('scouting reports unlock after a real timer and count completed reports only', async () => {
+  const scout = await createUser();
+  const target = await createUser();
+  const targetPlayer = (await call('/squad', { token: target.token })).body.players[0];
+  const started = await call('/scouting', {
+    token: scout.token, method: 'POST', body: { playerId: targetPlayer.id },
+  });
+  assert.strictEqual(started.status, 202);
+  const duration = Date.parse(started.body.finishes_at) - Date.parse(started.body.started_at);
+  assert.ok(duration >= 60 * 60 * 1000 && duration <= 4 * 60 * 60 * 1000);
+
+  const anotherPlayer = (await call('/squad', { token: target.token })).body.players[1];
+  assert.strictEqual((await call('/scouting', {
+    token: scout.token, method: 'POST', body: { playerId: anotherPlayer.id },
+  })).status, 409);
+
+  clock = new Date(Date.parse(started.body.finishes_at) - 1);
+  const locked = await call(`/scouting/reports/${started.body.id}`, { token: scout.token });
+  assert.deepStrictEqual([locked.status, locked.body.status], [200, 'IN_PROGRESS']);
+  assert.strictEqual(Object.hasOwn(locked.body, 'player'), false);
+  assert.strictEqual((await call('/missions', { token: scout.token })).body.scouting.completed, 0);
+
+  clock = new Date(started.body.finishes_at);
+  const unlocked = await call(`/scouting/reports/${started.body.id}`, { token: scout.token });
+  assert.deepStrictEqual([unlocked.body.status, unlocked.body.player.id], ['COMPLETED', targetPlayer.id]);
+  assert.strictEqual((await call('/missions', { token: scout.token })).body.scouting.completed, 1);
+  clock = new Date('2042-01-02T12:00:00Z');
+});
