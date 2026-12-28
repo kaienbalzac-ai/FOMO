@@ -8,7 +8,12 @@ import { autoPickDualLineup } from '../../../shared/tactics';
 import { taskImpact } from '../../../shared/playerTasks';
 
 const LINES = { GK: ['GK'], DEF: ['CB', 'FB'], MID: ['DM', 'CM', 'AM'], ATT: ['W', 'ST'] };
-const title = (s) => s.toLowerCase().replace(/_/g, ' ').replace(/^\w/, (c) => c.toUpperCase());
+const title = (s) => s.replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+  .replace(/_/g, ' ')
+  .toLowerCase()
+  .replace(/\b[a-z]/g, (c) => c.toUpperCase())
+  .replace(/\bGk\b/g, 'GK')
+  .replace(/\bBuy In\b/g, 'Buy-in');
 const status = (p) => (p.injuredUntilUtc ? 'Injured' : p.suspendedMatches > 0 ? 'Suspended' : null);
 const countdown = (finish, now) => {
   const seconds = Math.max(0, Math.ceil((Date.parse(finish) - now) / 1000));
