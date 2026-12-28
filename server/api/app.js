@@ -3,7 +3,7 @@ const http = require('node:http');
 const auth = require('../src/auth');
 const admin = require('../src/admin');
 const { claimDaily } = require('../src/claims');
-const { getSquad, assignTask } = require('../src/squad');
+const { getSquad, assignTask, completeTasks } = require('../src/squad');
 const { saveTactics } = require('../src/tactics');
 const recruitment = require('../src/recruitment');
 const shop = require('../src/shop');
@@ -121,6 +121,7 @@ function createApp({ pool, now = () => new Date(), discordSecret = process.env.D
       return { status: 200, body: await finance.getFinance(pool, me.userId, at) };
     }
     if (path === 'GET /sponsorship') {
+      await completeTasks(pool, me.userId, at);
       return { status: 200, body: await sponsorship.getSponsorship(pool, me.userId, at) };
     }
     if (path === 'POST /sponsorship/contracts/activate') {
@@ -143,6 +144,7 @@ function createApp({ pool, now = () => new Date(), discordSecret = process.env.D
       return { status: 200, body: { fixtures: rows } };
     }
     if (path === 'GET /squad') {
+      await completeTasks(pool, me.userId, at);
       const { staff } = await getSquad(pool, me.userId);
       return { status: 200, body: { players: await views.squadView(pool, me.userId, at), staff } };
     }

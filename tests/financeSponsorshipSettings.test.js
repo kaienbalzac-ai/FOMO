@@ -5,10 +5,11 @@ const { createApp } = require('../server/api/app');
 const { createTestPool } = require('./support/pool');
 
 let pool, server, base, sequence = 0;
+let clock = new Date('2027-01-02T12:00:00Z');
 
 test.before(async () => {
   pool = createTestPool();
-  server = createApp({ pool });
+  server = createApp({ pool, now: () => new Date(clock) });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   base = `http://127.0.0.1:${server.address().port}`;
 });
@@ -72,11 +73,16 @@ test('sponsorship activation pays once and completed training missions are claim
   const task = await call('/squad/tasks', {
     token: user.token, body: { taskType: 'TRAINING', durationHours: 3, playerIds: [player.id] },
   });
-  assert.equal(task.status, 200);
+  assert.equal(task.status, 202);
 
   const missions = await call('/sponsorship', { token: user.token });
   const trainingMission = missions.body.missions.find((mission) => mission.id === 'training_daily');
-  assert.equal(trainingMission.progress, 2);
+  assert.equal(trainingMission.progress, 0);
+
+  clock = new Date(task.body.finishesAt);
+  const completedMissions = await call('/sponsorship', { token: user.token });
+  const completedTrainingMission = completedMissions.body.missions.find((mission) => mission.id === 'training_daily');
+  assert.equal(completedTrainingMission.progress, 2);
   const claim = await call('/sponsorship/missions/training_daily/claim', { token: user.token, body: {} });
   assert.equal(claim.status, 200);
   const duplicateClaim = await call('/sponsorship/missions/training_daily/claim', { token: user.token, body: {} });

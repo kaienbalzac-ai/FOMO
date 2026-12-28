@@ -126,8 +126,12 @@ async function squadView(db, userId, now) {
             p.preferred_foot_rating AS "preferredFootRating", p.age, p.country_code AS "countryCode",
             p.personality, p.energy, p.potential, p.experience, p.contract_months AS "contractMonths",
             p.wage_cr AS "wageCr", p.morale, p.morale_date::text AS morale_date,
-            p.injured_until_utc, p.suspended_matches
-       FROM players p WHERE p.club_id=$1 ORDER BY p.ovr DESC, p.name`, [club.id]);
+            p.injured_until_utc, p.suspended_matches, st.task_type AS "taskType",
+            st.finishes_at_utc AS "taskFinishesAt"
+       FROM players p
+       LEFT JOIN squad_task_players tp ON tp.player_id=p.id
+       LEFT JOIN squad_tasks st ON st.id=tp.task_id AND st.completed_at_utc IS NULL
+      WHERE p.club_id=$1 ORDER BY p.ovr DESC, p.name`, [club.id]);
   const today = utcDate(now);
   return players.map(({ morale_date: from, injured_until_utc: injured, suspended_matches: banned, ...p }) => {
     const injuredUntilUtc = injured && injured > now ? injured.toISOString() : null;

@@ -33,35 +33,25 @@ function currentMorale(value, from, date) {
   return Math.round(morale * 10) / 10;
 }
 
-async function assignTask(pool, userId, body, now = new Date()) {
-  const { taskType, durationHours, playerIds } = body ?? {};
-  if (!['TRAINING', 'REST'].includes(taskType) || !durations.includes(durationHours)
-    || !Array.isArray(playerIds) || playerIds.length < 1 || playerIds.length > 35
-    || playerIds.some((id) => typeof id !== 'string' || !UUID.test(id))
-    || new Set(playerIds).size !== playerIds.length) {
-    throw new HttpError(400, 'BAD_SQUAD_TASK');
-  }
-
-  return transaction(pool, async (db) => {
-    const club = (await db.query('SELECT id FROM clubs WHERE user_id=$1 FOR UPDATE', [userId])).rows[0];
-    if (!club) throw new HttpError(404, 'CLUB_NOT_FOUND');
-    const selected = (await db.query(
-      `SELECT id, ovr, potential, attributes, experience, morale, morale_date::text AS morale_date, energy
-         FROM players WHERE club_id=$1 AND id=ANY($2::uuid[]) FOR UPDATE`,
-      [club.id, playerIds])).rows;
-    if (selected.length !== playerIds.length) throw new HttpError(404, 'SQUAD_PLAYER_NOT_FOUND');
-
-    const impact = taskImpact(taskType, durationHours);
-    const taskId = (await db.query(
-      `INSERT INTO squad_tasks(club_id, task_type, duration_hours)
-       VALUES ($1,$2,$3) RETURNING id`,
-      [club.id, taskType, durationHours])).rows[0].id;
-
-    for (const player of selected) {
+async function completeReadyTasks(db, clubId, now) {
+  const { rows: tasks } = await db.query(
+    `SELECT id, task_type, duration_hours
+       FROM squad_tasks
+      WHERE club_id=$1 AND completed_at_utc IS NULL AND finishes_at_utc <= $2
+      ORDER BY finishes_at_utc, id FOR UPDATE`,
+    [clubId, now]);
+  for (const task of tasks) {
+    const players = await db.query(
+      `SELECT p.id, p.ovr, p.potential, p.attributes, p.experience, p.morale,
+              p.morale_date::text AS morale_date, p.energy
+         FROM squad_task_players tp JOIN players p ON p.id=tp.player_id
+        WHERE tp.task_id=$1 ORDER BY p.id FOR UPDATE OF p`, [task.id]);
+    const impact = taskImpact(task.task_type, Number(task.duration_hours));
+    for (const player of players.rows) {
       const nextExperience = Number(player.experience) + impact.experience;
       const abilityGain = Math.min(impact.ability, Math.max(0, Number(player.potential) - Number(player.ovr)));
       const attributes = { ...player.attributes };
-      if (taskType === 'TRAINING' && abilityGain > 0) {
+      if (task.task_type === 'TRAINING' && abilityGain > 0) {
         for (const [key, value] of Object.entries(attributes)) {
           attributes[key] = Math.min(100, Number(value) + abilityGain);
         }
@@ -75,14 +65,69 @@ async function assignTask(pool, userId, body, now = new Date()) {
           WHERE id=$1`,
         [player.id, nextExperience, abilityGain, JSON.stringify(attributes), morale, impact.morale,
           utcDate(now), impact.condition]);
+    }
+    await db.query(
+      'UPDATE squad_tasks SET completed_at_utc=$2 WHERE id=$1 AND completed_at_utc IS NULL',
+      [task.id, now]);
+  }
+}
+
+async function completeTasks(pool, userId, now) {
+  return transaction(pool, async (db) => {
+    const club = (await db.query('SELECT id FROM clubs WHERE user_id=$1 FOR UPDATE', [userId])).rows[0];
+    if (club) await completeReadyTasks(db, club.id, now);
+  });
+}
+
+async function assignTask(pool, userId, body, now = new Date()) {
+  const { taskType, durationHours, playerIds } = body ?? {};
+  if (!['TRAINING', 'REST'].includes(taskType) || !durations.includes(durationHours)
+    || !Array.isArray(playerIds) || playerIds.length < 1 || playerIds.length > 35
+    || playerIds.some((id) => typeof id !== 'string' || !UUID.test(id))
+    || new Set(playerIds).size !== playerIds.length) {
+    throw new HttpError(400, 'BAD_SQUAD_TASK');
+  }
+
+  return transaction(pool, async (db) => {
+    const club = (await db.query('SELECT id FROM clubs WHERE user_id=$1 FOR UPDATE', [userId])).rows[0];
+    if (!club) throw new HttpError(404, 'CLUB_NOT_FOUND');
+    await completeReadyTasks(db, club.id, now);
+    const selected = (await db.query(
+      `SELECT id, ovr, potential, attributes, experience, morale, morale_date::text AS morale_date, energy
+         FROM players WHERE club_id=$1 AND id=ANY($2::uuid[]) FOR UPDATE`,
+      [club.id, playerIds])).rows;
+    if (selected.length !== playerIds.length) throw new HttpError(404, 'SQUAD_PLAYER_NOT_FOUND');
+
+    const active = await db.query(
+      `SELECT tp.player_id FROM squad_task_players tp JOIN squad_tasks t ON t.id=tp.task_id
+        WHERE t.club_id=$1 AND t.completed_at_utc IS NULL AND tp.player_id=ANY($2::uuid[])
+        LIMIT 1`,
+      [club.id, playerIds]);
+    if (active.rows.length) throw new HttpError(409, 'PLAYER_TASK_IN_PROGRESS');
+
+    const impact = taskImpact(taskType, durationHours);
+    if (taskType === 'TRAINING' && selected.some((player) => Number(player.energy) < -impact.condition)) {
+      throw new HttpError(409, 'INSUFFICIENT_ENERGY');
+    }
+    const startedAt = new Date(now);
+    const finishesAt = new Date(startedAt.getTime() + durationHours * 60 * 60 * 1000);
+    const taskId = (await db.query(
+      `INSERT INTO squad_tasks(club_id, task_type, duration_hours, started_at_utc, finishes_at_utc)
+       VALUES ($1,$2,$3,$4,$5) RETURNING id`,
+      [club.id, taskType, durationHours, startedAt, finishesAt])).rows[0].id;
+
+    for (const player of selected) {
+      const abilityGain = Math.min(impact.ability, Math.max(0, Number(player.potential) - Number(player.ovr)));
       await db.query('INSERT INTO squad_task_players(task_id, player_id) VALUES ($1,$2)', [taskId, player.id]);
     }
     return {
-      status: 200,
+      status: 202,
       body: {
         taskId,
         taskType,
         durationHours,
+        startedAt: startedAt.toISOString(),
+        finishesAt: finishesAt.toISOString(),
         players: selected.map((player) => ({
           id: player.id,
           experienceGained: impact.experience,
@@ -106,4 +151,4 @@ async function getSquad(db, userId) {
   return { players: players.rows, staff: staff.rows.map((s) => ({ ...s, salary_cr: Number(s.salary_cr) })) };
 }
 
-module.exports = { seedClub, getSquad, assignTask };
+module.exports = { seedClub, getSquad, assignTask, completeTasks };

@@ -10,19 +10,31 @@ import { taskImpact } from '../../../shared/playerTasks';
 const LINES = { GK: ['GK'], DEF: ['CB', 'FB'], MID: ['DM', 'CM', 'AM'], ATT: ['W', 'ST'] };
 const title = (s) => s.toLowerCase().replace(/_/g, ' ').replace(/^\w/, (c) => c.toUpperCase());
 const status = (p) => (p.injuredUntilUtc ? 'Injured' : p.suspendedMatches > 0 ? 'Suspended' : null);
+const countdown = (finish, now) => {
+  const seconds = Math.max(0, Math.ceil((Date.parse(finish) - now) / 1000));
+  const hours = Math.floor(seconds / 3600);
+  const minutes = Math.floor((seconds % 3600) / 60);
+  return hours ? `${hours}h ${minutes}m` : `${minutes}m ${seconds % 60}s`;
+};
 const cell = { width: 46, textAlign: 'right' };
 
 function List({ players, onSaved }) {
   const [line, setLine] = useState('ALL');
   const [openPlayerId, setOpenPlayerId] = useState(null);
   const [taskOpen, setTaskOpen] = useState(false);
+  const [now, setNow] = useState(Date.now());
   const { api, notify } = useApp();
   const shown = line === 'ALL' ? players : players.filter((p) => LINES[line].includes(p.position));
+
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, []);
 
   const assign = async (taskType, durationHours, playerIds) => {
     try {
       const result = await api('/squad/tasks', { body: { taskType, durationHours, playerIds } });
-      notify(`${taskType === 'TRAINING' ? 'Training' : 'Rest'} complete for ${result.players.length} player${result.players.length === 1 ? '' : 's'}.`);
+      notify(`${taskType === 'TRAINING' ? 'Training' : 'Rest'} started for ${result.players.length} player${result.players.length === 1 ? '' : 's'}.`);
       await onSaved();
       setTaskOpen(false);
       return true;
@@ -50,6 +62,7 @@ function List({ players, onSaved }) {
             <View style={s.playerVitals}>
               <Muted>♥ {Math.round(p.morale)}%</Muted>
               <Muted>⚡ {Math.round(p.energy)}%</Muted>
+              {p.taskFinishesAt ? <Muted>{title(p.taskType)} · {countdown(p.taskFinishesAt, now)}</Muted> : null}
             </View>
           </Card>
         </Pressable>
@@ -208,6 +221,9 @@ function TaskModal({ visible, players, onClose, onStart }) {
   const [busy, setBusy] = useState(false);
   const { experience, ability, morale, condition } = taskImpact(taskType, durationHours);
   const selected = players.filter((player) => selectedIds.includes(player.id));
+  const energyCost = taskType === 'TRAINING' ? durationHours * 5 : 0;
+  const hasUnavailableSelection = selected.some((player) => player.taskFinishesAt
+    || Number(player.energy) < energyCost);
 
   const start = async () => {
     setBusy(true);
@@ -254,11 +270,17 @@ function TaskModal({ visible, players, onClose, onStart }) {
           <ScrollView style={s.taskRoster} nestedScrollEnabled>
             {players.map((player) => {
               const active = selectedIds.includes(player.id);
+              const unavailable = !!player.taskFinishesAt || Number(player.energy) < energyCost;
               return (
-                <Pressable key={player.id} accessibilityRole="checkbox" accessibilityState={{ checked: active }}
-                  onPress={() => toggle(player.id)} style={[s.taskPlayerRow, active && s.taskPlayerSelected]}>
-                  <View style={{ flex: 1 }}><T>{player.name}</T><Muted>{positionName(player.position)} · ⚡ {Math.round(player.energy)}%</Muted></View>
-                  <T style={{ color: active ? C.lime : C.muted }}>{active ? '✓' : '+'}</T>
+                <Pressable key={player.id} accessibilityRole="checkbox" accessibilityState={{ checked: active, disabled: unavailable }}
+                  disabled={unavailable} onPress={() => toggle(player.id)} style={[s.taskPlayerRow, active && s.taskPlayerSelected]}>
+                  <View style={{ flex: 1 }}>
+                    <T>{player.name}</T>
+                    <Muted>{positionName(player.position)} · ⚡ {Math.round(player.energy)}%</Muted>
+                    {player.taskFinishesAt ? <Muted>Busy · {countdown(player.taskFinishesAt, Date.now())}</Muted>
+                      : Number(player.energy) < energyCost ? <Muted>Not enough energy</Muted> : null}
+                  </View>
+                  <T style={{ color: active ? C.lime : C.muted }}>{active ? '✓' : unavailable ? '—' : '+'}</T>
                 </Pressable>
               );
             })}
@@ -272,7 +294,8 @@ function TaskModal({ visible, players, onClose, onStart }) {
               <Impact label="Condition" value={condition} unit="%" />
             </View>
           </Card>
-          <Button label={busy ? 'STARTING…' : 'START THE TASK'} onPress={start} disabled={busy || !selectedIds.length} />
+          <Button label={busy ? 'STARTING…' : 'START THE TASK'} onPress={start}
+            disabled={busy || !selectedIds.length || hasUnavailableSelection} />
         </View>
       </View>
     </Modal>
