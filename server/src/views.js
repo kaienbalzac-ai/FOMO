@@ -57,17 +57,27 @@ function moraleOn(value, from, date) {
 
 async function squadView(db, userId, now) {
   const players = await rows(db,
-    `SELECT p.id, p.name, p.position, p.ovr, p.attributes, p.avatar, p.morale, p.morale_date::text AS morale_date,
-            p.injured_until_utc, p.suspended_matches
-       FROM players p JOIN clubs c ON c.id = p.club_id WHERE c.user_id=$1 ORDER BY p.ovr DESC, p.name`, [userId]);
+    `SELECT p.id, p.name, p.position, p.ovr, p.attributes, p.avatar, p.morale, p.energy,
+            p.morale_date::text AS morale_date, p.injured_until_utc, p.suspended_matches,
+            t.task_type AS active_task, t.finishes_at AS task_finishes_at
+       FROM players p JOIN clubs c ON c.id = p.club_id
+       LEFT JOIN LATERAL (
+         SELECT task_type, finishes_at FROM player_tasks
+          WHERE player_id=p.id AND status='IN_PROGRESS' AND finishes_at > $2
+          ORDER BY started_at DESC LIMIT 1
+       ) t ON TRUE
+      WHERE c.user_id=$1 ORDER BY p.ovr DESC, p.name`, [userId, now.toISOString()]);
   const today = utcDate(now);
-  return players.map(({ morale_date: from, injured_until_utc: injured, suspended_matches: banned, ...p }) => {
+  return players.map(({ morale_date: from, injured_until_utc: injured, suspended_matches: banned,
+    active_task: activeTask, task_finishes_at: taskFinishesAt, ...p }) => {
     const injuredUntilUtc = injured && injured > now ? injured.toISOString() : null;
     return {
       ...p,
       grade: grade(p.ovr),
       attributeGrades: Object.fromEntries(Object.entries(p.attributes).map(([k, v]) => [k, grade(v)])),
       morale: moraleOn(p.morale, from, today),
+      activeTask,
+      taskFinishesAt: taskFinishesAt?.toISOString() ?? null,
       injuredUntilUtc,
       suspendedMatches: banned,
       available: !injuredUntilUtc && banned === 0,

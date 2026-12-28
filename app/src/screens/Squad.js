@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Modal, Pressable, ScrollView, View } from 'react-native';
-import { useLoad } from '../context';
-import { num } from '../format';
+import { useLoad, useNow, useApp } from '../context';
+import { countdown, errorText, num } from '../format';
 import { C } from '../theme';
 import { Button, Card, Muted, Row, Screen, T, Tabs, Title, Waiting } from '../ui';
 
@@ -11,7 +11,26 @@ const status = (p) => (p.injuredUntilUtc ? 'Injured' : p.suspendedMatches > 0 ? 
 const cell = { width: 46, textAlign: 'right' };
 
 // Attributes as integer and grade, never bars
-function PlayerSheet({ player, onClose }) {
+function PlayerSheet({ player, onClose, onTask }) {
+  const { api, notify } = useApp();
+  const [saving, setSaving] = useState(false);
+  const now = useNow();
+  const start = async (task) => {
+    setSaving(true);
+    try {
+      await api(`/players/${player.id}/tasks`, {
+        method: 'POST',
+        body: { task, ...(task === 'TRAIN' && { attribute: Object.keys(player.attributes)[0] }) },
+      });
+      notify(`${task === 'TRAIN' ? 'Training' : 'Rest'} started.`);
+      await onTask();
+      onClose();
+    } catch (error) {
+      notify(errorText(error.code));
+    } finally {
+      setSaving(false);
+    }
+  };
   return (
     <Modal transparent visible={!!player} animationType="slide" onRequestClose={onClose}>
       <View style={{ flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,0.7)' }}>
@@ -19,6 +38,9 @@ function PlayerSheet({ player, onClose }) {
           <View style={{ maxHeight: '80%', backgroundColor: C.charcoal, borderTopLeftRadius: 16, borderTopRightRadius: 16, padding: 16, gap: 8 }}>
             <Title>{player.name}</Title>
             <Muted>{player.position} · OVR {player.ovr} ({player.grade}) · Morale {Math.round(player.morale)}{status(player) ? ` · ${status(player)}` : ''}</Muted>
+            <Muted>{player.activeTask
+              ? `${player.activeTask === 'TRAIN' ? 'Training' : 'Resting'} · ${countdown(Date.parse(player.taskFinishesAt) - now.getTime())} remaining`
+              : `Energy ${player.energy}/100`}</Muted>
             <ScrollView>
               {Object.entries(player.attributes).map(([k, v]) => (
                 <Row key={k} style={{ paddingVertical: 6 }}>
@@ -26,6 +48,10 @@ function PlayerSheet({ player, onClose }) {
                 </Row>
               ))}
             </ScrollView>
+            <Row>
+              <Button label="TRAIN" disabled={saving || !!player.activeTask} onPress={() => start('TRAIN')} />
+              <Button label="REST" kind="quiet" disabled={saving || !!player.activeTask} onPress={() => start('REST')} />
+            </Row>
             <Button label="CLOSE" kind="quiet" onPress={onClose} />
           </View>
         ) : null}
@@ -34,9 +60,10 @@ function PlayerSheet({ player, onClose }) {
   );
 }
 
-function List({ players }) {
+function List({ players, reload }) {
   const [line, setLine] = useState('ALL');
   const [open, setOpen] = useState(null);
+  const now = useNow();
   const shown = line === 'ALL' ? players : players.filter((p) => LINES[line].includes(p.position));
   return (
     <>
@@ -51,6 +78,7 @@ function List({ players }) {
             <View style={{ flex: 1 }}>
               <T numberOfLines={1}>{p.name}</T>
               {status(p) ? <Muted style={{ color: C.redSoft }}>{status(p)}</Muted> : null}
+              {p.activeTask ? <Muted>{p.activeTask === 'TRAIN' ? 'Training' : 'Resting'} · {countdown(Date.parse(p.taskFinishesAt) - now.getTime())}</Muted> : null}
             </View>
             <T style={{ width: 56, textAlign: 'right' }}>{Math.round(p.morale)}</T>
             <T style={[cell, { fontWeight: '600' }]}>{p.grade}</T>
@@ -58,7 +86,7 @@ function List({ players }) {
           </Card>
         </Pressable>
       ))}
-      <PlayerSheet player={open} onClose={() => setOpen(null)} />
+      <PlayerSheet player={open} onClose={() => setOpen(null)} onTask={reload} />
     </>
   );
 }
@@ -111,7 +139,7 @@ export default function Squad() {
       </Row>
       <Tabs value={tab} onChange={setTab} items={[['list', 'LIST'], ['tactics', 'TACTICS'], ['staff', 'STAFF']]} />
       {!squad.data ? <Waiting {...squad} />
-        : tab === 'list' ? <List players={squad.data.players} />
+        : tab === 'list' ? <List players={squad.data.players} reload={squad.reload} />
           : tab === 'tactics' ? <Tactics /> : <Staff staff={squad.data.staff} />}
     </Screen>
   );

@@ -4,6 +4,7 @@ const auth = require('../src/auth');
 const admin = require('../src/admin');
 const { claimDaily } = require('../src/claims');
 const { getSquad } = require('../src/squad');
+const tasks = require('../src/tasks');
 const views = require('../src/views');
 const { talentPoints } = require('../src/progression');
 const { HttpError } = require('../src/db');
@@ -107,8 +108,16 @@ function createApp({ pool, now = () => new Date(), discordSecret = process.env.D
       return { status: 200, body: { fixtures: rows } };
     }
     if (path === 'GET /squad') {
+      await tasks.settleTasks(pool, me.userId, at);
       const { staff } = await getSquad(pool, me.userId);
       return { status: 200, body: { players: await views.squadView(pool, me.userId, at), staff } };
+    }
+    if (path === 'GET /tasks') return { status: 200, body: await tasks.getTasks(pool, me.userId, at) };
+    if (path === 'GET /missions') return { status: 200, body: await tasks.missionProgress(pool, me.userId, at) };
+    const playerTask = /^POST \/players\/([0-9a-f-]{36})\/tasks$/i.exec(path);
+    if (playerTask) {
+      const body = parse(raw);
+      return { status: 202, body: await tasks.startTask(pool, me.userId, playerTask[1], body.task, body.attribute, at) };
     }
     const read = {
       'GET /lineup': () => views.lineupView(pool, me.userId, at),
