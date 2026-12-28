@@ -5,17 +5,34 @@ import { request } from './api';
 import { AppContext } from './context';
 import { loadToken, saveToken } from './storage';
 import { C } from './theme';
-import { T } from './ui';
+import { Muted, T } from './ui';
 import Login from './screens/Login';
 import Register from './screens/Register';
 import Home from './screens/Home';
 import Squad from './screens/Squad';
+import Talent from './screens/Talent';
+import Shop from './screens/Shop';
+import Stadium from './screens/Stadium';
 import Competitions from './screens/Competitions';
 import Live from './screens/Live';
-import Locked from './screens/Locked';
+import Recruitment from './screens/Recruitment';
+import Settings from './screens/Settings';
+import Finance from './screens/Finance';
+import Sponsorship from './screens/Sponsorship';
 
-const NAV = [['home', 'HOME'], ['squad', 'SQUAD'], ['talent', 'TALENT'], ['stadium', 'STADIUM'], ['shop', 'SHOP']];
-const LOCKED = { talent: 'Talent', stadium: 'Stadium', shop: 'Shop' };
+const SCREEN_TITLES = {
+  squad: 'Players',
+  talent: 'Talents',
+  shop: 'Shop',
+  stadium: 'Stadium',
+  competitions: 'Competitions',
+  live: 'Live Match',
+  recruitment: 'Recruitment',
+  settings: 'Club Settings',
+  inbox: 'Inbox',
+  finance: 'Finance',
+  sponsorship: 'Sponsorship',
+};
 
 export default function App() {
   const [token, setToken] = useState(undefined); // undefined = still reading storage
@@ -35,7 +52,7 @@ export default function App() {
     toastTimer.current = setTimeout(() => setToast(null), 3000);
   }, []);
 
-  const go = useCallback((name, params) => setRoute({ name, ...params }), []);
+  const go = useCallback((name, params) => setRoute({ name, ...params, from: route.name }), [route.name]);
 
   const api = useCallback(async (path, options) => {
     try {
@@ -61,35 +78,48 @@ export default function App() {
     return () => sub.remove();
   }, [route.name, token]);
 
-  const value = useMemo(() => ({ token, api, go, notify, signIn }), [token, api, go, notify, signIn]);
+  const value = useMemo(() => ({ token, api, go, notify, signIn, route }), [token, api, go, notify, signIn, route]);
 
   let screen = null;
   if (token === undefined) screen = <View style={s.splash}><T style={s.logo}>FOMO</T></View>;
   else if (!token) screen = route.name === 'register' ? <Register /> : <Login />;
   else if (route.name === 'squad') screen = <Squad />;
+  else if (route.name === 'talent') screen = <Talent />;
+  else if (route.name === 'shop') screen = <Shop />;
+  else if (route.name === 'stadium') screen = <Stadium />;
   else if (route.name === 'competitions') screen = <Competitions initial={route.tab} />;
   else if (route.name === 'live') screen = <Live key={route.fixtureId} fixtureId={route.fixtureId} />;
-  else if (LOCKED[route.name]) screen = <Locked name={LOCKED[route.name]} />;
+  else if (route.name === 'recruitment') screen = <Recruitment />;
+  else if (route.name === 'settings') screen = <Settings />;
+  else if (route.name === 'finance') screen = <Finance />;
+  else if (route.name === 'sponsorship') screen = <Sponsorship />;
+  else if (route.name === 'inbox') {
+    screen = <View style={s.placeholder}><T style={s.placeholderTitle}>{SCREEN_TITLES[route.name]}</T><Muted>This club feature is coming soon.</Muted></View>;
+  }
   else screen = <Home />;
 
-  const tab = route.name === 'competitions' ? 'home' : route.name;
+  const showBack = !!token && route.name !== 'home';
   return (
     <SafeAreaProvider>
       <SafeAreaView style={s.root}>
         <StatusBar barStyle="light-content" backgroundColor={C.black} />
         <AppContext.Provider value={value}>
-          <View style={s.body}>{screen}</View>
-          {toast ? <View style={s.toast} accessibilityLiveRegion="polite"><T>{toast}</T></View> : null}
-          {token && route.name !== 'live' ? (
-            <View style={s.nav}>
-              {NAV.map(([id, label]) => (
-                <Pressable key={id} accessibilityRole="button" accessibilityState={{ selected: tab === id }}
-                  accessibilityLabel={LOCKED[id] ? `${label}, coming soon` : label} onPress={() => go(id)} style={s.navItem}>
-                  <T style={[s.navText, LOCKED[id] && s.navLocked, tab === id && s.navOn]}>{label}</T>
-                </Pressable>
-              ))}
+          {showBack ? (
+            <View style={s.header}>
+              <Pressable accessibilityRole="button"
+                accessibilityLabel={route.name === 'squad' && route.from === 'home' ? 'Back to Club Hub' : 'Back to homepage'}
+                onPress={() => go('home')} style={s.back}>
+                <T style={s.backArrow}>‹</T>
+              </Pressable>
+              <T style={s.headerTitle}>
+                {route.name === 'squad' && route.from === 'home'
+                  ? 'Club Hub'
+                  : route.name === 'squad' && route.tab === 'tactics' ? 'Formation' : SCREEN_TITLES[route.name] ?? ''}
+              </T>
             </View>
           ) : null}
+          <View style={s.body}>{screen}</View>
+          {toast ? <View style={s.toast} accessibilityLiveRegion="polite"><T>{toast}</T></View> : null}
         </AppContext.Provider>
       </SafeAreaView>
     </SafeAreaProvider>
@@ -101,10 +131,11 @@ const s = StyleSheet.create({
   body: { flex: 1, width: '100%', maxWidth: 480, alignSelf: 'center' },
   splash: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   logo: { color: C.lime, fontSize: 48, fontWeight: '700' },
-  nav: { flexDirection: 'row', borderTopWidth: 1, borderTopColor: C.border, backgroundColor: C.charcoal },
-  navItem: { flex: 1, minHeight: 56, alignItems: 'center', justifyContent: 'center' },
-  navText: { fontSize: 12, fontWeight: '600' },
-  navLocked: { color: C.faint },
-  navOn: { color: C.lime },
+  header: { height: 52, maxWidth: 480, width: '100%', alignSelf: 'center', flexDirection: 'row', alignItems: 'center', borderBottomWidth: 1, borderBottomColor: C.border, backgroundColor: C.black },
+  back: { width: 56, height: 52, alignItems: 'center', justifyContent: 'center' },
+  backArrow: { color: C.lime, fontSize: 36, lineHeight: 40 },
+  headerTitle: { fontSize: 15, fontWeight: '700' },
+  placeholder: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 8, padding: 24 },
+  placeholderTitle: { color: C.white, fontSize: 22, fontWeight: '700' },
   toast: { position: 'absolute', left: 16, right: 16, bottom: 72, padding: 12, borderRadius: 10, backgroundColor: C.charcoal, borderWidth: 1, borderColor: C.violet, alignItems: 'center' },
 });

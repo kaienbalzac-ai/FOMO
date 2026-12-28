@@ -2,6 +2,7 @@
 // Starter squad and staff generator. rng(n) returns an integer from 0 to n-1.
 const crypto = require('node:crypto');
 const { config } = require('./rules');
+const { traitsForPlayer } = require('./playerTraits');
 
 const OUTFIELD = ['aerial', 'crossing', 'dribbling', 'passing', 'shooting', 'tackling', 'technique', 'aggression',
   'creativity', 'decisions', 'leadership', 'movement', 'positioning', 'teamwork', 'pace', 'stamina', 'strength'];
@@ -62,13 +63,30 @@ function generateSquad(rng = (n) => crypto.randomInt(n)) {
   const used = new Set();
   return Object.entries(composition).flatMap(([position, count]) => Array.from({ length: count }, () => {
     const ovr = between(rng, ovrRange[0], ovrRange[1]);
+    const name = makeName(rng, used);
+    const footSeed = [...name].reduce((sum, character) => sum + character.charCodeAt(0), 0);
+    const data = generatePlayerData(position, ovr, rng);
     return {
-      name: makeName(rng, used), position, isGoalkeeper: position === 'GK', ovr,
-      attributes: makeAttributes(rng, position, ovr),
-      hidden: Object.fromEntries(HIDDEN.map((k) => [k, between(rng, 20, 80)])),
+      name, position, isGoalkeeper: position === 'GK', ovr, potential: data.potential,
+      preferredFoot: footSeed % 2 === 0 ? 'LEFT' : 'RIGHT',
+      preferredFootRating: footSeed % 5 + 1,
+      attributes: data.attributes,
+      traits: traitsForPlayer(position, data.attributes),
+      hidden: data.hidden,
       avatar: Object.fromEntries(Object.entries(AVATAR_PARTS).map(([k, n]) => [k, rng(n)])),
     };
   }));
+}
+
+function generatePlayerData(position, ovr, rng = (n) => crypto.randomInt(n)) {
+  if (!PROFILE[position] || !Number.isInteger(ovr) || ovr < 1 || ovr > 99) {
+    throw new RangeError('Invalid generated player');
+  }
+  const attributes = makeAttributes(rng, position, ovr);
+  const hidden = Object.fromEntries(HIDDEN.map((key) => [key, between(rng, 20, 80)]));
+  const potentialRange = Math.min(20, 99 - ovr);
+  const potential = ovr + (hidden.versatility % (potentialRange + 1));
+  return { attributes, hidden, potential };
 }
 
 function generateStaff(rng = (n) => crypto.randomInt(n)) {
@@ -78,4 +96,4 @@ function generateStaff(rng = (n) => crypto.randomInt(n)) {
     { role, tier: 1, name: makeName(rng, used), salaryCr: min + rng((max - min) / 1000 + 1) * 1000 }));
 }
 
-module.exports = { generateSquad, generateStaff };
+module.exports = { generateSquad, generateStaff, generatePlayerData };

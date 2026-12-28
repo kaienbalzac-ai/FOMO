@@ -11,12 +11,13 @@ function serveWeb(server, dir) {
   const [api] = server.listeners('request');
   server.removeAllListeners('request');
   server.on('request', (req, res) => {
-    if (req.method === 'GET') {
+    if (req.method === 'GET' || req.method === 'HEAD') {
       let name = req.url.split('?')[0];
       try { name = decodeURIComponent(name); } catch { name = ''; }
       const file = path.resolve(root, `.${name === '/' ? '/index.html' : name}`);
       if (file.startsWith(root) && fs.statSync(file, { throwIfNoEntry: false })?.isFile()) {
         res.writeHead(200, { 'content-type': TYPES[path.extname(file)] ?? 'application/octet-stream' });
+        if (req.method === 'HEAD') return res.end();
         return fs.createReadStream(file).pipe(res);
       }
     }

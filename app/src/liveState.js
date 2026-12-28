@@ -5,7 +5,7 @@ export const TWEAK_COOLDOWN_SECONDS = 60;
 
 export const initialLive = {
   joined: false, over: null, side: null, clubs: null, lineups: null, frame: null, phase: null, minute: 0,
-  score: { home: 0, away: 0 }, events: [], notice: null, connection: 'CONNECTING',
+  score: { home: 0, away: 0 }, events: [], dataHub: null, notice: null, connection: 'CONNECTING',
 };
 
 function addEvents(state, events) {
@@ -18,9 +18,9 @@ export function liveReducer(state, msg) {
     case 'CONNECTION': return { ...state, connection: msg.value };
     case 'JOINED': return addEvents({
       ...state, joined: true, connection: 'OPEN', side: msg.yourSide, clubs: msg.clubs, lineups: msg.lineups,
-      score: msg.score, frame: msg.frame ?? state.frame, events: [], notice: null,
+      score: msg.score, frame: msg.frame ?? state.frame, dataHub: msg.dataHub ?? state.dataHub, events: [], notice: null,
     }, msg.events);
-    case 'FRAME': return { ...state, frame: msg, phase: msg.phase, minute: msg.minute, score: msg.score };
+    case 'FRAME': return { ...state, frame: msg, dataHub: msg.dataHub ?? state.dataHub, phase: msg.phase, minute: msg.minute, score: msg.score };
     case 'EVENT': {
       const next = addEvents(state, [msg.event]);
       return msg.event.type === 'INPUT_REJECTED' ? { ...next, notice: msg.event.detail.reason } : next;
@@ -30,7 +30,7 @@ export function liveReducer(state, msg) {
       if (msg.code === 'NOT_LIVE' && state.joined) return { ...state, over: { score: state.score, rewards: null, penalties: null }, connection: 'OPEN' };
       return { ...state, notice: msg.code };
     case 'NOTICE_SEEN': return { ...state, notice: null };
-    case 'FULL_TIME': return { ...state, over: msg, score: msg.score, phase: 'FULL_TIME' };
+    case 'FULL_TIME': return { ...state, over: msg, dataHub: msg.dataHub ?? state.dataHub, score: msg.score, phase: 'FULL_TIME' };
     default: return state;
   }
 }
@@ -55,6 +55,10 @@ export function currentStrategy(state) {
   return state.events.filter((e) => e.type === 'STRATEGY' && e.side === state.side).at(-1)?.detail.value ?? 'BALANCED';
 }
 
+export function currentMentality(state) {
+  return state.events.filter((e) => e.type === 'MENTALITY' && e.side === state.side).at(-1)?.detail.value ?? 'BALANCED';
+}
+
 export function cooldownLeft(state, tweak) {
   const last = state.events.filter((e) => e.type === 'TWEAK' && e.side === state.side && e.detail.value === tweak).at(-1);
   if (!last || !state.frame) return 0;
@@ -66,6 +70,7 @@ export const clockText = (phase, minute) => PHASES[phase] ?? `${minute}'`;
 
 const LABELS = {
   GOAL: 'GOAL', GOAL_DISALLOWED: 'Goal disallowed', SAVE: 'Save', MISS: 'Shot wide', WALL_BLOCK: 'Blocked by the wall',
+  CORNER_AWARDED: 'Corner',
   YELLOW_CARD: 'Yellow card', RED_CARD: 'Red card', FOUL: 'Foul', PENALTY_AWARDED: 'Penalty', PENALTY_OVERTURNED: 'Penalty overturned',
   SHOOTOUT_GOAL: 'Penalty scored', SHOOTOUT_MISS: 'Penalty missed', SUBSTITUTION: 'Substitution',
 };

@@ -6,6 +6,34 @@ BEGIN
   RAISE EXCEPTION 'FAIL %', label;
 END $$;
 
+DO $$
+DECLARE
+  bad_rows INT;
+BEGIN
+  SELECT count(*) INTO bad_rows
+    FROM players p
+    LEFT JOIN player_hidden h ON h.player_id=p.id
+   WHERE p.name IN ('Aren Valewick','Cato Nordby','Luko Vantovan','Sefa Kestmont',
+                    'Mavi Orvix','Pax Drayford','Yaro Pellaby','Rafe Solwyn')
+     AND (
+       h.player_id IS NULL
+       OR p.potential < p.ovr
+       OR p.potential > LEAST(99,p.ovr+20)
+       OR (p.position='GK' AND NOT (p.attributes ?& ARRAY['agility','handling','kicking','reflexes','throwing',
+           'decisions','leadership','positioning','teamwork','strength']))
+       OR (p.position<>'GK' AND NOT (p.attributes ?& ARRAY['aerial','crossing','dribbling','passing','shooting',
+           'tackling','technique','aggression','creativity','decisions','leadership','movement','positioning',
+           'teamwork','pace','stamina','strength']))
+     );
+  IF bad_rows <> 0 OR (SELECT count(*) FROM players WHERE name IN
+      ('Aren Valewick','Cato Nordby','Luko Vantovan','Sefa Kestmont','Mavi Orvix','Pax Drayford','Yaro Pellaby','Rafe Solwyn')) <> 8
+     OR (SELECT count(DISTINCT potential-ovr) FROM players WHERE name IN
+      ('Aren Valewick','Cato Nordby','Luko Vantovan','Sefa Kestmont','Mavi Orvix','Pax Drayford','Yaro Pellaby','Rafe Solwyn')) < 2 THEN
+    RAISE EXCEPTION 'FAIL free-agent data backfill';
+  END IF;
+  RAISE NOTICE 'PASS free-agent data backfill';
+END $$;
+
 INSERT INTO users(id, username) VALUES ('00000000-0000-0000-0000-000000000001','t');
 INSERT INTO clubs(id, name, continent) VALUES
  ('00000000-0000-0000-0000-00000000000a','A','ASIA'),

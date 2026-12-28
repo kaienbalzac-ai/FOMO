@@ -101,6 +101,57 @@ test('earned freeze overflow pays CR; bought freezes do not count toward it', as
   clock = new Date('2027-01-02T12:00:00Z');
 });
 
+test('shop: bought freezes debit CR once and return the updated inventory', async () => {
+  const u = await newUser();
+  const initial = await call('/shop', { token: u.token, method: 'GET' });
+  assert.deepStrictEqual([initial.status, Number(initial.body.cr), initial.body.freezes.bought], [200, 1000000, 0]);
+  assert.deepStrictEqual(initial.body.items.map(({ id, priceCr }) => [id, priceCr]), [['STREAK_FREEZE', 150000]]);
+
+  const purchase = () => call('/shop/purchase', {
+    token: u.token, key: 'freeze-once', body: { itemId: 'STREAK_FREEZE' },
+  });
+  const first = await purchase();
+  assert.deepStrictEqual([first.status, Number(first.body.cr), first.body.freezes.bought], [200, 850000, 1]);
+  assert.deepStrictEqual(await purchase(), first);
+  assert.strictEqual((await call('/shop/purchase', {
+    token: u.token, key: 'freeze-once', body: { itemId: 'UNKNOWN' },
+  })).status, 422);
+
+  const club = (await pool.query('SELECT id FROM clubs WHERE user_id=$1', [u.userId])).rows[0];
+  const ledger = await pool.query("SELECT amount, balance_after, reason FROM cr_ledger WHERE club_id=$1 AND reason='SHOP_STREAK_FREEZE'", [club.id]);
+  assert.deepStrictEqual(ledger.rows.map((r) => [Number(r.amount), Number(r.balance_after), r.reason]),
+    [[-150000, 850000, 'SHOP_STREAK_FREEZE']]);
+});
+
+test('shop rejects purchases without enough CR or beyond the bought freeze cap', async () => {
+  const u = await newUser();
+  await pool.query('UPDATE clubs SET club_balance_cash=149999 WHERE user_id=$1', [u.userId]);
+  const poor = await call('/shop/purchase', { token: u.token, key: 'poor', body: { itemId: 'STREAK_FREEZE' } });
+  assert.deepStrictEqual([poor.status, poor.body.error], [409, 'INSUFFICIENT_CR']);
+  assert.strictEqual((await me(u)).freezes_bought, 0);
+
+  await pool.query('UPDATE clubs SET club_balance_cash=1000000 WHERE user_id=$1', [u.userId]);
+  await setUser(u, 'freezes_bought = 5');
+  const capped = await call('/shop/purchase', { token: u.token, key: 'cap', body: { itemId: 'STREAK_FREEZE' } });
+  assert.deepStrictEqual([capped.status, capped.body.error], [409, 'FREEZE_CAP_REACHED']);
+  assert.strictEqual(Number((await me(u)).cr), 1000000);
+});
+
+test('shop serializes concurrent purchases at the bought freeze cap', async () => {
+  const u = await newUser();
+  await setUser(u, 'freezes_bought = 4');
+  const purchase = (key) => call('/shop/purchase', {
+    token: u.token, key, body: { itemId: 'STREAK_FREEZE' },
+  });
+  const results = await Promise.all([purchase('last-freeze-a'), purchase('last-freeze-b')]);
+  assert.deepStrictEqual(results.map((result) => result.status).sort(), [200, 409]);
+  const state = await call('/shop', { token: u.token, method: 'GET' });
+  assert.deepStrictEqual([Number(state.body.cr), state.body.freezes.bought], [850000, 5]);
+  const club = (await pool.query('SELECT id FROM clubs WHERE user_id=$1', [u.userId])).rows[0];
+  assert.strictEqual((await pool.query(
+    "SELECT count(*)::int AS n FROM cr_ledger WHERE club_id=$1 AND reason='SHOP_STREAK_FREEZE'", [club.id])).rows[0].n, 1);
+});
+
 test('season day wraps at 28 and skips the buffer day', () => {
   const d = (s) => rules.seasonDay(new Date(`${s}T00:00:00Z`));
   assert.deepStrictEqual([d('2027-01-28'), d('2027-01-29'), d('2027-12-30'), d('2027-12-31')], [28, 1, 28, null]);
@@ -168,7 +219,10 @@ test('admin tools require a hidden role and safely grant rewards, inspect abilit
   assert.ok(foundUsers.body.users.some((user) => user.id === recipient.userId && user.club_name));
   const foundPlayers = await call('/admin/players?q=Club', { token: admin.token, method: 'GET' });
   assert.strictEqual(foundPlayers.status, 200);
-  assert.ok(foundPlayers.body.players.some((player) => player.username === recipient.username));
+  const foundRecipientPlayer = foundPlayers.body.players.find((player) => player.username === recipient.username);
+  assert.ok(foundRecipientPlayer);
+  assert.ok(Number.isInteger(foundRecipientPlayer.ovr));
+  assert.ok(foundRecipientPlayer.attributes && foundRecipientPlayer.abilities);
   const beforeFunds = Number((await pool.query('SELECT club_balance_cash FROM clubs WHERE user_id=$1', [recipient.userId])).rows[0].club_balance_cash);
   const fundsPath = `/admin/users/${recipient.userId}/funds`;
   const injected = await call(fundsPath, { token: admin.token, key: 'funds-once', body: { amount: 5000, reason: 'Launch fund' } });
@@ -200,6 +254,38 @@ test('admin tools require a hidden role and safely grant rewards, inspect abilit
     'SELECT p.id FROM players p JOIN clubs c ON c.id=p.club_id WHERE c.user_id=$1 LIMIT 1', [recipient.userId])).rows[0];
   const hiddenBefore = (await pool.query('SELECT * FROM player_hidden WHERE player_id=$1', [player.id])).rows[0];
   assert.strictEqual((await call(`/admin/players/${player.id}/hidden-abilities`, { token: recipient.token, method: 'GET' })).status, 403);
+  const hiddenWhileUnscouted = await call(`/admin/players/${player.id}/hidden-abilities`, { token: admin.token, method: 'GET' });
+  assert.equal(hiddenWhileUnscouted.body.ovr, Number((await pool.query(
+    'SELECT ovr FROM players WHERE id=$1', [player.id])).rows[0].ovr));
+  assert.ok(hiddenWhileUnscouted.body.attributes);
+  assert.deepStrictEqual(hiddenWhileUnscouted.body.abilities, {
+    consistency: hiddenBefore.consistency,
+    important_matches: hiddenBefore.important_matches,
+    injury_proneness: hiddenBefore.injury_proneness,
+    dirtiness: hiddenBefore.dirtiness,
+    versatility: hiddenBefore.versatility,
+  });
+  const playerAudit = await pool.query(
+    `SELECT action_type FROM admin_audit_log
+      WHERE admin_user_id=$1 AND target_player_id=$2`,
+    [admin.userId, player.id]);
+  assert.ok(playerAudit.rows.some((entry) => entry.action_type === 'PLAYER_DATA_VIEWED'));
+  assert.ok(playerAudit.rows.some((entry) => entry.action_type === 'HIDDEN_ABILITIES_VIEWED'));
+  const scout = (await pool.query(
+    `SELECT id FROM staff WHERE role='SCOUT' AND club_id=(SELECT id FROM clubs WHERE user_id=$1)`,
+    [admin.userId])).rows[0];
+  await pool.query(
+    `INSERT INTO recruitment_market(player_id, listing_type, asking_fee_cr)
+     VALUES ($1,'TRANSFER_LIST',1000) ON CONFLICT (player_id) DO UPDATE SET listing_type='TRANSFER_LIST', asking_fee_cr=1000`,
+    [player.id]);
+  const finishesAt = new Date(clock);
+  const startedAt = new Date(finishesAt.getTime() - 4 * 60 * 60 * 1000);
+  await pool.query(
+    `INSERT INTO scouting_reports(user_id, player_id, scout_id, duration_hours, scouted_percent, status,
+                                  started_at_utc, finishes_at_utc, completed_at_utc, updated_at_utc)
+     VALUES ($1,$2,$3,4,100,'SCOUTED',$4,$5,$5,$5)`,
+    [admin.userId, player.id, scout.id, startedAt, finishesAt]);
+
   const hidden = await call(`/admin/players/${player.id}/hidden-abilities`, { token: admin.token, method: 'GET' });
   assert.strictEqual(hidden.status, 200);
   assert.strictEqual(hidden.body.playerId, player.id);

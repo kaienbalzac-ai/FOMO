@@ -98,16 +98,19 @@ test('live match: starts at kickoff, streams frames, takes commands from the own
 
   assert.strictEqual((await w.ask({ type: 'COMMAND', fixtureId: id, command: { type: 'STRATEGY', value: 'OVERLOAD' } }, 'ERROR')).code, 'NOT_YOUR_MATCH');
   assert.strictEqual((await h.ask({ type: 'COMMAND', fixtureId: id, command: { type: 'PAUSE' } }, 'ERROR')).code, 'BAD_COMMAND');
+  assert.strictEqual((await h.ask({ type: 'COMMAND', fixtureId: id, command: { type: 'MENTALITY', value: 'PANIC' } }, 'ERROR')).code, 'BAD_COMMAND');
   const ok = await h.ask({ type: 'COMMAND', fixtureId: id, command: { type: 'STRATEGY', value: 'ATTACKING', side: 'away' } }, 'ACCEPTED');
   assert.strictEqual(ok.tick, 60 * config.match.tickHz); // stamped by the server
+  await h.ask({ type: 'COMMAND', fixtureId: id, command: { type: 'MENTALITY', value: 'VERY_ATTACKING' } }, 'ACCEPTED');
   await a.ask({ type: 'COMMAND', fixtureId: id, command: { type: 'TWEAK', value: 'DISRUPT' } }, 'ACCEPTED');
+  await h.ask({ type: 'COMMAND', fixtureId: id, command: { type: 'TWEAK', value: 'PRESS_AGGRESSIVELY' } }, 'ACCEPTED');
   const mine = joined.lineups.home;
   // outfield for outfield: the bench order varies, and a keeper swap would be rejected
   const onPitch = new Set(live.matches.get(id).engine.snapshot().players.map((p) => p.id));
   const out = mine.find((p) => p.starter && p.position !== 'GK' && onPitch.has(p.id));
   const on = mine.find((p) => !p.starter && p.position !== 'GK');
   await h.ask({ type: 'COMMAND', fixtureId: id, command: { type: 'SUB', out: out.id, in: on.id } }, 'ACCEPTED');
-  inputsSent = 3;
+  inputsSent = 5;
   // events are held back during a VAR check, so run on until it is over
   let second = 62;
   do { at(second++); await live.pump(); } while (live.matches.get(id).engine.snapshot().phase === 'VAR_CHECK');
@@ -115,6 +118,7 @@ test('live match: starts at kickoff, streams frames, takes commands from the own
   const seen = (c, type, side) => c.inbox.some((m) => m.type === 'EVENT' && m.event.type === type && m.event.side === side);
   assert.ok(seen(a, 'SUBSTITUTION', 'home'));
   assert.ok(!seen(a, 'STRATEGY', 'home'), 'opponent tactics stay private');
+  assert.ok(!seen(a, 'MENTALITY', 'home'), 'opponent mentality stays private');
   [h, a, w].forEach((c) => c.sock.close());
 });
 

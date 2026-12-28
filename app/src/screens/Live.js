@@ -3,14 +3,22 @@ import { Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useApp } from '../context';
 import { errorText, num } from '../format';
 import {
-  MAX_SUBS, clockText, cooldownLeft, currentStrategy, latestLine, teamSheet, varText,
+  MAX_SUBS, clockText, cooldownLeft, currentMentality, currentStrategy, latestLine, teamSheet, varText,
 } from '../liveState';
 import { C } from '../theme';
 import { useLiveMatch } from '../useLiveMatch';
-import { Button, Link, Muted, Row, Screen, T, Title, Waiting } from '../ui';
+import { Button, Link, Muted, Row, Screen, T, Tabs, Title, Waiting } from '../ui';
 
 const STRATEGIES = ['DEFENSIVE', 'BALANCED', 'ATTACKING', 'OVERLOAD'];
-const TWEAKS = ['BREATHER', 'DISRUPT', 'GK_UP', 'ALL_OUT'];
+const MENTALITIES = ['VERY_DEFENSIVE', 'DEFENSIVE', 'BALANCED', 'ATTACKING', 'VERY_ATTACKING'];
+const TWEAKS = [
+  'BREATHER', 'DISRUPT', 'GK_UP', 'ALL_OUT', 'SWAP_WINGS', 'GO_NARROWER',
+  'PLAY_OUT_FROM_BACK', 'PRESS_AGGRESSIVELY', 'SHUT_UP_SHOP',
+];
+const BOX_FOCUS = [
+  ['BOX_NEAR_POST', 'NEAR POST'], ['BOX_FAR_POST', 'FAR POST'],
+  ['BOX_CENTRAL', 'CENTRAL'], ['BOX_LATE_RUNS', 'LATE RUNS'],
+];
 const at = (x, y, size) => ({ position: 'absolute', left: `${(x / 105) * 100}%`, top: `${(y / 68) * 100}%`, width: size, height: size, marginLeft: -size / 2, marginTop: -size / 2, borderRadius: size / 2 });
 
 // Positions arrive 10 times a second. Your side is lime.
@@ -56,6 +64,7 @@ function Subs({ state, send, visible, onClose }) {
 function Controls({ state, send }) {
   const [subs, setSubs] = useState(false);
   const strategy = currentStrategy(state);
+  const mentality = currentMentality(state);
   const used = teamSheet(state, state.side).subs;
   return (
     <>
@@ -68,13 +77,42 @@ function Controls({ state, send }) {
           </Pressable>
         ))}
       </Row>
-      <Row style={{ gap: 4 }}>
-        {TWEAKS.map((x) => {
-          const left = cooldownLeft(state, x);
+      <Muted>DYNAMIC MENTALITY</Muted>
+      <Row style={{ flexWrap: 'wrap', gap: 4 }}>
+        {MENTALITIES.map((value) => (
+          <Pressable key={value} accessibilityRole="button" accessibilityState={{ selected: mentality === value }}
+            onPress={() => send({ type: 'MENTALITY', value })}
+            style={[s.control, s.mentality, mentality === value && s.controlOn]}>
+            <T style={s.controlText}>{value.replaceAll('_', ' ')}</T>
+          </Pressable>
+        ))}
+      </Row>
+      <Muted>TOUCHLINE SHOUTS</Muted>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+        <Row style={{ gap: 4 }}>
+          {TWEAKS.map((value) => {
+            const left = cooldownLeft(state, value);
+            return (
+              <Pressable key={value} accessibilityRole="button" accessibilityState={{ disabled: left > 0 }}
+                disabled={left > 0} onPress={() => send({ type: 'TWEAK', value })}
+                style={[s.touchlineControl, s.tweak, left > 0 && { borderColor: C.border }]}>
+                <T style={[s.controlText, left > 0 && { color: C.muted }]}>
+                  {value.replaceAll('_', ' ')}{left > 0 ? ` ${left}s` : ''}
+                </T>
+              </Pressable>
+            );
+          })}
+        </Row>
+      </ScrollView>
+      <Muted>BOX ATTACK FOCUS</Muted>
+      <Row style={{ flexWrap: 'wrap', gap: 4 }}>
+        {BOX_FOCUS.map(([value, label]) => {
+          const left = cooldownLeft(state, value);
           return (
-            <Pressable key={x} accessibilityRole="button" accessibilityState={{ disabled: left > 0 }} disabled={left > 0} onPress={() => send({ type: 'TWEAK', value: x })}
-              style={[s.control, s.tweak, left > 0 && { borderColor: C.border }]}>
-              <T style={[s.controlText, left > 0 && { color: C.muted }]}>{x.replace('_', ' ')}{left > 0 ? ` ${left}s` : ''}</T>
+            <Pressable key={value} accessibilityRole="button" accessibilityState={{ disabled: left > 0 }}
+              disabled={left > 0} onPress={() => send({ type: 'TWEAK', value })}
+              style={[s.touchlineControl, s.tweak, left > 0 && { borderColor: C.border }]}>
+              <T style={[s.controlText, left > 0 && { color: C.muted }]}>{label}{left > 0 ? ` ${left}s` : ''}</T>
             </Pressable>
           );
         })}
@@ -97,6 +135,116 @@ function FullTime({ state }) {
       {r && Number(r.ticket_cr) > 0 ? <Muted>Tickets {num(r.ticket_cr)} CR from {num(r.attendance)} fans</Muted> : null}
       <Button label="BACK TO HOME" onPress={() => go('home')} />
     </View>
+  );
+}
+
+function DataHub({ state }) {
+  const [view, setView] = useState('POSITION');
+  const [phase, setPhase] = useState('inPossession');
+  const [side, setSide] = useState(state.side ?? 'home');
+  const [mapSize, setMapSize] = useState({ width: 0, height: 0 });
+  const hub = state.dataHub;
+  if (!hub) return null;
+  const players = hub.players.filter((player) => player.side === side);
+  const nameById = new Map(Object.values(state.lineups ?? {}).flat().map((player) => [player.id, player.name]));
+  const playerById = new Map(players.map((player) => [player.playerId, player]));
+  const passing = hub.passing.filter((edge) => (
+    edge.completed > 0 && playerById.has(edge.fromPlayerId) && playerById.has(edge.toPlayerId)
+  )).sort((a, b) => b.completed - a.completed);
+  const zones = Array(hub.zoneColumns * hub.zoneRows).fill(0);
+  for (const player of players) {
+    player[phase].zones.forEach((count, index) => { zones[index] += count; });
+  }
+  const maxZone = Math.max(1, ...zones);
+  const playerPosition = (playerId) => playerById.get(playerId)?.[phase].averagePosition;
+  const lines = passing.slice(0, 32).map((edge) => {
+    const from = playerPosition(edge.fromPlayerId), to = playerPosition(edge.toPlayerId);
+    if (!from || !to || !mapSize.width || !mapSize.height) return null;
+    const x1 = from.x / 105 * mapSize.width, y1 = from.y / 68 * mapSize.height;
+    const x2 = to.x / 105 * mapSize.width, y2 = to.y / 68 * mapSize.height;
+    const length = Math.hypot(x2 - x1, y2 - y1);
+    return (
+      <View key={`${edge.fromPlayerId}-${edge.toPlayerId}`}
+        style={[s.networkLine, {
+          left: (x1 + x2 - length) / 2, top: (y1 + y2) / 2,
+          width: length, opacity: Math.min(0.8, 0.25 + edge.completed / 20),
+          transform: [{ rotateZ: `${Math.atan2(y2 - y1, x2 - x1) * 180 / Math.PI}deg` }],
+        }]} />
+    );
+  });
+  const label = (id) => nameById.get(id)?.split(' ').at(-1) ?? '—';
+  const losses = hub.losses.filter((loss) => loss.side === side).slice(-8).reverse();
+  const keyEvents = hub.keyEvents.slice(-6).reverse();
+  return (
+    <Card>
+      <T style={{ fontWeight: '700' }}>MATCH DATA HUB</T>
+      <Tabs small value={view} onChange={setView}
+        items={['POSITION', 'ZONES', 'NETWORK', 'LOSSES'].map((item) => [item, item])} />
+      <Row>
+        {['home', 'away'].map((team) => (
+          <Pressable key={team} accessibilityRole="button" accessibilityState={{ selected: side === team }}
+            onPress={() => setSide(team)} style={[s.dataToggle, side === team && s.dataToggleOn]}>
+            <T style={s.dataToggleText}>{state.clubs[team].toUpperCase()}</T>
+          </Pressable>
+        ))}
+      </Row>
+      {(view === 'POSITION' || view === 'ZONES' || view === 'NETWORK') ? (
+        <Tabs small value={phase} onChange={setPhase}
+          items={[['inPossession', 'IN POSSESSION'], ['outOfPossession', 'OUT OF POSSESSION']]} />
+      ) : null}
+      {view === 'POSITION' || view === 'NETWORK' ? (
+        <View onLayout={(event) => setMapSize(event.nativeEvent.layout)} style={s.dataPitch}>
+          <View pointerEvents="none" style={[s.pitchLine, { top: '50%' }]} />
+          <View pointerEvents="none" style={[s.pitchCircle]} />
+          {view === 'NETWORK' ? <View pointerEvents="none" style={StyleSheet.absoluteFill}>{lines}</View> : null}
+          {players.filter((player) => player[phase].averagePosition).map((player) => {
+            const { x, y } = player[phase].averagePosition;
+            return (
+              <View key={player.playerId} style={[s.averageMarker, {
+                left: `${x / 105 * 100}%`, top: `${y / 68 * 100}%`,
+              }]}>
+                <T style={s.averageMarkerText}>{label(player.playerId)}</T>
+              </View>
+            );
+          })}
+        </View>
+      ) : null}
+      {view === 'ZONES' ? (
+        <View style={s.zoneGrid}>
+          {zones.map((count, index) => (
+            <View key={index} style={[s.zoneCell, {
+              backgroundColor: count ? `rgba(198,255,52,${0.12 + 0.75 * count / maxZone})` : C.charcoal,
+            }]}>
+              <T style={s.zoneCount}>{count || ''}</T>
+            </View>
+          ))}
+        </View>
+      ) : null}
+      {view === 'NETWORK' ? (
+        <View style={{ gap: 3 }}>
+          {passing.slice(0, 8).map((edge) => (
+            <Muted key={`${edge.fromPlayerId}-${edge.toPlayerId}`}>
+              {label(edge.fromPlayerId)} → {label(edge.toPlayerId)} · {edge.completed}/{edge.attempted}
+            </Muted>
+          ))}
+          {!passing.length ? <Muted>No completed passing links sampled yet.</Muted> : null}
+        </View>
+      ) : null}
+      {view === 'LOSSES' ? (
+        <>
+          <T style={{ fontWeight: '600' }}>POSSESSION LOSSES</T>
+          {losses.map((loss, index) => (
+            <Muted key={`${loss.tick}-${index}`}>{loss.minute}′ · {nameById.get(loss.playerId) ?? 'Player'} · {loss.reason}</Muted>
+          ))}
+          {!losses.length ? <Muted>No possession losses recorded.</Muted> : null}
+          <T style={{ fontWeight: '600', marginTop: 4 }}>KEY MOMENTS</T>
+          {keyEvents.map((event) => (
+            <Muted key={event.seq}>{event.minute}′ · {event.type.replace(/_/g, ' ')} · {nameById.get(event.playerId) ?? state.clubs[event.side] ?? ''}</Muted>
+          ))}
+        </>
+      ) : null}
+      <Muted>Sampled {players.reduce((sum, player) => sum + player.inPossession.samples + player.outOfPossession.samples, 0)} player positions · all coordinates attack left-to-right.</Muted>
+    </Card>
   );
 }
 
@@ -137,6 +285,7 @@ export default function Live({ fixtureId }) {
       <Pitch frame={state.frame} mine={state.side ?? 'home'} />
       {latestLine(state) ? <T style={s.event}>{latestLine(state)}</T> : null}
       {state.notice ? <T style={{ textAlign: 'center', color: C.redSoft }}>{errorText(state.notice)}</T> : null}
+      <DataHub state={state} />
       {state.over ? <FullTime state={state} /> : state.side ? <Controls state={state} send={send} /> : <Muted>You are watching. Only the two managers can change tactics.</Muted>}
     </Screen>
   );
@@ -155,8 +304,20 @@ const s = StyleSheet.create({
   control: { flex: 1, minHeight: 48, borderRadius: 8, borderWidth: 2, borderColor: C.border, backgroundColor: C.charcoal, alignItems: 'center', justifyContent: 'center' },
   controlOn: { backgroundColor: C.violet, borderColor: C.lime },
   tweak: { borderRadius: 999, borderColor: C.violet },
+  mentality: { minWidth: 90, minHeight: 42 },
+  touchlineControl: { minWidth: 92, minHeight: 44, paddingHorizontal: 10, borderRadius: 999, borderWidth: 2, backgroundColor: C.charcoal, alignItems: 'center', justifyContent: 'center' },
   controlText: { fontSize: 10, fontWeight: '600', textAlign: 'center' },
   sheet: { maxHeight: '70%', backgroundColor: C.charcoal, borderTopLeftRadius: 16, borderTopRightRadius: 16, padding: 16, gap: 8 },
   sheetRow: { flexDirection: 'row', gap: 8, minHeight: 44, alignItems: 'center' },
   result: { gap: 8 },
+  dataPitch: { width: '100%', aspectRatio: 105 / 68, borderWidth: 1, borderColor: C.violet, backgroundColor: '#10251B', overflow: 'hidden' },
+  dataToggle: { flex: 1, minHeight: 36, justifyContent: 'center', alignItems: 'center', borderRadius: 8, borderWidth: 1, borderColor: C.border },
+  dataToggleOn: { borderColor: C.lime, backgroundColor: C.violet },
+  dataToggleText: { fontSize: 10, fontWeight: '600' },
+  averageMarker: { position: 'absolute', width: 42, height: 16, marginLeft: -21, marginTop: -8, borderRadius: 8, backgroundColor: C.lime, alignItems: 'center', justifyContent: 'center' },
+  averageMarkerText: { color: C.black, fontSize: 8, fontWeight: '700' },
+  networkLine: { position: 'absolute', height: 2, marginTop: -1, backgroundColor: C.violetSoft },
+  zoneGrid: { flexDirection: 'row', flexWrap: 'wrap', width: '100%', aspectRatio: 5 / 4, borderWidth: 1, borderColor: C.border },
+  zoneCell: { width: '20%', height: '25%', borderWidth: 0.5, borderColor: C.border, alignItems: 'center', justifyContent: 'center' },
+  zoneCount: { fontSize: 10, fontWeight: '600' },
 });
