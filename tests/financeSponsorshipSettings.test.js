@@ -111,3 +111,29 @@ test('club settings persist country and validate uploaded logo image data', asyn
   });
   assert.deepEqual([invalid.status, invalid.body.error], [400, 'BAD_CLUB_LOGO']);
 });
+
+test('only PUT /settings/club accepts bodies above 10000 bytes, with an 800000-byte ceiling', async () => {
+  const user = await newUser();
+  const pngBytes = Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), Buffer.alloc(9000)]);
+  const logoData = `data:image/png;base64,${pngBytes.toString('base64')}`;
+  const settings = await call('/settings/club', {
+    token: user.token,
+    method: 'PUT',
+    body: { logoData, padding: 'x'.repeat(12000) },
+  });
+  assert.equal(settings.status, 200);
+
+  const oversizedElsewhere = await call('/settings/club-name', {
+    token: user.token,
+    method: 'PUT',
+    body: { clubName: 'Large Body', padding: 'x'.repeat(12000) },
+  });
+  assert.deepEqual([oversizedElsewhere.status, oversizedElsewhere.body.error], [413, 'TOO_LARGE']);
+
+  const oversizedClubSettings = await call('/settings/club', {
+    token: user.token,
+    method: 'PUT',
+    body: { logoData, padding: 'x'.repeat(800000) },
+  });
+  assert.deepEqual([oversizedClubSettings.status, oversizedClubSettings.body.error], [413, 'TOO_LARGE']);
+});

@@ -15,15 +15,23 @@ const { talentPoints, squadCapacity, talentStatus, unlockTalent, resetTalents } 
 const { HttpError } = require('../src/db');
 const countryCodes = new Set(require('../../shared/countryCodes.json'));
 const countryDisplayNames = new Intl.DisplayNames(['en'], { type: 'region' });
-const MAX_BODY_SIZE = 800000;
+const MAX_BODY_SIZE = 10000;
+const CLUB_SETTINGS_BODY_SIZE = 800000;
 
-function readBody(req) {
+function bodySizeLimit(req) {
+  const pathname = new URL(req.url, 'http://localhost').pathname;
+  return req.method === 'PUT' && pathname === '/settings/club'
+    ? CLUB_SETTINGS_BODY_SIZE
+    : MAX_BODY_SIZE;
+}
+
+function readBody(req, limit) {
   return new Promise((resolve, reject) => {
     const chunks = [];
     let size = 0;
     req.on('data', (c) => {
       size += c.length;
-      if (size > MAX_BODY_SIZE) return reject(new HttpError(413, 'TOO_LARGE'));
+      if (size > limit) return reject(new HttpError(413, 'TOO_LARGE'));
       chunks.push(c);
     });
     req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
@@ -298,7 +306,7 @@ function createApp({ pool, now = () => new Date(), discordSecret = process.env.D
   return http.createServer(async (req, res) => {
     let out;
     try {
-      out = await route(req, await readBody(req));
+      out = await route(req, await readBody(req, bodySizeLimit(req)));
     } catch (err) {
       if (!(err instanceof HttpError)) console.error(err);
       out = err instanceof HttpError
