@@ -109,13 +109,17 @@ async function searchUsers(pool, query) {
   return { users: rows };
 }
 
-async function searchPlayers(pool, query) {
+async function searchPlayers(pool, adminUserId, query) {
   const pattern = searchTerm(query);
   const { rows } = await pool.query(
-    `SELECT p.id, p.name, p.position, p.ovr, c.name AS club_name, u.username
+    `SELECT p.id, p.name, p.position,
+            CASE WHEN c.user_id=$2 OR (r.scouted_percent=100 AND r.completed_at_utc IS NOT NULL)
+              THEN p.ovr ELSE NULL END AS ovr,
+            c.name AS club_name, u.username
        FROM players p LEFT JOIN clubs c ON c.id=p.club_id LEFT JOIN users u ON u.id=c.user_id
+       LEFT JOIN scouting_reports r ON r.user_id=$2 AND r.player_id=p.id
       WHERE p.name ILIKE $1 OR c.name ILIKE $1 OR u.username ILIKE $1
-      ORDER BY p.name LIMIT 50`, [pattern]);
+      ORDER BY p.name LIMIT 50`, [pattern, adminUserId]);
   return { players: rows };
 }
 
@@ -193,16 +197,20 @@ async function hiddenAbilities(pool, adminUserId, playerId, now) {
     await assertAdmin(db, adminUserId);
     const { rows } = await db.query(
       `SELECT p.id, p.name, p.position, p.ovr, p.attributes, c.name AS club_name,
-              h.consistency, h.important_matches, h.injury_proneness, h.dirtiness, h.versatility
+              h.consistency, h.important_matches, h.injury_proneness, h.dirtiness, h.versatility,
+              (c.user_id=$2 OR (r.scouted_percent=100 AND r.completed_at_utc IS NOT NULL)) AS fully_scouted
          FROM players p JOIN player_hidden h ON h.player_id=p.id
-         LEFT JOIN clubs c ON c.id=p.club_id WHERE p.id=$1`, [playerId]);
+         LEFT JOIN clubs c ON c.id=p.club_id
+         LEFT JOIN scouting_reports r ON r.user_id=$2 AND r.player_id=p.id
+        WHERE p.id=$1`, [playerId, adminUserId]);
     if (!rows.length) throw new HttpError(404, 'PLAYER_NOT_FOUND');
     const { id, name, position, ovr, attributes, club_name: clubName,
-      consistency, important_matches, injury_proneness, dirtiness, versatility } = rows[0];
+      consistency, important_matches, injury_proneness, dirtiness, versatility, fully_scouted: fullyScouted } = rows[0];
     await writeAudit(db, adminUserId, 'HIDDEN_ABILITIES_VIEWED', { targetPlayerId: id }, now);
     return {
-      playerId: id, name, position, ovr, attributes, clubName,
-      abilities: { consistency, important_matches, injury_proneness, dirtiness, versatility },
+      playerId: id, name, position, ovr: fullyScouted ? Number(ovr) : null,
+      attributes: fullyScouted ? attributes : null, clubName,
+      abilities: fullyScouted ? { consistency, important_matches, injury_proneness, dirtiness, versatility } : null,
     };
   });
 }

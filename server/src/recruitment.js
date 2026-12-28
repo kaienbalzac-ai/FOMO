@@ -55,7 +55,7 @@ function reportView(row) {
     age: Number(row.age),
     countryCode: row.country_code.trim(),
     position: row.position,
-    ovr: Number(row.ovr),
+    ovr: percent >= 100 ? Number(row.ovr) : null,
     morale: Number(row.morale),
     energy: Number(row.energy),
     potential: estimate(row.potential, percent),
@@ -131,7 +131,7 @@ async function getPlayerList(pool, userId, listingType, now = new Date()) {
   const { rows } = await pool.query(
     `SELECT ${PLAYER_SELECT}, m.asking_fee_cr AS "askingFeeCr",
             COALESCE(r.status, 'NOT_SCOUTED') AS "scoutStatus", r.scouted_percent AS "scoutedPercent",
-            r.finishes_at_utc AS "scoutingFinishesAt"
+            r.finishes_at_utc AS "scoutingFinishesAt", r.completed_at_utc AS "scoutedCompletedAt"
        FROM recruitment_market m
        JOIN players p ON p.id=m.player_id
        LEFT JOIN scouting_reports r ON r.user_id=$1 AND r.player_id=p.id
@@ -140,17 +140,23 @@ async function getPlayerList(pool, userId, listingType, now = new Date()) {
           OR ($2='TRANSFER_LIST' AND p.club_id IS NOT NULL AND p.club_id <> $3))
       ORDER BY p.ovr DESC, p.name`,
     [userId, listingType, club.id]);
-  return { players: rows.map((player) => ({
-    ...player,
-    age: Number(player.age),
-    countryCode: player.country_code.trim(),
-    ovr: Number(player.ovr),
-    potential: Number(player.potential),
-    morale: Number(player.morale),
-    energy: Number(player.energy),
-    wageCr: asNumber(player.wage_cr),
-    askingFeeCr: asNumber(player.askingFeeCr),
-  })) };
+  return { players: rows.map((player) => {
+    const fullyScouted = ['SCOUTED', 'SHORTLISTED', 'REJECTED'].includes(player.scoutStatus)
+      && Number(player.scoutedPercent) === 100 && player.scoutedCompletedAt !== null;
+    return {
+      ...player,
+      age: Number(player.age),
+      countryCode: player.country_code.trim(),
+      ovr: fullyScouted ? Number(player.ovr) : null,
+      potential: fullyScouted ? Number(player.potential) : null,
+      attributes: fullyScouted ? player.attributes : null,
+      scoutedPercent: player.scoutStatus === 'SCOUTING' ? null : player.scoutedPercent,
+      morale: Number(player.morale),
+      energy: Number(player.energy),
+      wageCr: asNumber(player.wage_cr),
+      askingFeeCr: asNumber(player.askingFeeCr),
+    };
+  }) };
 }
 
 async function getReports(pool, userId, now = new Date()) {

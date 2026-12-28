@@ -219,7 +219,9 @@ test('admin tools require a hidden role and safely grant rewards, inspect abilit
   assert.ok(foundUsers.body.users.some((user) => user.id === recipient.userId && user.club_name));
   const foundPlayers = await call('/admin/players?q=Club', { token: admin.token, method: 'GET' });
   assert.strictEqual(foundPlayers.status, 200);
-  assert.ok(foundPlayers.body.players.some((player) => player.username === recipient.username));
+  const foundRecipientPlayer = foundPlayers.body.players.find((player) => player.username === recipient.username);
+  assert.ok(foundRecipientPlayer);
+  assert.equal(foundRecipientPlayer.ovr, null);
   const beforeFunds = Number((await pool.query('SELECT club_balance_cash FROM clubs WHERE user_id=$1', [recipient.userId])).rows[0].club_balance_cash);
   const fundsPath = `/admin/users/${recipient.userId}/funds`;
   const injected = await call(fundsPath, { token: admin.token, key: 'funds-once', body: { amount: 5000, reason: 'Launch fund' } });
@@ -251,6 +253,26 @@ test('admin tools require a hidden role and safely grant rewards, inspect abilit
     'SELECT p.id FROM players p JOIN clubs c ON c.id=p.club_id WHERE c.user_id=$1 LIMIT 1', [recipient.userId])).rows[0];
   const hiddenBefore = (await pool.query('SELECT * FROM player_hidden WHERE player_id=$1', [player.id])).rows[0];
   assert.strictEqual((await call(`/admin/players/${player.id}/hidden-abilities`, { token: recipient.token, method: 'GET' })).status, 403);
+  const hiddenWhileUnscouted = await call(`/admin/players/${player.id}/hidden-abilities`, { token: admin.token, method: 'GET' });
+  assert.deepStrictEqual(
+    [hiddenWhileUnscouted.body.ovr, hiddenWhileUnscouted.body.attributes, hiddenWhileUnscouted.body.abilities],
+    [null, null, null],
+  );
+  const scout = (await pool.query(
+    `SELECT id FROM staff WHERE role='SCOUT' AND club_id=(SELECT id FROM clubs WHERE user_id=$1)`,
+    [admin.userId])).rows[0];
+  await pool.query(
+    `INSERT INTO recruitment_market(player_id, listing_type, asking_fee_cr)
+     VALUES ($1,'TRANSFER_LIST',1000) ON CONFLICT (player_id) DO UPDATE SET listing_type='TRANSFER_LIST', asking_fee_cr=1000`,
+    [player.id]);
+  const finishesAt = new Date(clock);
+  const startedAt = new Date(finishesAt.getTime() - 4 * 60 * 60 * 1000);
+  await pool.query(
+    `INSERT INTO scouting_reports(user_id, player_id, scout_id, duration_hours, scouted_percent, status,
+                                  started_at_utc, finishes_at_utc, completed_at_utc, updated_at_utc)
+     VALUES ($1,$2,$3,4,100,'SCOUTED',$4,$5,$5,$5)`,
+    [admin.userId, player.id, scout.id, startedAt, finishesAt]);
+
   const hidden = await call(`/admin/players/${player.id}/hidden-abilities`, { token: admin.token, method: 'GET' });
   assert.strictEqual(hidden.status, 200);
   assert.strictEqual(hidden.body.playerId, player.id);

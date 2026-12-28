@@ -67,7 +67,7 @@ function createApp({ pool, now = () => new Date(), discordSecret = process.env.D
     }
     if (path === 'GET /admin/players') {
       const query = new URL(req.url, 'http://localhost').searchParams.get('q');
-      return { status: 200, body: await admin.searchPlayers(pool, query) };
+      return { status: 200, body: await admin.searchPlayers(pool, me.userId, query) };
     }
     if (path === 'POST /admin/seasons') {
       const body = await admin.createFirstSeasonDraft(pool, me.userId, parse(raw).year, at);

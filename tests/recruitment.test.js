@@ -171,3 +171,37 @@ test('scouting reports unlock after their timer and a scout cannot take another 
     .find((item) => item.id === 'scout_weekly');
   assert.equal(mission.progress, 1);
 });
+
+test('unscouted market players expose no exact abilities or potential', async () => {
+  const user = await newUser();
+  const [playerId] = await seedFreeAgents();
+  const stored = (await pool.query(
+    'SELECT ovr, potential, attributes FROM players WHERE id=$1', [playerId])).rows[0];
+  const listed = (await call('/recruitment/players?type=FREE_AGENT', {
+    token: user.token, method: 'GET',
+  })).body.players.find((player) => player.id === playerId);
+  assert.deepEqual([listed.ovr, listed.potential, listed.attributes], [null, null, null]);
+
+  const scout = (await pool.query(
+    `SELECT id FROM staff WHERE club_id=(SELECT id FROM clubs WHERE user_id=$1) AND role='SCOUT'`, [user.userId])).rows[0];
+  const scouting = await call('/recruitment/scouting', {
+    token: user.token, body: { playerId, staffId: scout.id, durationHours: 2 },
+  });
+  clock = new Date(scouting.body.finishesAt);
+  const report = (await call('/recruitment/reports', { token: user.token, method: 'GET' })).body.reports[0];
+  assert.equal(report.ovr, null);
+  assert.ok(report.potential.min < report.potential.max);
+  assert.ok(Object.values(report.attributes).every((range) => range.min < range.max));
+  assert.deepEqual(stored.attributes, (await pool.query(
+    'SELECT attributes FROM players WHERE id=$1', [playerId])).rows[0].attributes);
+
+  const fullScout = await call('/recruitment/scouting', {
+    token: user.token, body: { playerId, staffId: scout.id, durationHours: 4 },
+  });
+  clock = new Date(fullScout.body.finishesAt);
+  const fullyScouted = (await call('/recruitment/players?type=FREE_AGENT', {
+    token: user.token, method: 'GET',
+  })).body.players.find((player) => player.id === playerId);
+  assert.deepEqual([fullyScouted.ovr, fullyScouted.potential, fullyScouted.attributes],
+    [Number(stored.ovr), Number(stored.potential), stored.attributes]);
+});
