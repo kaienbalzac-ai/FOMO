@@ -52,7 +52,7 @@ export default function App() {
     toastTimer.current = setTimeout(() => setToast(null), 3000);
   }, []);
 
-  const go = useCallback((name, params) => setRoute({ name, ...params }), []);
+  const go = useCallback((name, params) => setRoute({ name, ...params, from: route.name }), [route.name]);
 
   const api = useCallback(async (path, options) => {
     try {
@@ -106,10 +106,16 @@ export default function App() {
         <AppContext.Provider value={value}>
           {showBack ? (
             <View style={s.header}>
-              <Pressable accessibilityRole="button" accessibilityLabel="Back to homepage" onPress={() => go('home')} style={s.back}>
+              <Pressable accessibilityRole="button"
+                accessibilityLabel={route.name === 'squad' && route.from === 'home' ? 'Back to Club Hub' : 'Back to homepage'}
+                onPress={() => go('home')} style={s.back}>
                 <T style={s.backArrow}>‹</T>
               </Pressable>
-              <T style={s.headerTitle}>{route.name === 'squad' && route.tab === 'tactics' ? 'Formation' : SCREEN_TITLES[route.name] ?? ''}</T>
+              <T style={s.headerTitle}>
+                {route.name === 'squad' && route.from === 'home'
+                  ? 'Club Hub'
+                  : route.name === 'squad' && route.tab === 'tactics' ? 'Formation' : SCREEN_TITLES[route.name] ?? ''}
+              </T>
             </View>
           ) : null}
           <View style={s.body}>{screen}</View>
