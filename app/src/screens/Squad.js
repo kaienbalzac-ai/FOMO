@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useApp, useLoad } from '../context';
 import { errorText, num } from '../format';
 import { C } from '../theme';
@@ -22,6 +22,8 @@ function List({ players, onSaved }) {
   const [line, setLine] = useState('ALL');
   const [openPlayerId, setOpenPlayerId] = useState(null);
   const [taskOpen, setTaskOpen] = useState(false);
+  const [confirmReleasePlayer, setConfirmReleasePlayer] = useState(null);
+  const [releasing, setReleasing] = useState(false);
   const [now, setNow] = useState(Date.now());
   const { api, notify } = useApp();
   const shown = line === 'ALL' ? players : players.filter((p) => LINES[line].includes(p.position));
@@ -44,24 +46,22 @@ function List({ players, onSaved }) {
     }
   };
 
-  const release = (player) => {
-    Alert.alert('Release player?', `Release ${player.name} from your squad? They will become a free agent.`, [
-      { text: 'Cancel', style: 'cancel' },
-      {
-        text: 'Release player',
-        style: 'destructive',
-        onPress: async () => {
-          try {
-            await api(`/squad/players/${player.id}/release`);
-            notify(`${player.name} released.`);
-            setOpenPlayerId(null);
-            await onSaved();
-          } catch (error) {
-            notify(errorText(error.code));
-          }
-        },
-      },
-    ]);
+  const release = (player) => setConfirmReleasePlayer(player);
+
+  const confirmRelease = async () => {
+    if (!confirmReleasePlayer || releasing) return;
+    setReleasing(true);
+    try {
+      await api(`/squad/players/${confirmReleasePlayer.id}/release`, { method: 'POST' });
+      notify(`${confirmReleasePlayer.name} released.`);
+      setConfirmReleasePlayer(null);
+      setOpenPlayerId(null);
+      await onSaved();
+    } catch (error) {
+      notify(errorText(error.code));
+    } finally {
+      setReleasing(false);
+    }
   };
 
   return (
@@ -89,6 +89,17 @@ function List({ players, onSaved }) {
       ))}
       {openPlayerId ? <PlayerProfileModal playerId={openPlayerId} onClose={() => setOpenPlayerId(null)} onRelease={release} /> : null}
       <TaskModal visible={taskOpen} players={players} onClose={() => setTaskOpen(false)} onStart={assign} />
+      <Modal transparent visible={Boolean(confirmReleasePlayer)} animationType="fade"
+        onRequestClose={() => { if (!releasing) setConfirmReleasePlayer(null); }}>
+        <View style={s.profileScrim}>
+          <View style={s.profileModal}>
+            <T style={{ fontSize: 18, fontWeight: '700' }}>Release player?</T>
+            <Muted>{confirmReleasePlayer ? `Release ${confirmReleasePlayer.name} from your squad? They will become a free agent.` : ''}</Muted>
+            <Button label={releasing ? 'RELEASING…' : 'RELEASE PLAYER'} onPress={confirmRelease} disabled={releasing} />
+            <Button label="CANCEL" kind="quiet" onPress={() => setConfirmReleasePlayer(null)} disabled={releasing} />
+          </View>
+        </View>
+      </Modal>
     </>
   );
 }

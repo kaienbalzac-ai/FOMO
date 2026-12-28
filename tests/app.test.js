@@ -18,6 +18,13 @@ test('app: formatting', async () => {
   assert.strictEqual(f.rewardText({ cr: 200000, freezes: 1 }), '200,000 CR + 1 freeze');
 });
 
+test('squad release uses a web-compatible confirmation and explicitly posts', () => {
+  const source = fs.readFileSync(path.join(__dirname, '../app/src/screens/Squad.js'), 'utf8');
+  assert.match(source, /<Modal\b/);
+  assert.doesNotMatch(source, /Alert\.alert/);
+  assert.match(source, /api\(`\/squad\/players\/\$\{confirmReleasePlayer\.id\}\/release`,\s*\{\s*method:\s*'POST'\s*\}\)/);
+});
+
 test('app: live state tracks substitutions, red cards, strategy and cooldown', async () => {
   const s = await load('liveState.js');
   const player = (id, starter) => ({ id, name: id, position: 'CM', starter });
