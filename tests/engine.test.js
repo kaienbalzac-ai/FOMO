@@ -106,6 +106,18 @@ test('scoring stays in a football-like range', () => {
   assert.ok(goals / 150 > 1.8 && goals / 150 < 3.5, String(goals / 150));
 });
 
+test('approved shot-rate tuning averages 2.6 goals over 1,000 matches', () => {
+  let goals = 0, shots = 0;
+  for (let i = 0; i < 1000; i++) {
+    const result = createMatch(setup(500 + i)).run();
+    goals += result.score.home + result.score.away;
+    shots += result.stats.home.shots + result.stats.away.shots;
+  }
+  const averageGoals = goals / 1000, averageShots = shots / 1000;
+  console.log(`1,000-match average: ${averageGoals.toFixed(3)} goals, ${averageShots.toFixed(3)} shots`);
+  assert.ok(averageGoals >= 2.55 && averageGoals <= 2.65, `average goals ${averageGoals}`);
+});
+
 test('bot lineup picks the best eligible players and a keeper', () => {
   const a = team('x'), b = team('y', { boost: 15 });
   const all = [...a.starters, ...a.bench, ...b.starters, ...b.bench];

@@ -920,7 +920,7 @@
         }
       },
       "tweakCooldownSeconds": 60,
-      "shotRate": 0.8,
+      "shotRate": 0.73,
       "foulRate": 0.2,
       "saveBase": 0.69,
       "shotSpread": 2.8,
