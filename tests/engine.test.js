@@ -115,6 +115,18 @@ test('scoring stays in a football-like range', () => {
   assert.ok(goals / 150 > 1.8 && goals / 150 < 3.5, String(goals / 150));
 });
 
+test('match simulation averages about 2.6 goals over 1000 matches', () => {
+  let goals = 0, shots = 0;
+  for (let i = 0; i < 1000; i += 1) {
+    const result = createMatch(setup(10000 + i)).run();
+    goals += result.score.home + result.score.away;
+    shots += result.stats.home.shots + result.stats.away.shots;
+  }
+  const averages = { matches: 1000, goals: goals / 1000, shots: shots / 1000 };
+  assert.ok(averages.goals >= 2.4 && averages.goals <= 2.8, JSON.stringify(averages));
+  assert.ok(averages.shots > 10 && averages.shots < 50, JSON.stringify(averages));
+});
+
 test('match data hub samples both phases, zones, passing links and losses', () => {
   const result = createMatch(setup(808)).run();
   const hub = result.dataHub;
@@ -364,7 +376,7 @@ test('opposition marking changes defensive movement and corner roles survive a s
   const markedDefender = markedMatch.snapshot().players.find((player) => player.id === defender.id);
   assert.ok(Math.hypot(baselineDefender.x - markedDefender.x, baselineDefender.y - markedDefender.y) > 1);
 
-  const cornerSetup = setup(8900);
+  const cornerSetup = setup(8803);
   const outgoing = cornerSetup.home.starters.find((player) => player.position === 'ST');
   const incoming = cornerSetup.home.bench.find((player) => player.position !== 'GK');
   const cornerMatch = createMatch(cornerSetup);

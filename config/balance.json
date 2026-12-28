@@ -1202,7 +1202,7 @@
         }
       },
       "tweakCooldownSeconds": 60,
-      "shotRate": 0.65,
+      "shotRate": 0.42,
       "cornerRate": 0.22,
       "cornerHeaderChance": 0.35,
       "foulRate": 0.2,
