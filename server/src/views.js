@@ -650,6 +650,30 @@ async function matchDataHubView(db, userId, fixtureId) {
   return { fixtureId: String(fixtureId), dataHub: match.data_hub };
 }
 
+// Everything the report page draws, for a manager who played in the match
+async function matchReportView(db, userId, fixtureId) {
+  const [match] = await rows(db,
+    `SELECT ${TIE_COLUMNS}, f.competition, m.data_hub, h.user_id AS home_user
+       FROM fixtures f ${TIE_JOINS}
+      WHERE f.id=$1 AND (h.user_id=$2 OR a.user_id=$2)`,
+    [fixtureId, userId]);
+  if (!match) throw new HttpError(404, 'MATCH_NOT_FOUND');
+  if (match.status !== 'FINISHED') throw new HttpError(409, 'MATCH_NOT_FINISHED');
+  const people = await rows(db,
+    `SELECT l.club_id, l.is_starter, p.id, p.name, p.position
+       FROM match_lineups l JOIN players p ON p.id=l.player_id WHERE l.fixture_id=$1 ORDER BY p.id`, [fixtureId]);
+  const lineup = (clubId) => people.filter((p) => p.club_id === clubId)
+    .map((p) => ({ id: p.id, name: p.name, position: p.position, starter: p.is_starter }));
+  const { score, penalties, kickoffUtc } = tie(match, null);
+  return {
+    fixtureId: String(fixtureId), competition: match.competition, kickoffUtc, score, penalties,
+    yourSide: match.home_user === userId ? 'home' : 'away',
+    clubs: { home: match.home_name, away: match.away_name },
+    lineups: { home: lineup(match.home_club_id), away: lineup(match.away_club_id) },
+    dataHub: match.data_hub,
+  };
+}
+
 // The three lines on the Home competitions card
 async function competitionsSummary(db, userId, now) {
   const league = await leagueView(db, userId, now);
@@ -664,5 +688,5 @@ async function competitionsSummary(db, userId, now) {
 
 module.exports = {
   grade, homeStatus, squadView, playerProfile, lineupView, tacticsView, tacticsMetadata,
-  leagueView, cupView, ulcView, resultsView, matchDataHubView, competitionsSummary,
+  leagueView, cupView, ulcView, resultsView, matchDataHubView, matchReportView, competitionsSummary,
 };

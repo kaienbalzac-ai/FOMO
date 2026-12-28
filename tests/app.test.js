@@ -181,3 +181,60 @@ test('web preview: serves its files and never anything outside them', async () =
   server.close();
   fs.rmSync(tmp, { recursive: true });
 });
+
+test('app: the match report adds up, names the best player and skips goals ruled out', async () => {
+  const r = await load('matchReport.js');
+  const { createMatch } = require('../engine/match');
+  const { setup } = require('../scripts/fixtures');
+  const people = (t) => [...t.starters, ...t.bench].map((p) => ({ id: p.id, name: p.name ?? p.id, position: p.position }));
+  for (let seed = 1; seed < 9; seed++) {
+    const s = setup(seed), result = createMatch(s).run(), hub = result.dataHub;
+    const lineups = { home: people(s.home), away: people(s.away) };
+    const lines = r.statLines(hub);
+    assert.strictEqual(parseInt(lines[0].home, 10) + parseInt(lines[0].away, 10), 100);
+    assert.ok(lines.every((x) => x.share >= 0 && x.share <= 100));
+    assert.ok(r.momentumBars(hub).length >= 18 && r.momentumBars(hub).every((b) => Math.abs(b.value) <= 100));
+    const best = r.playerOfTheMatch(hub, lineups);
+    assert.ok(hub.players.every((p) => p.rating === null || p.rating <= best.rating));
+    assert.strictEqual(r.storyLines(hub, lineups).filter((x) => x.icon === '⚽').length, result.score.home + result.score.away);
+    assert.ok(r.headline(result.score, hub, { home: 'A', away: 'B' }).length > 10);
+  }
+  assert.deepStrictEqual([r.isStruggling(null), r.isStruggling(undefined), r.isStruggling(6), r.isStruggling(7)], [false, false, true, false]);
+  assert.deepStrictEqual([r.statLines({ players: [] }), r.momentumBars({}), r.headline({ home: 0, away: 0 }, {}, {})], [[], [], null]); // older matches
+});
+
+test('app: shape warnings find open sides, missing midfields and shared space, and stay quiet for ready shapes', async () => {
+  const { gridPhase, shapeWarnings, shapeMoves, toGrid } = await load('lineupHelp.js');
+  const { formation } = require('../shared/tactics');
+  const make = (cells) => gridPhase({}, new Map([['GK', 'gk'], ...cells.map((c, i) => [c, `p${i}`])]));
+  const ready = (id) => toGrid({ formationId: id, slots: formation(id).slots.map(([slotId, , x, y]) => ({ slotId, playerId: slotId, x, y })) });
+  for (const id of ['4-3-3', '4-4-2', '4-2-3-1']) assert.deepStrictEqual(shapeWarnings(ready(id), ready(id)), [], id);
+  const narrow = make(['DCL', 'DC', 'DCR', 'DMCL', 'DMC', 'DMCR', 'MCL', 'MC', 'MCR', 'STC']);
+  const texts = shapeWarnings(narrow, narrow).map((w) => w.text);
+  assert.ok(texts.includes('The left side is open when you defend.') && texts.includes('The right side is open when you defend.'));
+  assert.ok(texts.some((t) => /4 players stand in one line/.test(t)));
+  const noMidfield = make(['DL', 'DCL', 'DC', 'DCR', 'DR', 'AML', 'AMCL', 'AMCR', 'AMR', 'STC']);
+  assert.ok(shapeWarnings(noMidfield, noMidfield).some((w) => w.level === 'BAD' && /Too few midfielders/.test(w.text)));
+  assert.ok(shapeWarnings(noMidfield, noMidfield, (id) => (id === 'p5' ? 'INSIDE_FORWARD' : null)).some((w) => w.text === "p5 cuts inside into p6's space."));
+  assert.deepStrictEqual(shapeMoves(narrow, narrow), []);
+});
+
+test('app: commentary covers every public event, keeps the running score and reports real pressure', async () => {
+  const { commentary } = await load('commentary.js');
+  const { createMatch } = require('../engine/match');
+  const { setup } = require('../scripts/fixtures');
+  const people = (t) => [...t.starters, ...t.bench].map((p) => ({ id: p.id, name: `N${p.id}`, position: p.position }));
+  const quiet = new Set(['SHOT', 'CORNER_TAKEN', 'INPUT_REJECTED']);
+  for (let seed = 1; seed < 9; seed++) {
+    const s = setup(seed), match = createMatch({ ...s, knockout: true });
+    match.submit('home', { type: 'PLAYER_ORDER', player: s.home.starters[5].id, value: 'TAKE_RISKS' });
+    match.submit('home', { type: 'TWEAK', value: 'GO_NARROWER' });
+    const { events, dataHub, score } = match.run();
+    const lines = commentary({ events, dataHub, minute: 90, clubs: { home: 'Reds', away: 'Blues' }, lineups: { home: people(s.home), away: people(s.away) } });
+    for (const e of events) assert.ok(quiet.has(e.type) || lines.some((x) => x.key === `e${e.seq}`), e.type);
+    assert.ok(lines.every((x) => !/undefined|null|the player|a team-mate/.test(x.text)), lines.map((x) => x.text).join('\n'));
+    assert.strictEqual(lines.find((x) => /^Full time/.test(x.text)).text, `Full time! Reds ${score.home}, Blues ${score.away}.`);
+    assert.ok(lines.some((x) => x.key.startsWith('m')));
+    assert.ok(lines.every((x, i) => !i || lines[i - 1].minute >= x.minute));
+  }
+});

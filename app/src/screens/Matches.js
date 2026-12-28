@@ -4,6 +4,7 @@ import { useApp, useLoad, useNow } from '../context';
 import { countdown, errorText, localKickoff, when } from '../format';
 import { C } from '../theme';
 import { Button, Card, Empty, Field, Muted, Row, Screen, T, Tabs, Title, Waiting } from '../ui';
+import { SavedReport } from './MatchReport';
 
 const DAYS = [['asap', 'ASAP'], ['0', 'TODAY'], ['1', 'TMRW'], ['2', '+2 D'], ['3', '+3 D'], ['7', '+7 D']];
 const label = { fontWeight: '600' };
@@ -108,6 +109,7 @@ const BADGE = { PENDING: ['WAITING', C.violetSoft], DECLINED: ['DECLINED', C.red
 function Friendly({ f, delay, reload }) {
   const { api, go, notify } = useApp();
   const [editing, setEditing] = useState(false);
+  const [report, setReport] = useState(false);
   const [busy, setBusy] = useState(false);
   const act = async (action, body, done) => {
     setBusy(true);
@@ -133,6 +135,8 @@ function Friendly({ f, delay, reload }) {
       </Row>
       <Muted>{f.kickoffUtc ? when(f.kickoffUtc) : `Kickoff ${delay} minutes after it is accepted`}</Muted>
       {live ? <Button label="WATCH LIVE" onPress={() => go('live', { fixtureId: f.fixtureId, tab: 'friendly' })} /> : null}
+      {f.status === 'COMPLETED' ? <Button label="MATCH REPORT" kind="quiet" onPress={() => setReport(true)} /> : null}
+      {report ? <SavedReport fixtureId={f.fixtureId} onClose={() => setReport(false)} /> : null}
       {open && editing ? (
         <KickoffForm submitLabel="SEND NEW TIME" delay={delay} busy={busy} onClose={() => setEditing(false)}
           onSubmit={(kickoffUtc) => act('schedule', { kickoffUtc }, f.opponent.isBot ? 'Kickoff changed.' : 'New time sent. The other club must accept it.')} />

@@ -136,6 +136,9 @@ test('friendly: playing it saves the score and changes nothing else', async () =
   const replayed = await replayFixture(pool, match.fixtureId);
   assert.deepStrictEqual(replayed.score, match.score);
   assert.strictEqual((await call(a, 'GET', `/matches/${match.fixtureId}/data-hub`)).status, 200);
+  const report = (await call(b, 'GET', `/matches/${match.fixtureId}/report`)).body;
+  assert.deepStrictEqual([report.score, report.lineups.home.filter((p) => p.starter).length], [match.score, 11]);
+  assert.ok(report.dataHub.teamStats && report.lineups.away.every((p) => p.name));
 });
 
 test('friendly: decline, cancel and unanswered challenges leave no fixture', async () => {

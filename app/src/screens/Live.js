@@ -1,14 +1,17 @@
-import { useEffect, useState } from 'react';
-import { Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { useEffect, useRef, useState } from 'react';
+import { Animated, Modal, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useApp, useLoad } from '../context';
+import { commentary } from '../commentary';
 import { errorText, num } from '../format';
 import {
-  MAX_SUBS, clockText, cooldownLeft, currentMentality, currentStrategy, latestLine, teamSheet, varText,
+  MAX_SUBS, activeOrder, clockText, cooldownLeft, currentMentality, currentStrategy, teamSheet, varText,
 } from '../liveState';
 import { FIT_COLOR, rankReplacements } from '../lineupHelp';
+import { isStruggling, ratingColor } from '../matchReport';
 import { C } from '../theme';
 import { useLiveMatch } from '../useLiveMatch';
 import { Button, Card, Muted, Row, Screen, T, Tabs, Title, Waiting } from '../ui';
+import { MatchReport } from './MatchReport';
 
 const STRATEGIES = ['DEFENSIVE', 'BALANCED', 'ATTACKING', 'OVERLOAD'];
 const MENTALITIES = ['VERY_DEFENSIVE', 'DEFENSIVE', 'BALANCED', 'ATTACKING', 'VERY_ATTACKING'];
@@ -20,23 +23,121 @@ const BOX_FOCUS = [
   ['BOX_NEAR_POST', 'NEAR POST'], ['BOX_FAR_POST', 'FAR POST'],
   ['BOX_CENTRAL', 'CENTRAL'], ['BOX_LATE_RUNS', 'LATE RUNS'],
 ];
-const at = (x, y, size) => ({ position: 'absolute', left: `${(x / 105) * 100}%`, top: `${(y / 68) * 100}%`, width: size, height: size, marginLeft: -size / 2, marginTop: -size / 2, borderRadius: size / 2 });
+const YELLOW = '#FACC15';
+const disc = (size) => ({ position: 'absolute', left: -size / 2, top: -size / 2, width: size, height: size, borderRadius: size / 2 });
+const FRAME_MS = 100; // the server sends ten positions a second
 
-// Positions arrive 10 times a second. Your side is lime.
-function Pitch({ frame, mine, onPick }) {
+// Glides from one position to the next, so the dots do not jump
+function Mover({ x, y, area, children }) {
+  const to = { x: x / 105 * area.width, y: y / 68 * area.height };
+  const place = useRef(null);
+  place.current ??= new Animated.ValueXY(to);
+  useEffect(() => {
+    const move = Animated.timing(place.current, { toValue: { x: to.x, y: to.y }, duration: FRAME_MS, easing: (t) => t, useNativeDriver: Platform.OS !== 'web' });
+    move.start();
+    return () => move.stop();
+  }, [to.x, to.y]);
+  return <Animated.View style={{ position: 'absolute', left: 0, top: 0, width: 0, height: 0, transform: place.current.getTranslateTransform() }}>{children}</Animated.View>;
+}
+
+// Your side is lime, or yellow when a player is struggling. The small bar is his energy.
+function Pitch({ frame, mine, onPick, live, ordered }) {
+  const [area, setArea] = useState(null);
+  const own = (p) => p.side === mine;
+  const color = (p) => (isStruggling(live?.get(p.id)?.rating) ? YELLOW : C.lime);
+  const energy = (p) => live?.get(p.id)?.energy ?? null;
   return (
-    <View style={s.pitch} accessibilityLabel="2D pitch with both teams and the ball">
+    <View style={s.pitch} onLayout={(e) => setArea(e.nativeEvent.layout)} accessibilityLabel="2D pitch with both teams and the ball">
       <View style={[s.mark, { left: '50%', top: 0, bottom: 0, width: 1 }]} />
       <View style={[s.circle]} />
       <View style={[s.box, { left: 0 }]} /><View style={[s.box, { right: 0 }]} />
-      {frame?.players.map((p) => (
-        <View key={p.id} style={[at(p.x, p.y, 12), p.side === mine ? { backgroundColor: C.lime } : { backgroundColor: C.violetSoft, borderWidth: 2, borderColor: C.white }]} />
-      ))}
-      {onPick ? frame?.players.filter((p) => p.side === mine).map((p) => (
-        <Pressable key={`tap-${p.id}`} accessibilityRole="button" accessibilityLabel="Replace this player" onPress={() => onPick(p.id)} style={at(p.x, p.y, 34)} />
+      {area && frame ? [...frame.players].sort((a, b) => own(a) - own(b)).map((p) => (
+        <Mover key={p.id} x={p.x} y={p.y} area={area}>
+          <View style={[disc(12), own(p) ? { backgroundColor: color(p), ...(ordered?.(p.id) && { borderWidth: 3, borderColor: C.violet }) }
+            : { backgroundColor: C.violetSoft, borderWidth: 2, borderColor: C.white }]} />
+          {own(p) && energy(p) !== null ? (
+            <View pointerEvents="none" style={s.energy}><View style={{ height: 3, width: `${energy(p)}%`, backgroundColor: energy(p) < 35 ? C.redSoft : C.white }} /></View>
+          ) : null}
+          {own(p) && onPick ? <Pressable accessibilityRole="button" accessibilityLabel="Give this player an order or replace him" onPress={() => onPick(p.id)} style={disc(34)} /> : null}
+        </Mover>
       )) : null}
-      {frame ? <View pointerEvents="none" style={[at(frame.ball.x, frame.ball.y, 8 + Math.min(frame.ball.z, 4)), { backgroundColor: C.white }]} /> : null}
+      {area && frame ? (
+        <Mover x={frame.ball.x} y={frame.ball.y} area={area}><View pointerEvents="none" style={[disc(8 + Math.min(frame.ball.z, 4)), { backgroundColor: C.white }]} /></Mover>
+      ) : null}
     </View>
+  );
+}
+
+// What is happening, in words. Newest first.
+function Commentary({ state }) {
+  const [all, setAll] = useState(false);
+  const lines = commentary(state);
+  if (!lines.length) return null;
+  return (
+    <Card style={{ gap: 0 }}>
+      <Row style={{ justifyContent: 'space-between' }}>
+        <T style={{ fontWeight: '700', fontSize: 13 }}>Commentary</T>
+        {lines.length > 4 ? (
+          <Pressable accessibilityRole="button" onPress={() => setAll(!all)} style={{ minHeight: 40, justifyContent: 'center' }}><T style={{ color: C.violetSoft }}>{all ? 'Show less' : 'Show all'}</T></Pressable>
+        ) : null}
+      </Row>
+      <View accessibilityLiveRegion="polite">
+        {(all ? lines : lines.slice(0, 4)).map((x, i) => (
+          <Row key={x.key} style={[s.line, x.big && { borderLeftWidth: 3, borderLeftColor: !x.side ? C.white : x.side === (state.side ?? 'home') ? C.lime : C.violetSoft, paddingLeft: 6 }]}>
+            <T style={{ width: 30, fontSize: 12, color: C.muted }}>{x.minute}'</T>
+            <T style={{ flex: 1, fontSize: 13, color: x.yours ? C.violetSoft : i ? '#D4D4D8' : C.white, fontWeight: x.big ? '700' : i ? '400' : '600' }}>{x.text}</T>
+          </Row>
+        ))}
+      </View>
+    </Card>
+  );
+}
+
+const ORDERS = [
+  ['PRESS_HARD', 'Press hard', 'Wins the ball more', 'Fouls more, tires faster'],
+  ['TAKE_RISKS', 'Take risks', 'More shots and forward passes', 'Loses the ball more'],
+  ['KEEP_SIMPLE', 'Keep it simple', 'Safer passing', 'Creates less'],
+];
+
+// Tap a player: how he is doing, one order for a short spell, or take him off
+function PlayerSheet({ state, playerId, send, canSub, onReplace, onClose }) {
+  const player = state.lineups[state.side].find((p) => p.id === playerId);
+  const d = state.dataHub?.players.find((p) => p.playerId === playerId);
+  const order = activeOrder(state, playerId);
+  const keeper = player.position === 'GK';
+  return (
+    <Modal transparent visible animationType="slide" onRequestClose={onClose}>
+      <View style={{ flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,0.6)' }}>
+        <View style={s.sheet}>
+          <Row>
+            <T style={{ fontWeight: '700' }}>{player.position}</T>
+            <T style={{ flex: 1, fontWeight: '700', fontSize: 16 }} numberOfLines={1}>{player.name}</T>
+            {typeof d?.rating === 'number' ? <T style={{ fontWeight: '800', fontSize: 22, color: ratingColor(d.rating) }}>{d.rating.toFixed(1)}</T> : null}
+          </Row>
+          {d ? (
+            <>
+              <Muted>{d.energy === null ? '' : `⚡ ${d.energy}% · `}{d.passesCompleted}/{d.passesAttempted} passes · {d.shots} shot{d.shots === 1 ? '' : 's'} · {d.tackles} tackle{d.tackles === 1 ? '' : 's'}</Muted>
+              {isStruggling(d.rating) ? <T style={{ color: YELLOW, fontWeight: '600' }}>He is struggling. An order or a change may help.</T> : null}
+            </>
+          ) : null}
+          {keeper ? <Muted>The goalkeeper does not take orders.</Muted> : ORDERS.map(([value, name, good, bad]) => {
+            const on = order?.value === value;
+            return (
+              <Pressable key={value} accessibilityRole="button" accessibilityState={{ selected: on }}
+                onPress={() => { send({ type: 'PLAYER_ORDER', player: playerId, value }); onClose(); }} style={[s.order, on && s.controlOn]}>
+                <Row style={{ justifyContent: 'space-between' }}><T style={{ fontWeight: '700' }}>{name}</T>{on ? <T style={{ color: C.lime }}>{order.left}s</T> : null}</Row>
+                <T style={{ fontSize: 12, color: C.lime }}>▲ {good}</T><T style={{ fontSize: 12, color: YELLOW }}>▼ {bad}</T>
+              </Pressable>
+            );
+          })}
+          {keeper ? null : <Muted>An order lasts 40 seconds. Three players can have one at a time.</Muted>}
+          <Row>
+            <View style={{ flex: 1 }}><Button label="CLOSE" kind="quiet" onPress={onClose} /></View>
+            <View style={{ flex: 1 }}><Button label="REPLACE" disabled={!canSub} onPress={onReplace} /></View>
+          </Row>
+        </View>
+      </View>
+    </Modal>
   );
 }
 
@@ -283,6 +384,7 @@ function DataHub({ state }) {
 export default function Live({ fixtureId }) {
   const { token, go } = useApp();
   const { state, send, dispatch } = useLiveMatch(token, fixtureId);
+  const [picked, setPicked] = useState(null); // the player whose sheet is open
   const [subs, setSubs] = useState(null); // { out } while the substitution sheet is open
 
   useEffect(() => {
@@ -301,6 +403,9 @@ export default function Live({ fixtureId }) {
   const review = varText(state);
   const used = state.side ? teamSheet(state, state.side).subs : 0;
   const canSub = !!state.side && !state.over && used < MAX_SUBS;
+  const playing = !!state.side && !state.over;
+  const live = playing && state.dataHub ? new Map(state.dataHub.players.map((p) => [p.playerId, p])) : null;
+  const onPitch = playing && picked && teamSheet(state, state.side).pitch.some((p) => p.id === picked);
   return (
     <Screen>
       <Row style={{ justifyContent: 'center' }}>
@@ -314,18 +419,22 @@ export default function Live({ fixtureId }) {
       <T style={{ textAlign: 'center', color: C.muted }}>{clockText(state.phase, state.minute)}</T>
       {state.connection === 'LOST' ? <T style={s.banner}>Connection lost. Rejoining; your tactics stay.</T> : null}
       {review ? <T style={s.banner} accessibilityLiveRegion="assertive">{review}</T> : null}
-      <Pitch frame={state.frame} mine={state.side ?? 'home'} onPick={canSub ? (out) => setSubs({ out }) : null} />
+      <Pitch frame={state.frame} mine={state.side ?? 'home'} live={live} ordered={(id) => activeOrder(state, id)} onPick={playing ? setPicked : null} />
       {state.side && !state.over ? (
         <Row style={{ justifyContent: 'center' }}>
           {Array.from({ length: MAX_SUBS }, (_, i) => <T key={i} style={{ color: i < MAX_SUBS - used ? C.lime : C.line, fontWeight: '700' }}>⇄</T>)}
-          <Muted>{canSub ? 'Tap one of your players to replace him' : 'No substitutions left'}</Muted>
+          <Muted>Tap a player for orders or a change</Muted>
         </Row>
       ) : null}
+      {onPitch ? (
+        <PlayerSheet state={state} playerId={picked} send={send} canSub={canSub} onClose={() => setPicked(null)}
+          onReplace={() => { setSubs({ out: picked }); setPicked(null); }} />
+      ) : null}
       {subs && canSub ? <Subs state={state} send={send} firstOut={subs.out} onClose={() => setSubs(null)} /> : null}
-      {latestLine(state) ? <T style={s.event}>{latestLine(state)}</T> : null}
+      <Commentary state={state} />
       {state.notice ? <T style={{ textAlign: 'center', color: C.redSoft }}>{errorText(state.notice)}</T> : null}
+      {state.over ? <><FullTime state={state} /><MatchReport hub={state.dataHub} lineups={state.lineups} clubs={state.clubs} score={state.score} yourSide={state.side} /></> : state.side ? <Controls state={state} send={send} onSubs={() => setSubs({ out: null })} /> : <Muted>You are watching. Only the two managers can change tactics.</Muted>}
       <DataHub state={state} />
-      {state.over ? <FullTime state={state} /> : state.side ? <Controls state={state} send={send} onSubs={() => setSubs({ out: null })} /> : <Muted>You are watching. Only the two managers can change tactics.</Muted>}
     </Screen>
   );
 }
@@ -339,7 +448,8 @@ const s = StyleSheet.create({
   club: { flex: 1, fontSize: 13, fontWeight: '600' },
   score: { fontSize: 40, fontWeight: '700' },
   banner: { borderWidth: 1, borderColor: C.red, borderRadius: 10, backgroundColor: C.charcoal, padding: 10, textAlign: 'center', fontWeight: '600', color: C.redSoft },
-  event: { borderWidth: 1, borderColor: C.border, borderRadius: 10, padding: 10, textAlign: 'center', fontSize: 13 },
+  energy: { position: 'absolute', left: -8, top: 8, width: 16, height: 3, borderRadius: 2, overflow: 'hidden', backgroundColor: C.black },
+  line: { minHeight: 30, alignItems: 'flex-start', paddingVertical: 5 },
   control: { flex: 1, minHeight: 48, borderRadius: 8, borderWidth: 2, borderColor: C.border, backgroundColor: C.charcoal, alignItems: 'center', justifyContent: 'center' },
   controlOn: { backgroundColor: C.violet, borderColor: C.lime },
   tweak: { borderRadius: 999, borderColor: C.violet },
@@ -347,6 +457,7 @@ const s = StyleSheet.create({
   touchlineControl: { minWidth: 92, minHeight: 44, paddingHorizontal: 10, borderRadius: 999, borderWidth: 2, backgroundColor: C.charcoal, alignItems: 'center', justifyContent: 'center' },
   controlText: { fontSize: 10, fontWeight: '600', textAlign: 'center' },
   sheet: { maxHeight: '80%', backgroundColor: C.charcoal, borderTopLeftRadius: 16, borderTopRightRadius: 16, padding: 16, gap: 8 },
+  order: { borderRadius: 10, borderWidth: 2, borderColor: C.border, padding: 10, gap: 2 },
   sheetRow: { flexDirection: 'row', gap: 8, minHeight: 50, alignItems: 'center', paddingHorizontal: 6, borderRadius: 8, borderBottomWidth: 1, borderBottomColor: C.border },
   sheetRowOn: { backgroundColor: '#2B1B4D' },
   result: { gap: 8 },

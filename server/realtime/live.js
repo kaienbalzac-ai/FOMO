@@ -14,7 +14,7 @@ const ws = require('./ws');
 const HZ = config.match.tickHz;
 const FRAME_EVERY = Math.round(HZ / config.live.framesPerSecond);
 const DATA_HUB_EVERY = HZ * 5;
-const PRIVATE = new Set(['STRATEGY', 'MENTALITY', 'TWEAK', 'INPUT_REJECTED']); // only the owner sees these
+const PRIVATE = new Set(['STRATEGY', 'MENTALITY', 'TWEAK', 'PLAYER_ORDER', 'INPUT_REJECTED']); // only the owner sees these
 const round = (v) => Math.round(v * 10) / 10;
 
 function createLive({ pool, now = () => new Date(), owner = crypto.randomUUID(), log = console.error }) {
@@ -60,7 +60,8 @@ function createLive({ pool, now = () => new Date(), owner = crypto.randomUUID(),
         players: snap.players.map((p) => ({ id: p.id, side: p.side, x: round(p.x), y: round(p.y) })),
       };
     }
-    const dataHubUpdated = snap.tick % DATA_HUB_EVERY === 0 || m.done;
+    // Held during a VAR check too: its goals and ratings would give the verdict away
+    const dataHubUpdated = (snap.tick % DATA_HUB_EVERY === 0 && !reviewing) || m.done;
     if (dataHubUpdated) m.dataHub = m.engine.dataHub();
     const msg = {
       type: 'FRAME', fixtureId: String(m.fixture.id), ...m.frame, phase: snap.phase, minute: snap.minute, score: { ...m.score },
@@ -203,7 +204,8 @@ function createLive({ pool, now = () => new Date(), owner = crypto.randomUUID(),
     let entry;
     try {
       // Copy only known fields into the log
-      const clean = cmd?.type === 'SUB' ? { type: 'SUB', out: String(cmd.out), in: String(cmd.in) } : { type: cmd?.type, value: cmd?.value };
+      const clean = cmd?.type === 'SUB' ? { type: 'SUB', out: String(cmd.out), in: String(cmd.in) }
+        : cmd?.type === 'PLAYER_ORDER' ? { type: 'PLAYER_ORDER', player: String(cmd.player), value: cmd.value } : { type: cmd?.type, value: cmd?.value };
       entry = m.engine.submit(side, clean);
     } catch {
       return { type: 'ERROR', code: 'BAD_COMMAND' };

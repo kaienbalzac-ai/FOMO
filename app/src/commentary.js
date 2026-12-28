@@ -1,0 +1,73 @@
+// Live text commentary, written from what really happened in the match. No React, so it can be tested alone.
+import { names } from './liveState.js';
+
+const pick = (list, seq) => list[seq % list.length]; // the same event always reads the same
+const ORDER = { PRESS_HARD: 'press hard', TAKE_RISKS: 'take risks', KEEP_SIMPLE: 'keep it simple' };
+const words = (value) => value.replaceAll('_', ' ').toLowerCase();
+const CHECK = { goal: 'the goal', penalty: 'the penalty', straightRed: 'a possible red card' };
+
+const LINES = {
+  FIRST_HALF: () => ['Kick-off! The match is under way.'],
+  HALF_TIME: (x) => [`Half time. ${x.scoreline}.`],
+  SECOND_HALF: () => ['The second half begins.'],
+  ET_BREAK: () => ['Still level. We go to extra time.'],
+  ET_FIRST: () => ['Extra time begins.'],
+  ET_SECOND: () => ['The last period of extra time begins.'],
+  PENALTIES: () => ['It will be decided on penalties.'],
+  FULL_TIME: (x) => [`Full time! ${x.scoreline}.`],
+  GOAL: (x) => (x.kind === 'PENALTY' ? [`GOAL! ${x.who} scores the penalty for ${x.club}.`] : x.kind === 'FREE_KICK'
+    ? [`GOAL! ${x.who} scores from the free kick! What a strike.`]
+    : [`GOAL! ${x.who} scores for ${x.club}!`, `GOAL! ${x.who} finds the net! ${x.club} celebrate.`, `GOAL! ${x.club} score, and it is ${x.who}!`]),
+  ASSIST: (x) => [`${x.who} made that goal with a fine pass.`, `Great work from ${x.who} to set it up.`],
+  GOAL_DISALLOWED: (x) => [`No goal! It is ruled out, and ${x.club} cannot believe it.`],
+  SAVE: (x) => [`Good save by ${x.who}!`, `${x.who} keeps it out for ${x.club}.`, `${x.who} gets down well and stops the shot.`],
+  MISS: (x) => [`${x.who} shoots, but it goes wide.`, `A chance for ${x.who}, and he misses the target.`, `${x.who} tries his luck. Off target.`],
+  WALL_BLOCK: () => ['The free kick hits the wall.'],
+  CORNER_AWARDED: (x) => [`Corner to ${x.club}.`, `${x.club} win a corner.`],
+  FOUL: (x) => [`Foul by ${x.who}.`, `${x.who} brings his man down. Free kick.`, `The referee stops play for a foul by ${x.who}.`],
+  YELLOW_CARD: (x) => [`Yellow card for ${x.who}. He must be careful now.`, `${x.who} goes into the book.`],
+  RED_CARD: (x) => [`RED CARD! ${x.who} is sent off. ${x.club} are a man down.`],
+  VAR_CHECK: (x) => [`VAR is checking ${CHECK[x.kind] ?? 'the decision'}…`],
+  PENALTY_AWARDED: (x) => [`PENALTY to ${x.club}! ${x.who} was fouled in the box.`],
+  PENALTY_OVERTURNED: () => ['No penalty. VAR changes the decision.'],
+  SUBSTITUTION: (x) => [`${x.club} make a change: ${x.who} on, ${x.other} off.`],
+  SHOOTOUT_GOAL: (x) => [`${x.who} scores his penalty.`],
+  SHOOTOUT_MISS: (x) => [`${x.who} misses his penalty!`],
+  TWEAK: (x) => [`You shout from the touchline: ${words(x.value)}.`],
+  MENTALITY: (x) => [`You change the mentality: ${words(x.value)}.`],
+  STRATEGY: (x) => [`You change the strategy: ${words(x.value)}.`],
+  PLAYER_ORDER: (x) => [`You tell ${x.who} to ${ORDER[x.value]}.`],
+};
+const BIG = new Set(['GOAL', 'RED_CARD', 'PENALTY_AWARDED', 'FULL_TIME']);
+const YOURS = new Set(['TWEAK', 'MENTALITY', 'STRATEGY', 'PLAYER_ORDER']);
+
+// Newest first
+export function commentary(state) {
+  const people = names(state.lineups);
+  const score = { home: 0, away: 0 };
+  const lines = [];
+  for (const e of [...state.events].sort((a, b) => a.seq - b.seq)) {
+    if (e.type === 'GOAL') score[e.side] += 1;
+    if (e.type === 'GOAL_DISALLOWED') score[e.side] -= 1;
+    if (!LINES[e.type]) continue;
+    const text = pick(LINES[e.type]({
+      who: people.get(e.playerId) ?? 'the player', other: people.get(e.detail?.out) ?? 'a team-mate', club: state.clubs[e.side],
+      kind: e.detail?.kind, value: e.detail?.value, scoreline: `${state.clubs.home} ${score.home}, ${state.clubs.away} ${score.away}`,
+    }), e.seq);
+    lines.push({ key: `e${e.seq}`, minute: e.minute, order: e.seq, text, big: BIG.has(e.type), yours: YOURS.has(e.type), side: e.side });
+  }
+  // Every fifteen minutes, who has been on top, from the pressure the engine recorded
+  const blocks = state.dataHub?.momentum ?? [];
+  const now = state.minute ?? 0;
+  for (let from = 0; from + 15 <= now && from < 90; from += 15) {
+    const spell = blocks.filter((b) => b.minute >= from && b.minute < from + 15);
+    const [home, away] = ['home', 'away'].map((side) => spell.reduce((t, b) => t + b[side], 0));
+    if (home + away < 10) continue;
+    const share = home / (home + away);
+    const club = share > 0.5 ? state.clubs.home : state.clubs.away;
+    const text = Math.abs(share - 0.5) < 0.1 ? 'It is even. Neither side is in control.'
+      : Math.abs(share - 0.5) > 0.25 ? `${club} are pushing hard. The other side can hardly get out.` : `${club} have been the better side in this spell.`;
+    lines.push({ key: `m${from}`, minute: from + 15, order: -1, text, big: false, yours: false, side: null });
+  }
+  return lines.sort((a, b) => b.minute - a.minute || b.order - a.order);
+}

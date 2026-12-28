@@ -109,7 +109,7 @@ function createMatch(setup) {
   const S = {
     tick: 0, phase: 'PRE_MATCH', phaseTick: 0, resume: null, varTicks: 0, reviews: 0,
     score: { home: 0, away: 0 }, ball: { x: 52.5, y: 34, z: 0 },
-    owner: null, pass: null, shot: null, dead: null, decideAt: 0,
+    owner: null, pass: null, shot: null, dead: null, decideAt: 0, lastPass: null,
     stats: { home: blank(), away: blank() }, pens: null, minuteMark: 0,
   };
   function blank() { return { shots: 0, onTarget: 0, fouls: 0, yellows: 0, reds: 0, freeKickShots: 0, freeKickGoals: 0, possessionTicks: 0 }; }
@@ -120,12 +120,21 @@ function createMatch(setup) {
   const passingData = new Map();
   const partnershipData = new Map();
   const losses = [];
+  const shotLog = [];
+  const momentum = new Map(); // five-minute blocks: time spent, and shots taken, near the other goal
+  const tally = (player, key, by = 1) => { const d = player && playerData.get(player.id); if (d) d[key] += by; };
+  const pressure = (side, amount) => {
+    const block = Math.floor(Math.min(minute(), 119) / 5) * 5;
+    if (!momentum.has(block)) momentum.set(block, { minute: block, home: 0, away: 0 });
+    momentum.get(block)[side] += amount;
+  };
   for (const side of SIDES) {
     const squad = [...teams[side].pitch, ...teams[side].bench];
     for (const player of squad) {
       playerData.set(player.id, {
         playerId: player.id, side, playedSamples: 0, passesAttempted: 0, passesCompleted: 0,
-        shots: 0, goals: 0, losses: 0,
+        shots: 0, goals: 0, losses: 0, onTarget: 0, assists: 0, tackles: 0, fouls: 0, saves: 0, conceded: 0, yellows: 0, reds: 0,
+        position: player.position,
         phases: Object.fromEntries(['inPossession', 'outOfPossession'].map((phase) => [phase, {
           samples: 0, sumX: 0, sumY: 0, zones: Array(ZONE_COLUMNS * ZONE_ROWS).fill(0),
         }])),
@@ -166,8 +175,24 @@ function createMatch(setup) {
     passingData.set(key, edge);
   }
 
+  // 6.5 is an ordinary game. Only what the player did counts, so anyone can see why it moved.
+  function ratingOf(d) {
+    if (!d.playedSamples) return null;
+    const R = config.match.ratings;
+    const missed = d.passesAttempted - d.passesCompleted;
+    const conceding = d.position === 'GK' ? R.concededKeeper : ['CB', 'FB', 'DM'].includes(d.position) ? R.concededDefender : 0;
+    const value = R.base + d.goals * R.goal + d.assists * R.assist + (d.onTarget - d.goals) * R.onTarget
+      + d.tackles * R.tackle + d.passesCompleted * R.pass + missed * R.missedPass + d.losses * R.loss
+      + d.fouls * R.foul + d.yellows * R.yellow + d.reds * R.red + d.saves * R.save + d.conceded * conceding;
+    return round(clamp(value, 3, 10));
+  }
+
   function recordDataSample() {
     const currentSide = possessionSide();
+    if (currentSide) {
+      const ballX = currentSide === 'home' ? S.ball.x : 105 - S.ball.x;
+      if (ballX > 65) pressure(currentSide, 1);
+    }
     for (const side of SIDES) {
       const team = teams[side];
       const phase = currentSide === side ? 'inPossession' : 'outOfPossession';
@@ -199,6 +224,14 @@ function createMatch(setup) {
     }
   }
 
+  const energyOf = (id) => {
+    for (const side of SIDES) {
+      const player = [...teams[side].pitch, ...teams[side].bench].find((p) => p.id === id);
+      if (player) return Math.round(100 * (1 - player.fatigue));
+    }
+    return null; // came off
+  };
+
   function dataHub() {
     const gameMinutesPerSample = DATA_SAMPLE_TICKS / HZ * 45 / CFG.halfSeconds;
     const players = [...playerData.values()].map((player) => ({
@@ -210,6 +243,9 @@ function createMatch(setup) {
       shots: player.shots,
       goals: player.goals,
       losses: player.losses,
+      assists: player.assists, onTarget: player.onTarget, tackles: player.tackles, saves: player.saves,
+      rating: ratingOf(player),
+      energy: energyOf(player.playerId),
       inPossession: summarizePhase(player.phases.inPossession),
       outOfPossession: summarizePhase(player.phases.outOfPossession),
     }));
@@ -225,9 +261,12 @@ function createMatch(setup) {
       players,
       passing: [...passingData.values()],
       losses: [...losses],
-      keyEvents: events.filter((event) => ['GOAL', 'SAVE', 'PENALTY_AWARDED', 'RED_CARD', 'SUBSTITUTION'].includes(event.type))
+      keyEvents: events.filter((event) => ['GOAL', 'GOAL_DISALLOWED', 'ASSIST', 'SAVE', 'PENALTY_AWARDED', 'YELLOW_CARD', 'RED_CARD', 'SUBSTITUTION'].includes(event.type))
         .slice(-80),
       partnerships,
+      teamStats: { home: { ...S.stats.home }, away: { ...S.stats.away } },
+      momentum: [...momentum.values()],
+      shots: shotLog.map((x) => ({ ...x })),
     };
   }
 
@@ -246,6 +285,9 @@ function createMatch(setup) {
     teams[side].oppositionInstructions.some((item) => item.targetPosition === player.position
       && item.instructionId === instructionId)
   );
+  // A one-tap order for a single player, active for a short spell
+  const NO_ORDER = { tackleRange: 1, tackle: 1, foul: 1, fatigue: 1, shot: 1, dribble: 1, forward: 0, passing: 0 };
+  const orderOf = (p) => (p.order && S.tick < p.order.until ? config.match.playerOrders.effects[p.order.name] : NO_ORDER);
   const captainOf = (team) => team.captainPriority
     .map((id) => team.pitch.find((player) => player.id === id))
     .find(Boolean)
@@ -412,7 +454,17 @@ function createMatch(setup) {
     if (playerMatchData) playerMatchData.shots += 1;
     if (kind === 'FREE_KICK') S.stats[side].freeKickShots += 1;
     S.owner = null; S.dead = null;
-    S.shot = { side, shooter: player, keeper, kind, style, wall: null };
+    S.shot = { side, shooter: player, keeper, kind, style, wall: null, log: null };
+    if (S.phase !== 'PENALTIES') {
+      // Chance quality from distance and angle, fitted to how often this engine scores
+      const X = config.match.chanceQuality;
+      const angle = Math.abs(from.y - P.GOAL.centreY) / Math.max(range, 1);
+      const quality = kind === 'PENALTY' ? X.penalty : clamp(X.close * Math.exp(-range / X.falloff) * (1 - X.angle * angle) * (kind === 'FREE_KICK' ? X.freeKick : 1), 0.01, 0.9);
+      const local = side === 'home' ? from : { x: 105 - from.x, y: 68 - from.y };
+      S.shot.log = { minute: minute(), side, playerId: player.id, x: round(local.x), y: round(local.y), quality: Math.round(quality * 100) / 100, result: 'MISS' };
+      shotLog.push(S.shot.log);
+      pressure(side, 4);
+    }
     if (kind === 'FREE_KICK' && range < 32) {
       const d = 9.15 / range;
       S.shot.wall = { x: from.x + (gx - from.x) * d, y: from.y + (34 - from.y) * d, done: false };
@@ -426,6 +478,7 @@ function createMatch(setup) {
     if (sh.wall && !sh.wall.done && (px - sh.wall.x) * (b.x - sh.wall.x) <= 0) {
       sh.wall.done = true;
       if (Math.abs(b.y - sh.wall.y) < 1.3 && b.z < 1.9 && rng.chance(0.8)) {
+        if (sh.log) sh.log.result = 'BLOCKED';
         emit('WALL_BLOCK', other(sh.side), null);
         return giveBall(nearest(other(sh.side), b));
       }
@@ -437,7 +490,7 @@ function createMatch(setup) {
     const inShootout = S.phase === 'PENALTIES';
     const restart = () => (inShootout ? shootoutKick(sh.side, false) : setPiece('GOAL_KICK', defending, toPitch(defending, 6, 34)));
     if (b.t >= 4 || !P.onTarget(hit)) { emit('MISS', sh.side, sh.shooter); return restart(); }
-    if (!inShootout) S.stats[sh.side].onTarget += 1;
+    if (!inShootout) { S.stats[sh.side].onTarget += 1; tally(sh.shooter, 'onTarget'); }
 
     // Harder to save: corners, pace and movement. Keeper skill and tweaks matter.
     const corner = Math.abs(hit.y - 34) / P.GOAL.halfWidth * 0.3 + hit.z / P.GOAL.height * 0.12;
@@ -446,6 +499,7 @@ function createMatch(setup) {
     let save = TUNE.saveBase - corner - pace - odd + (sh.kind === 'FREE_KICK' ? 0.12 : 0) + (skill(sh.keeper, 'reflexes', 'handling') - 55) / 150;
     if (sh.kind === 'PENALTY') save -= TUNE.penaltySaveReduction;
     if (rng.chance(clamp(save * mods(defending).keeper, 0.05, 0.95))) {
+      if (sh.log) { sh.log.result = 'SAVED'; tally(sh.keeper, 'saves'); }
       emit('SAVE', defending, sh.keeper);
       if (!inShootout && rng.chance(TUNE.cornerRate)) {
         const spot = { x: goalX(sh.side), y: hit.y < 34 ? 0 : 68 };
@@ -464,8 +518,13 @@ function createMatch(setup) {
       emit('GOAL_DISALLOWED', sh.side, sh.shooter);
       return restart();
     }
-    const scorerData = playerData.get(sh.shooter.id);
-    if (scorerData) scorerData.goals += 1;
+    sh.log.result = 'GOAL';
+    tally(sh.shooter, 'goals');
+    for (const p of teams[defending].pitch) tally(p, 'conceded');
+    if (S.lastPass?.toId === sh.shooter.id && sh.kind === 'OPEN') {
+      const maker = teams[sh.side].pitch.find((p) => p.id === S.lastPass.fromId);
+      if (maker) { tally(maker, 'assists'); emit('ASSIST', sh.side, maker, { goalBy: sh.shooter.id }); }
+    }
     return kickOff(defending);
   }
 
@@ -510,6 +569,7 @@ function createMatch(setup) {
     const t = teams[player.side];
     t.pitch = t.pitch.filter((p) => p !== player);
     S.stats[player.side].reds += 1;
+    tally(player, 'reds');
     emit('RED_CARD', player.side, player);
   }
 
@@ -517,12 +577,14 @@ function createMatch(setup) {
     if (player.yellow) return sendOff(player);
     player.yellow = true;
     S.stats[player.side].yellows += 1;
+    tally(player, 'yellows');
     return emit('YELLOW_CARD', player.side, player);
   }
 
   function foul(tackler, victim) {
     const side = victim.side, spot = { x: victim.x, y: victim.y };
     S.stats[tackler.side].fouls += 1;
+    tally(tackler, 'fouls');
     emit('FOUL', tackler.side, tackler);
     const inBox = Math.abs(goalX(side) - spot.x) < 16.5 && Math.abs(spot.y - 34) < 20.16;
     // Keepers are never sent off in this prototype
@@ -694,7 +756,7 @@ function createMatch(setup) {
         : ip.gkDistribution === 'LONG' ? 1 + (length / 68) * 0.8 : 1;
       return {
         p,
-        w: Math.max(0.05, (1 + forward / 15 + forward / 15 * m.forwardBias
+        w: Math.max(0.05, (1 + forward / 15 + forward / 15 * (m.forwardBias + orderOf(from).forward)
           + Math.min(open, 10) / 5 + wide * m.flankBias) * focus * finalThird * distribution),
       };
     });
@@ -713,7 +775,7 @@ function createMatch(setup) {
     const errorReduction = Math.min(0.02, chemistry * 0.0002);
     const traitErrorReduction = traits.has('DICTATES_TEMPO') ? 0.015 : 0;
     const success = clamp(0.84 + (attack - defend) / 120 - length / 220
-      + Math.min(dist(marker, to), 8) / 60 - trap - executionError + errorReduction + traitErrorReduction, 0.35, 0.97);
+      + Math.min(dist(marker, to), 8) / 60 - trap - executionError + errorReduction + traitErrorReduction + orderOf(from).passing, 0.35, 0.97);
     const ticks = Math.max(4, Math.round(length / (20 * m.tempo) * HZ));
     recordPass(from.id, to.id, null);
     S.owner = null;
@@ -745,17 +807,19 @@ function createMatch(setup) {
 
     const foe = nearest(other(side), p);
     const marker = foe.position === 'GK' ? null : foe;
-    if (!closing && marker && dist(marker, p) < 2.5 * mods(marker.side).press && S.tick >= marker.tackleReady) {
+    if (!closing && marker && dist(marker, p) < 2.5 * mods(marker.side).press * orderOf(marker).tackleRange && S.tick >= marker.tackleReady) {
       marker.tackleReady = S.tick + 25;
       const careful = Math.abs(goalX(side) - p.x) < 16.5 && Math.abs(p.y - 34) < 20.16 ? TUNE.boxFoulFactor : 1;
       const defensive = mods(marker.side);
-      const risk = careful * defensive.tackling * (marker.yellow ? 0.4 : 1) * TUNE.foulRate * defensive.foul
+      const risk = careful * defensive.tackling * (marker.yellow ? 0.4 : 1) * TUNE.foulRate * defensive.foul * orderOf(marker).foul
         * (0.5 + (marker.attrs.aggression ?? 50) / 200 + marker.dirtiness / 200);
       if (rng.chance(risk)) return foul(marker, p);
-      const def = skill(marker, 'tackling', 'strength') * defensive.defence * defensive.tackling * (giantKiller(marker.side) ? 1.15 : 1);
-      const att = skill(p, 'dribbling', 'technique') * m.attack;
+      const def = skill(marker, 'tackling', 'strength') * defensive.defence * defensive.tackling * (giantKiller(marker.side) ? 1.15 : 1) * orderOf(marker).tackle;
+      const att = skill(p, 'dribbling', 'technique') * m.attack * orderOf(p).dribble;
       if (rng.chance(0.75 * def / (def + att))) {
         recordLoss(p.id, side, p.x, p.y, 'TACKLED');
+        tally(marker, 'tackles');
+        S.lastPass = null;
         return giveBall(marker);
       }
     }
@@ -770,7 +834,7 @@ function createMatch(setup) {
     const shotRange = 30 + (shootOnSight ? 9 * m.adherence : 0) - (workIntoBox ? 11 * m.adherence : 0);
     const shotBias = shootOnSight ? 1 + 0.3 * m.adherence : workIntoBox ? 1 - 0.42 * m.adherence : 1;
     if (!closing && p.position !== 'GK' && range < shotRange
-      && rng.chance(TUNE.shotRate * m.attack * shotBias * (1 - range / 36))) return shoot(p, 'OPEN');
+      && rng.chance(TUNE.shotRate * m.attack * shotBias * orderOf(p).shot * (1 - range / 36))) return shoot(p, 'OPEN');
     const passChance = (range < 20 ? 0.45 : 0.7) + (traits.has('DICTATES_TEMPO') ? 0.04 : 0);
     if (rng.chance(passChance * (dribbleMore ? 1 - 0.35 * m.adherence : 1))) passBall(p);
     return undefined;
@@ -789,7 +853,7 @@ function createMatch(setup) {
       const captainBoost = captain ? 0.98 + (captain.attrs.leadership ?? captain.ovr) * 0.0004 : 1;
       for (const p of teams[side].pitch) {
         const resist = giantKiller(side) ? 1.2 : 1;
-        p.fatigue = clamp(p.fatigue + m.fatigue * (1.3 - (p.attrs.stamina ?? p.ovr) / 100) / (lengths.FIRST_HALF * 2) / resist, 0, 1);
+        p.fatigue = clamp(p.fatigue + m.fatigue * orderOf(p).fatigue * (1.3 - (p.attrs.stamina ?? p.ovr) / 100) / (lengths.FIRST_HALF * 2) / resist, 0, 1);
         if (p === S.owner) continue;
         let tx, ty;
         const base = phase === 'ip' ? p.baseIp : p.baseOop;
@@ -866,6 +930,14 @@ function createMatch(setup) {
       t.tweakReady[command.value] = S.tick + TUNE.tweakCooldownSeconds * HZ;
       return emit('TWEAK', side, null, { value: command.value });
     }
+    if (command.type === 'PLAYER_ORDER') {
+      const player = t.pitch.find((p) => p.id === command.player);
+      if (!player) return reject('PLAYER_NOT_AVAILABLE');
+      const active = t.pitch.filter((p) => p !== player && p.order && S.tick < p.order.until).length;
+      if (active >= config.match.playerOrders.maxActive) return reject('TOO_MANY_ORDERS');
+      player.order = { name: command.value, until: S.tick + config.match.playerOrders.seconds * HZ };
+      return emit('PLAYER_ORDER', side, player, { value: command.value, until: player.order.until });
+    }
     const i = t.pitch.findIndex((p) => p.id === command.out), j = t.bench.findIndex((p) => p.id === command.in);
     if (t.subsUsed >= CFG.maxSubs) return reject('NO_SUBS_LEFT');
     if (i < 0 || j < 0) return reject('PLAYER_NOT_AVAILABLE');
@@ -904,6 +976,7 @@ function createMatch(setup) {
       (c.type === 'MENTALITY' && Object.hasOwn(TUNE.mentalities, c.value)) ||
       (c.type === 'STRATEGY' && Object.hasOwn(TUNE.strategies, c.value)) ||
       (c.type === 'TWEAK' && Object.hasOwn(TUNE.tweaks, c.value)) ||
+      (c.type === 'PLAYER_ORDER' && Object.hasOwn(config.match.playerOrders.effects, c.value) && c.player != null) ||
       (c.type === 'SUB' && c.out != null && c.in != null));
     if (!ok) throw new Error('invalid command');
   }
@@ -952,6 +1025,7 @@ function createMatch(setup) {
             const receiver = teams[ps.to.side].pitch.includes(ps.to) ? ps.to : nearest(ps.to.side, S.ball);
             const completed = receiver.id === ps.targetPlayerId;
             recordPass(ps.fromPlayerId, ps.targetPlayerId, completed);
+            S.lastPass = completed ? { fromId: ps.fromPlayerId, toId: ps.targetPlayerId } : null;
             if (!completed && receiver.side !== ps.side) {
               recordLoss(ps.fromPlayerId, ps.side, ps.from.x, ps.from.y, 'INTERCEPTED');
             }

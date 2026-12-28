@@ -2,13 +2,14 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useApp, useLoad } from '../context';
 import { errorText, num } from '../format';
-import { CELLS, FIT_COLOR, fitTag, movePlayer, nearestCell, placeOf, rankReplacements, toGrid } from '../lineupHelp';
+import { CELLS, FIT_COLOR, fitTag, movePlayer, nearestCell, placeOf, rankReplacements, shapeWarnings, toGrid } from '../lineupHelp';
 import { C } from '../theme';
 import { Button, Card, Muted, Row, Screen, T, Tabs, Title, Waiting } from '../ui';
 import { autoPickDualLineup, formation, normalizeInstructions, readyShapes, teamInstructionCount } from '../../../shared/tactics';
 import { taskImpact } from '../../../shared/playerTasks';
 import PlayerProfile, { flag, positionName } from './PlayerProfile';
 import CreateTactic from './CreateTactic';
+import TeamShape, { ShapeWarnings } from './TeamShape';
 import { AttackPanel, BoardPage, CaptainPanel, DefencePanel, Segments, SetPiecePanel } from './TacticVisuals';
 import { backLine } from '../tacticAdvice';
 
@@ -504,6 +505,7 @@ function Tactics({ squadPlayers }) {
   const [section, setSection] = useState('FORMATION');
   const [board, setBoard] = useState(null); // DEFENCE, ATTACK or SET PIECES, each on its own page
   const [phase, setPhase] = useState('inPossession');
+  const [shapeOpen, setShapeOpen] = useState(false);
   const [editor, setEditor] = useState(null);
   const [selectedSlot, setSelectedSlot] = useState(null);
   const [drawerPlayerId, setDrawerPlayerId] = useState(null);
@@ -831,6 +833,8 @@ function Tactics({ squadPlayers }) {
   }
 
   if (!data || !editor || editor.slotIndex !== activeSlotIndex || !phaseEditor.slots.length) return <Waiting {...tactics} />;
+  const shortName = (id) => playerById.get(id)?.name.split(' ').at(-1) ?? 'Empty';
+  const warnings = shapeWarnings(editor.inPossession, editor.outOfPossession, (id) => editor.playerTactics[id]?.ipRoleId, shortName);
   const selected = phaseEditor.slots.find((slot) => slot.slotId === selectedSlot);
   const targetPosition = placeOf(selectedSlot)?.position;
   const changed = JSON.stringify(editor) !== baseline;
@@ -951,6 +955,9 @@ function Tactics({ squadPlayers }) {
             })}
           </View>
           <Muted>Green natural · yellow accomplished · red unfamiliar. Lines show partnerships.</Muted>
+          <ShapeWarnings warnings={warnings} />
+          <Button label="SEE BOTH SHAPES" kind="quiet" onPress={() => setShapeOpen(true)} />
+          {shapeOpen ? <TeamShape inPossession={editor.inPossession} outOfPossession={editor.outOfPossession} warnings={warnings} nameOf={shortName} onClose={() => setShapeOpen(false)} /> : null}
         </>
       ) : section === 'CAPTAIN' ? (
         <CaptainPanel players={roster} starters={activePlayerIds} value={editor.captainPriority} onChange={(captainPriority) => setEditor((old) => ({ ...old, captainPriority }))} />

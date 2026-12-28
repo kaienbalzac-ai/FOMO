@@ -65,6 +65,13 @@ export function cooldownLeft(state, tweak) {
   return Math.max(0, Math.ceil(TWEAK_COOLDOWN_SECONDS - (state.frame.tick - last.tick) / HZ));
 }
 
+// The order a player is following now, and the seconds left
+export function activeOrder(state, playerId) {
+  const last = state.events.filter((e) => e.type === 'PLAYER_ORDER' && e.playerId === playerId).at(-1);
+  const left = last && state.frame ? Math.ceil((last.detail.until - state.frame.tick) / HZ) : 0;
+  return left > 0 ? { value: last.detail.value, left } : null;
+}
+
 const PHASES = { PRE_MATCH: 'Kick-off soon', HALF_TIME: 'Half time', ET_BREAK: 'Extra time next', PENALTIES: 'Penalties', FULL_TIME: 'Full time' };
 export const clockText = (phase, minute) => PHASES[phase] ?? `${minute}'`;
 

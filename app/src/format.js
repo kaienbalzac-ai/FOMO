@@ -74,6 +74,7 @@ const ERRORS = {
   CONTRACT_TOO_SHORT: 'That is shorter than the current contract.',
   CONTRACT_REFUSED: 'The player wants a better offer.',
   NOT_YOUR_MATCH: 'You are watching this match.',
+  TOO_MANY_ORDERS: 'Three players already have an order. Wait for one to end.',
   MATCH_OVER: 'The match is over.',
   TOO_MANY_COMMANDS: 'Command limit reached for this match.',
   COOLDOWN: 'That tweak is still cooling down.',

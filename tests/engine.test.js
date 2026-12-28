@@ -530,3 +530,25 @@ test('a knockout match that goes to penalties replays exactly', () => {
   }
   return assert.fail('no shootout found');
 });
+
+test('player orders are validated, limited to three, logged and replayable; ratings and assists add up', () => {
+  const s = setup(8850);
+  const match = createMatch(s);
+  const outfield = s.home.starters.filter((p) => p.position !== 'GK');
+  assert.throws(() => match.submit('home', { type: 'PLAYER_ORDER', player: outfield[0].id, value: 'FLY' }), /invalid command/);
+  for (const p of outfield.slice(0, 4)) match.submit('home', { type: 'PLAYER_ORDER', player: p.id, value: 'PRESS_HARD' });
+  match.submit('home', { type: 'PLAYER_ORDER', player: s.away.starters[3].id, value: 'PRESS_HARD' });
+  const result = match.run();
+  assert.strictEqual(result.events.filter((e) => e.type === 'PLAYER_ORDER').length, 3);
+  assert.deepStrictEqual(result.events.filter((e) => e.type === 'INPUT_REJECTED').map((e) => e.detail.reason), ['TOO_MANY_ORDERS', 'PLAYER_NOT_AVAILABLE']);
+  assert.deepStrictEqual(replay(s, result.inputs), result);
+  for (let seed = 8851; seed < 8861; seed++) {
+    const r = createMatch(setup(seed)).run(), hub = r.dataHub;
+    const total = (key) => hub.players.reduce((n, p) => n + p[key], 0);
+    assert.strictEqual(total('goals'), r.score.home + r.score.away);
+    assert.strictEqual(hub.shots.filter((x) => x.result === 'GOAL').length, total('goals'));
+    assert.strictEqual(hub.shots.length, hub.teamStats.home.shots + hub.teamStats.away.shots);
+    assert.ok(total('assists') <= total('goals'));
+    for (const p of hub.players) assert.ok(p.playedSamples === 0 || p.rating === null || (p.rating >= 3 && p.rating <= 10));
+  }
+});

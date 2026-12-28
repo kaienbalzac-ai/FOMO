@@ -3,6 +3,7 @@ import { Pressable, View } from 'react-native';
 import { useApp, useLoad } from '../context';
 import { short, when } from '../format';
 import { C } from '../theme';
+import { SavedReport } from './MatchReport';
 import { Card, Empty, Muted, Row, Screen, T, Tabs, Title, Waiting } from '../ui';
 
 const ZONE = { PROMOTION: ['UP', C.lime], PLAYOFF: ['PO', C.violetSoft], RELEGATION: ['DN', C.redSoft], ULC: ['ULC', C.lime] };
@@ -123,6 +124,7 @@ function Ulc({ data }) {
 
 function DivisionMatches() {
   const { go } = useApp();
+  const [report, setReport] = useState(null);
   const fixtures = useLoad('/fixtures', 60000);
   const results = useLoad('/results', 60000);
   const rows = (fixtures.data?.fixtures ?? []).filter((fixture) => fixture.competition !== 'FRIENDLY'); // those are under Matches
@@ -146,18 +148,21 @@ function DivisionMatches() {
       )) : <Empty>No upcoming or live matches.</Empty>}
       <Muted>RECENT RESULTS</Muted>
       {recent.length ? recent.slice(0, 5).map((result) => (
-        <Card key={result.fixtureId}>
+        <Pressable key={result.fixtureId} accessibilityRole="button" accessibilityLabel={`Report: ${result.home.name} v ${result.away.name}`} onPress={() => setReport(result.fixtureId)}>
+        <Card>
           <Row>
             <View style={{ flex: 1 }}>
               <T numberOfLines={1}>{result.home.name} v {result.away.name}</T>
               <Muted>{result.competition.replace(/_/g, ' ')} · {new Date(result.kickoffUtc).toLocaleDateString()}</Muted>
             </View>
             <T style={{ color: result.outcome === 'W' ? C.lime : result.outcome === 'L' ? C.redSoft : C.muted, fontWeight: '700' }}>
-              {result.score.home} - {result.score.away} · {result.outcome}
+              {result.score.home} - {result.score.away} · {result.outcome} ›
             </T>
           </Row>
         </Card>
+        </Pressable>
       )) : <Empty>No completed match results yet.</Empty>}
+      {report ? <SavedReport fixtureId={report} onClose={() => setReport(null)} /> : null}
     </>
   );
 }

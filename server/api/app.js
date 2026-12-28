@@ -283,6 +283,8 @@ function createApp({ pool, now = () => new Date(), discordSecret = process.env.D
     if (dataHub) {
       return { status: 200, body: await views.matchDataHubView(pool, me.userId, dataHub[1]) };
     }
+    const report = /^GET \/matches\/(\d+)\/report$/.exec(path);
+    if (report) return { status: 200, body: await views.matchReportView(pool, me.userId, report[1]) };
     if (path === 'GET /tactics') {
       const slot = new URL(req.url, 'http://localhost').searchParams.get('slot');
       const slotIndex = slot === null ? null : Number(slot);

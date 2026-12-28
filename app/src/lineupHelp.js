@@ -63,3 +63,50 @@ export function movePlayer(phase, from, to) {
   if ([...byCell.keys()].filter((id) => id !== 'GK' && isDefender(id)).length < minimumDefenders) return null;
   return gridPhase(phase, byCell);
 }
+
+const column = (id) => pitchCells.findIndex(([cell]) => cell === id) % 5;
+const row = (id) => Math.floor(pitchCells.findIndex(([cell]) => cell === id) / 5);
+const metres = (a, b) => Math.hypot(coordinates.get(a).x - coordinates.get(b).x, coordinates.get(a).y - coordinates.get(b).y);
+const LONG_RUN = 38;
+
+// Plain warnings about the two shapes together. `level` is BAD or CARE; `cells` are the places to mark on the pitch.
+// roleOf(playerId) gives the attacking role, because a winger who cuts inside ends up in the next player's space.
+export function shapeWarnings(inPossession, outOfPossession, roleOf = () => null, nameOf = (id) => id) {
+  const list = [];
+  const look = (phase, when) => {
+    const slots = phase.slots.filter((x) => x.slotId !== 'GK');
+    const cells = slots.map((x) => x.slotId);
+    for (const [col, side] of [[0, 'left'], [4, 'right']]) {
+      if (cells.some((id) => column(id) === col)) continue;
+      list.push(when === 'WITH'
+        ? { when, level: 'CARE', cells: [], side, text: `Nobody gives width on the ${side} when you attack.` }
+        : { when, level: 'BAD', cells: [], side, text: `The ${side} side is open when you defend.` });
+    }
+    for (const col of [1, 2, 3]) {
+      const stack = cells.filter((id) => column(id) === col);
+      if (stack.length >= 4) list.push({ when, level: 'CARE', cells: stack, text: `${stack.length} players stand in one line. They may get in each other's way.` });
+    }
+    if (cells.filter((id) => row(id) >= 1 && row(id) <= 2).length < 2) {
+      list.push({ when, level: 'BAD', cells: [], text: when === 'WITH' ? 'Too few midfielders. Passing out of defence will be hard.' : 'Too few midfielders. There is a big gap in front of your defence.' });
+    }
+    if (when !== 'WITH') return;
+    for (const wide of slots.filter((x) => [0, 4].includes(column(x.slotId)) && roleOf(x.playerId) === 'INSIDE_FORWARD')) {
+      const inside = slots.find((x) => row(x.slotId) === row(wide.slotId) && column(x.slotId) === (column(wide.slotId) === 0 ? 1 : 3));
+      if (inside) list.push({ when, level: 'CARE', cells: [wide.slotId, inside.slotId], text: `${nameOf(wide.playerId)} cuts inside into ${nameOf(inside.playerId)}'s space.` });
+    }
+  };
+  look(inPossession, 'WITH');
+  look(outOfPossession, 'WITHOUT');
+  for (const move of shapeMoves(inPossession, outOfPossession)) {
+    if (move.distance > LONG_RUN) list.push({ when: 'BOTH', level: 'CARE', cells: [move.from, move.to], text: `${nameOf(move.playerId)} has a very long run between the two shapes and will tire.` });
+  }
+  return list.sort((a, b) => (a.level === 'BAD' ? 0 : 1) - (b.level === 'BAD' ? 0 : 1));
+}
+
+// Who changes place when the ball is won
+export function shapeMoves(inPossession, outOfPossession) {
+  const attack = new Map(inPossession.slots.map((x) => [x.playerId, x.slotId]));
+  return outOfPossession.slots.filter((x) => x.slotId !== 'GK' && attack.has(x.playerId) && attack.get(x.playerId) !== 'GK')
+    .map((x) => ({ playerId: x.playerId, from: x.slotId, to: attack.get(x.playerId), distance: metres(x.slotId, attack.get(x.playerId)) }))
+    .filter((x) => x.from !== x.to);
+}
