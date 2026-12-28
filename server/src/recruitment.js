@@ -1,9 +1,11 @@
 'use strict';
 const { transaction, HttpError } = require('./db');
+const { config } = require('../../shared/rules');
 const { squadCapacity } = require('./progression');
 const { generatePlayerData, generateSquad } = require('../../shared/starter');
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const { years: CONTRACT_YEARS } = config.contracts;
 const asNumber = (value) => Number(value ?? 0);
 const badRequest = () => new HttpError(400, 'BAD_RECRUITMENT_REQUEST');
 
@@ -265,8 +267,8 @@ async function updateReport(pool, userId, playerId, status) {
 }
 
 async function createAgreement(pool, userId, body) {
-  const { playerId, wageCr } = body ?? {};
-  if (!UUID.test(playerId ?? '') || !Number.isSafeInteger(wageCr) || wageCr < 1) throw badRequest();
+  const { playerId, wageCr, years = 1 } = body ?? {};
+  if (!CONTRACT_YEARS.includes(years) || !UUID.test(playerId ?? '') || !Number.isSafeInteger(wageCr) || wageCr < 1) throw badRequest();
   return transaction(pool, async (db) => {
     const club = await clubForUser(db, userId, true);
     const player = (await db.query(
@@ -282,8 +284,8 @@ async function createAgreement(pool, userId, body) {
     let result;
     try {
       result = await db.query(
-        `INSERT INTO provisional_agreements(user_id, player_id, fee_cr, wage_cr)
-         VALUES ($1,$2,0,$3) RETURNING id`, [userId, playerId, wageCr]);
+        `INSERT INTO provisional_agreements(user_id, player_id, fee_cr, wage_cr, contract_years)
+         VALUES ($1,$2,0,$3,$4) RETURNING id`, [userId, playerId, wageCr, years]);
     } catch (error) {
       if (error.code === '23505') throw new HttpError(409, 'AGREEMENT_ALREADY_EXISTS');
       throw error;
@@ -297,7 +299,7 @@ async function completeAgreement(pool, userId, agreementId) {
   return transaction(pool, async (db) => {
     const club = await clubForUser(db, userId, true);
     const agreement = (await db.query(
-      `SELECT a.id, a.player_id, a.fee_cr, a.wage_cr, p.name, p.club_id
+      `SELECT a.id, a.player_id, a.fee_cr, a.wage_cr, a.contract_years, p.name, p.club_id
          FROM provisional_agreements a JOIN players p ON p.id=a.player_id
         WHERE a.id=$1 AND a.user_id=$2 AND a.status='PENDING' FOR UPDATE OF a,p`,
       [agreementId, userId])).rows[0];
@@ -317,7 +319,8 @@ async function completeAgreement(pool, userId, agreementId) {
         WHERE id=$1 AND club_balance_cash >= $2 RETURNING club_balance_cash`,
       [club.id, agreement.fee_cr]);
     if (!debited.rows[0]) throw new HttpError(409, 'INSUFFICIENT_BUDGET');
-    await db.query('UPDATE players SET club_id=$2, wage_cr=$3 WHERE id=$1', [agreement.player_id, club.id, agreement.wage_cr]);
+    await db.query('UPDATE players SET club_id=$2, wage_cr=$3, contract_months=$4 WHERE id=$1',
+      [agreement.player_id, club.id, agreement.wage_cr, agreement.contract_years * 12]);
     await db.query(
       `UPDATE provisional_agreements
           SET status='CANCELLED'
@@ -350,8 +353,8 @@ async function cancelAgreement(pool, userId, agreementId) {
 }
 
 async function createOffer(pool, userId, body) {
-  const { playerId, feeCr, wageCr, type = 'TRANSFER' } = body ?? {};
-  if (!UUID.test(playerId ?? '') || !Number.isSafeInteger(feeCr) || feeCr < 0
+  const { playerId, feeCr, wageCr, years = 1, type = 'TRANSFER' } = body ?? {};
+  if (!CONTRACT_YEARS.includes(years) || !UUID.test(playerId ?? '') || !Number.isSafeInteger(feeCr) || feeCr < 0
     || !Number.isSafeInteger(wageCr) || wageCr < 1 || !['TRANSFER', 'LOAN'].includes(type)) throw badRequest();
   if (type === 'LOAN') throw new HttpError(409, 'LOANS_UNAVAILABLE');
   return transaction(pool, async (db) => {
@@ -383,9 +386,9 @@ async function createOffer(pool, userId, body) {
     }
     const status = botSale ? 'ACCEPTED' : 'PENDING';
     const result = await db.query(
-      `INSERT INTO recruitment_offers(user_id, player_id, offer_type, fee_cr, wage_cr, status)
-       VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`,
-      [userId, playerId, type, feeCr, wageCr, status]);
+      `INSERT INTO recruitment_offers(user_id, player_id, offer_type, fee_cr, wage_cr, status, contract_years)
+       VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id`,
+      [userId, playerId, type, feeCr, wageCr, status, years]);
     if (botSale) {
       const buyer = await db.query(
         `UPDATE clubs SET club_balance_cash=club_balance_cash-$2
@@ -405,7 +408,7 @@ async function createOffer(pool, userId, body) {
       await db.query(
         'DELETE FROM club_player_partnerships WHERE club_id=$1 AND (player_a_id=$2 OR player_b_id=$2)',
         [player.club_id, player.id]);
-      await db.query('UPDATE players SET club_id=$2, wage_cr=$3 WHERE id=$1', [player.id, club.id, wageCr]);
+      await db.query('UPDATE players SET club_id=$2, wage_cr=$3, contract_months=$4 WHERE id=$1', [player.id, club.id, wageCr, years * 12]);
       await db.query('DELETE FROM recruitment_market WHERE player_id=$1', [player.id]);
       await insertBotReplacement(db, player.club_id, player.position);
       await db.query(
@@ -445,4 +448,6 @@ module.exports = {
   createOffer,
   withdrawOffer,
   minimumWageDemand,
+  clubForUser,
+  budgetStatus,
 };

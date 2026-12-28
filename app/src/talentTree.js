@@ -2,7 +2,7 @@
 // The server's rules are unchanged: one point per node, and each node needs the one before it in its branch.
 const NAMES = {
   SQUAD_SLOT: ['Squad Slots', 'squad places'], WATCHLIST_SLOT: ['Watchlist', 'watchlist places'], SCOUT_TIME: ['Fast Scouting', 'scouting time'],
-  RELEASE_CLAUSE: ['Release Clause', 'release clause cost'], RENEWAL: ['Negotiator', 'contract renewal cost'],
+  RELEASE_CLAUSE: ['Release Clause', 'release clause cost'], RENEWAL: ['Negotiator', 'contract bonus cost'],
   EARLY_TERMINATION: ['Early Exit', 'contract termination cost'],
   TRANSFER_FEE: ['Transfer Fees', 'transfer fees'], WAGE_BILL: ['Wage Control', 'player wages'], SPONSOR: ['Sponsors', 'sponsor income'],
   STADIUM_UPGRADE: ['Stadium', 'stand upgrade cost'], FACILITY_BUILD: ['Facilities', 'facility cost'], MAINTENANCE: ['Upkeep', 'maintenance cost'],
@@ -11,7 +11,7 @@ const NAMES = {
 };
 export const BRANCHES = ['SQUAD & SCOUTING', 'CONTRACTS', 'MONEY', 'STADIUM', 'TEAM'];
 // Only these change anything in the game today; the rest are saved but wait for their feature
-const ACTIVE = new Set(['SQUAD_SLOT', 'LOSS_MORALE', 'STADIUM_UPGRADE']);
+const ACTIVE = new Set(['SQUAD_SLOT', 'LOSS_MORALE', 'STADIUM_UPGRADE', 'RENEWAL']);
 
 const tidy = (n) => Number(n.toFixed(2));
 

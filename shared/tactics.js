@@ -67,8 +67,57 @@ const oppositionInstructionOptions = definitions.oppositionInstructions.options;
 const oppositionTargetPositions = definitions.oppositionInstructions.targetPositions;
 const setPieceArchetypes = definitions.setPieces.archetypes;
 
+// The places on the tactics pitch: [id, position, x up the pitch, y across it], defence first.
+// The goalkeeper is always there and is not one of these cells.
+const pitchCells = [
+  ['DL', 'FB', 25, 10], ['DCL', 'CB', 20, 24], ['DC', 'CB', 19, 34], ['DCR', 'CB', 20, 44], ['DR', 'FB', 25, 58],
+  ['DML', 'FB', 37, 7], ['DMCL', 'DM', 37, 25], ['DMC', 'DM', 38, 34], ['DMCR', 'DM', 37, 43], ['DMR', 'FB', 37, 61],
+  ['ML', 'W', 44, 9], ['MCL', 'CM', 46, 22], ['MC', 'CM', 46, 34], ['MCR', 'CM', 46, 46], ['MR', 'W', 44, 59],
+  ['AML', 'W', 66, 10], ['AMCL', 'AM', 59, 23], ['AMC', 'AM', 59, 34], ['AMCR', 'AM', 59, 45], ['AMR', 'W', 66, 58],
+  ['STL', 'ST', 72, 15], ['STCL', 'ST', 73, 27], ['STC', 'ST', 75, 34], ['STCR', 'ST', 73, 41], ['STR', 'ST', 72, 53],
+];
+const GRID_PREFIX = 'GRID:';
+const cellById = new Map(pitchCells.map((cell) => [cell[0], cell]));
+const minimumDefenders = 2;
+
+// Any ten cells make a formation, as long as someone stays at the back
+function gridFormationId(cellIds) {
+  return GRID_PREFIX + pitchCells.map(([id]) => id).filter((id) => cellIds.includes(id)).join(',');
+}
+
+function gridFormation(id) {
+  const cellIds = id.slice(GRID_PREFIX.length).split(',');
+  if (cellIds.length !== 10 || cellIds.some((cell) => !cellById.has(cell)) || gridFormationId(cellIds) !== id
+    || cellIds.filter((cell) => pitchCells.findIndex(([x]) => x === cell) < 5).length < minimumDefenders) throw new RangeError('unknown formation');
+  return { id, name: gridName(id, cellIds), slots: [['GK', 'GK', 5, 34], ...cellIds.map((cell) => cellById.get(cell))] };
+}
+
+// Which cell each place of a preset formation belongs to: same position, nearest first
+function presetCells(presetId) {
+  const free = [...pitchCells];
+  return new Map(formations.get(presetId).slots.filter(([, position]) => position !== 'GK').map(([slotId, position, x, y]) => {
+    const distance = (cell) => Math.hypot(cell[2] - x, cell[3] - y);
+    const best = free.filter((cell) => cell[1] === position).sort((a, b) => distance(a) - distance(b))[0];
+    free.splice(free.indexOf(best), 1);
+    return [slotId, best[0]];
+  }));
+}
+
+const presetNames = new Map();
+function gridName(id, cellIds) {
+  if (!presetNames.size) {
+    for (const preset of definitions.formations) {
+      const key = gridFormationId([...presetCells(preset.id).values()]);
+      if (!presetNames.has(key)) presetNames.set(key, preset.name);
+    }
+  }
+  const rows = [0, 0, 0, 0, 0];
+  for (const cell of cellIds) rows[Math.floor(pitchCells.findIndex(([x]) => x === cell) / 5)] += 1;
+  return presetNames.get(id) ?? rows.filter(Boolean).join('-');
+}
+
 function formation(id = definitions.defaultFormation) {
-  const result = formations.get(id);
+  const result = String(id).startsWith(GRID_PREFIX) ? gridFormation(id) : formations.get(id);
   if (!result) throw new RangeError('unknown formation');
   return result;
 }
@@ -292,13 +341,15 @@ function resolvePlayerTactics(lineup, saved = {}, instructions = defaultInstruct
     const ip = ipByPlayer.get(player.id);
     const oop = oopByPlayer.get(player.id);
     const assigned = saved[player.id] ?? {};
-    const ipRoleId = assigned.ipRoleId ?? defaultRole('IP', ip.slotPosition);
-    const oopRoleId = assigned.oopRoleId ?? defaultRole('OOP', oop.slotPosition);
-    if (!availableRoles('IP', ip.slotPosition).some((item) => item.id === ipRoleId)
-      || !availableRoles('OOP', oop.slotPosition).some((item) => item.id === oopRoleId)) {
-      throw new RangeError('role does not fit formation slot');
-    }
-    const selectedInstructions = assigned.instructions ?? [];
+    // Someone standing in for a released or injured player can have a saved role for another position
+    const fitting = (phase, position, id) => (availableRoles(phase, position).some((item) => item.id === id) ? id : defaultRole(phase, position));
+    const ipRoleId = fitting('IP', ip.slotPosition, assigned.ipRoleId);
+    const oopRoleId = fitting('OOP', oop.slotPosition, assigned.oopRoleId);
+    const moved = ipRoleId !== (assigned.ipRoleId ?? ipRoleId) || oopRoleId !== (assigned.oopRoleId ?? oopRoleId);
+    const selectedInstructions = (assigned.instructions ?? []).filter((id) => {
+      const definition = piById.get(id);
+      return !moved || !definition || !instructionLockReason(id, definition.phase === 'IP' ? ipRoleId : oopRoleId, instructions);
+    });
     if (!Array.isArray(selectedInstructions) || new Set(selectedInstructions).size !== selectedInstructions.length
       || selectedInstructions.some((id) => {
         const definition = piById.get(id);
@@ -537,6 +588,7 @@ function assessTactics(starters, inPossession, outOfPossession, value, options =
 }
 
 module.exports = {
+  pitchCells, gridFormationId, presetCells, minimumDefenders,
   definitions, formation, style, familiarity, styleFit, depthWarnings,
   roles, playerInstructions, defaultRoles, availableRoles, role, defaultRole, roleSuitability, autoPickDualLineup,
   instructionLockReason,

@@ -3,7 +3,7 @@ const http = require('node:http');
 const auth = require('../src/auth');
 const admin = require('../src/admin');
 const { claimDaily } = require('../src/claims');
-const { getSquad, assignTask, completeTasks, releasePlayer } = require('../src/squad');
+const { getSquad, assignTask, completeTasks, releasePlayer, renewContract } = require('../src/squad');
 const { saveTactics } = require('../src/tactics');
 const recruitment = require('../src/recruitment');
 const shop = require('../src/shop');
@@ -184,6 +184,8 @@ function createApp({ pool, now = () => new Date(), discordSecret = process.env.D
     }
     const release = /^POST \/squad\/players\/([0-9a-f-]{36})\/release$/i.exec(path);
     if (release) return releasePlayer(pool, me.userId, release[1]);
+    const renewal = /^POST \/squad\/players\/([0-9a-f-]{36})\/contract$/i.exec(path);
+    if (renewal) return renewContract(pool, me.userId, renewal[1], parse(raw));
     const playerProfile = /^GET \/squad\/players\/([0-9a-f-]{36})\/profile$/i.exec(path);
     if (playerProfile) {
       return { status: 200, body: await views.playerProfile(pool, me.userId, playerProfile[1], at) };

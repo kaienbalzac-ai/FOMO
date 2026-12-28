@@ -6,6 +6,7 @@ import { num } from '../format';
 import { FIT_COLOR, fitTag } from '../lineupHelp';
 import { C } from '../theme';
 import { Button, Card, Muted, Row, T, Tabs, Waiting } from '../ui';
+import { RenewalContract } from './ContractSheet';
 
 const POSITION_NAMES = { GK: 'Goalkeeper', CB: 'Centre Back', FB: 'Full Back', DM: 'Defensive Midfielder', CM: 'Midfielder', AM: 'Attacking Midfielder', W: 'Winger', ST: 'Striker' };
 export const positionName = (position) => POSITION_NAMES[position] ?? position;
@@ -59,7 +60,7 @@ function Section({ player, name }) {
 }
 
 // Everything fits one phone screen: the attribute rows share whatever height is left
-function Overview({ player, onSection }) {
+function Overview({ player, onSection, onContract }) {
   const [mode, setMode] = useState('ability');
   const attributes = Object.entries(player.attributes).map(([key, value]) => [key, Number(value)]);
   const half = Math.ceil(attributes.length / 2);
@@ -117,18 +118,22 @@ function Overview({ player, onSection }) {
           <Pressable key={name} accessibilityRole="button" onPress={() => onSection(name)} style={s.action}><T style={{ fontSize: 11, fontWeight: '600' }}>{name}</T></Pressable>
         ))}
       </Row>
-      <Row style={s.contract}>
-        <T style={{ fontWeight: '700' }}>Contract</T>
-        <Muted style={{ flex: 1, textAlign: 'right' }}>{player.contract.durationMonths} months · {num(player.contract.wageCr)} CR / day</Muted>
-      </Row>
+      <Pressable accessibilityRole="button" onPress={onContract} style={s.contract}>
+        <View style={{ flex: 1 }}>
+          <T style={{ fontWeight: '700' }}>Contract</T>
+          <Muted>{player.contract.durationMonths} months · {num(player.contract.wageCr)} CR / day</Muted>
+        </View>
+        <T style={{ color: C.lime, fontWeight: '700' }}>RENEW ›</T>
+      </Pressable>
     </>
   );
 }
 
-export default function PlayerProfile({ playerId, onClose, onRelease }) {
+export default function PlayerProfile({ playerId, onClose, onRelease, onChanged }) {
   const profile = useLoad(`/squad/players/${playerId}/profile`);
   const [section, setSection] = useState(null);
   const [menu, setMenu] = useState(false);
+  const [renewing, setRenewing] = useState(false);
   const player = profile.data;
   const back = () => (menu ? setMenu(false) : section ? setSection(null) : onClose());
   return (
@@ -148,10 +153,11 @@ export default function PlayerProfile({ playerId, onClose, onRelease }) {
               ) : null}
             </View>
           </Row>
-          {!player ? <Waiting {...profile} /> : section ? <Section player={player} name={section} /> : <Overview player={player} onSection={setSection} />}
+          {!player ? <Waiting {...profile} /> : section ? <Section player={player} name={section} /> : <Overview player={player} onSection={setSection} onContract={() => setRenewing(true)} />}
           {menu ? <View style={s.menu}><Button label="RELEASE PLAYER" kind="quiet" onPress={() => { setMenu(false); onRelease(player); }} /></View> : null}
         </View>
       </SafeAreaView>
+      {renewing ? <RenewalContract player={player} onClose={(signed) => { setRenewing(false); if (signed) { profile.reload(); onChanged(); } }} /> : null}
     </Modal>
   );
 }
@@ -168,6 +174,6 @@ const s = StyleSheet.create({
   aboveBar: { position: 'relative', zIndex: 1, fontSize: 12 }, // web draws the bar over plain text otherwise
   attributeBar: { position: 'absolute', left: 0, top: 0, bottom: 0, backgroundColor: '#2B1B4D' },
   action: { flex: 1, minHeight: 42, borderRadius: 10, borderWidth: 1, borderColor: C.border, backgroundColor: C.charcoal, alignItems: 'center', justifyContent: 'center' },
-  contract: { minHeight: 42, borderRadius: 10, borderWidth: 1, borderColor: C.violet, paddingHorizontal: 12 },
+  contract: { flexDirection: 'row', alignItems: 'center', minHeight: 48, borderRadius: 10, borderWidth: 1, borderColor: C.violet, paddingHorizontal: 12 },
   menu: { position: 'absolute', top: 46, right: 14, width: 200, padding: 8, borderRadius: 12, borderWidth: 1, borderColor: C.violet, backgroundColor: C.charcoal },
 });

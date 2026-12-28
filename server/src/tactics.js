@@ -2,19 +2,19 @@
 const { config } = require('../../shared/rules');
 const { transaction, HttpError } = require('./db');
 const {
-  definitions, normalizeInstructions, availableRoles, defaultRole,
+  definitions, formation, normalizeInstructions, availableRoles, defaultRole,
   playerInstructions, instructionLockReason, tacticalStaffContext,
   normalizeOppositionInstructions, defaultSetPiecePlan, normalizeSetPiecePlan,
 } = require('../../shared/tactics');
 
-const formationIds = new Set(definitions.formations.map((item) => item.id));
 const styleIds = new Set(definitions.styles.map((item) => item.id));
 const invalid = () => new HttpError(400, 'BAD_TACTICS');
 
 function validatePhase(value) {
-  if (!value || typeof value !== 'object' || Array.isArray(value) || !formationIds.has(value.formationId)
+  if (!value || typeof value !== 'object' || Array.isArray(value) || typeof value.formationId !== 'string'
     || !Array.isArray(value.slots)) throw invalid();
-  const shape = definitions.formations.find((item) => item.id === value.formationId);
+  let shape;
+  try { shape = formation(value.formationId); } catch { throw invalid(); }
   if (value.slots.length !== shape.slots.length) throw invalid();
   const expected = new Map(shape.slots.map(([slotId, position]) => [slotId, position]));
   const slotIds = new Set(), playerIds = new Set();

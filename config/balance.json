@@ -1318,6 +1318,11 @@
     "maxDaysAhead": 28,
     "declinedShownDays": 3
   },
+  "contracts": {
+    "years": [1, 2, 3],
+    "raisePct": [3, 5, 8, 10],
+    "bonusDays": { "LOW": 7, "NORMAL": 14, "GENEROUS": 30 }
+  },
   "ticketing": {
     "baseFillRate": 0.6,
     "extraFillPerFan": 1e-05,

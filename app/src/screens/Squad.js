@@ -2,10 +2,10 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useApp, useLoad } from '../context';
 import { errorText, num } from '../format';
-import { FIT_COLOR, dropPlayer, fitTag, rankReplacements } from '../lineupHelp';
+import { CELLS, FIT_COLOR, fitTag, movePlayer, nearestCell, placeOf, rankReplacements, toGrid } from '../lineupHelp';
 import { C } from '../theme';
 import { Button, Card, Muted, Row, Screen, T, Tabs, Title, Waiting } from '../ui';
-import { autoPickDualLineup } from '../../../shared/tactics';
+import { autoPickDualLineup, formation, gridFormationId, presetCells } from '../../../shared/tactics';
 import { taskImpact } from '../../../shared/playerTasks';
 import PlayerProfile, { flag, positionName } from './PlayerProfile';
 
@@ -94,7 +94,7 @@ function List({ players, onSaved }) {
           </Card>
         </Pressable>
       ))}
-      {openPlayerId ? <PlayerProfile playerId={openPlayerId} onClose={() => setOpenPlayerId(null)} onRelease={release} /> : null}
+      {openPlayerId ? <PlayerProfile playerId={openPlayerId} onClose={() => setOpenPlayerId(null)} onRelease={release} onChanged={onSaved} /> : null}
       <TaskModal visible={taskOpen} players={players} onClose={() => setTaskOpen(false)} onStart={assign} />
       <Modal transparent visible={Boolean(confirmReleasePlayer)} animationType="fade"
         onRequestClose={() => { if (!releasing) setConfirmReleasePlayer(null); }}>
@@ -216,16 +216,16 @@ const editorFrom = (data) => ({
   slotIndex: data.slotIndex,
   primary: data.primary,
   styleId: data.styleId,
-  inPossession: {
+  inPossession: toGrid({
     formationId: data.inPossession.formationId,
     instructions: data.instructions.inPossession,
     slots: data.inPossession.starters.map((p) => ({ slotId: p.slot, playerId: p.id, x: Number(p.x), y: Number(p.y) })),
-  },
-  outOfPossession: {
+  }),
+  outOfPossession: toGrid({
     formationId: data.outOfPossession.formationId,
     instructions: data.instructions.outOfPossession,
     slots: data.outOfPossession.starters.map((p) => ({ slotId: p.slot, playerId: p.id, x: Number(p.x), y: Number(p.y) })),
-  },
+  }),
   playerTactics: Object.fromEntries((data.rosterPlayerTactics ?? data.playerTactics ?? []).map((player) => [player.playerId, {
     ipRoleId: player.ipRoleId,
     oopRoleId: player.oopRoleId,
@@ -339,11 +339,8 @@ function PlayerTacticalDrawer({
   player, data, editor, error, onClose, onRoleChange, onInstructionToggle, onAssign, onSave, saving, message,
 }) {
   const phasePosition = (phaseName) => {
-    const phaseEditor = editor?.[phaseName];
-    const assignment = phaseEditor?.slots.find((slot) => slot.playerId === player?.id);
-    const formationId = phaseEditor?.formationId;
-    const shape = data?.formations.find((item) => item.id === formationId);
-    return shape?.slots.find(([slotId]) => slotId === assignment?.slotId)?.[1] ?? player?.position;
+    const assignment = editor?.[phaseName]?.slots.find((slot) => slot.playerId === player?.id);
+    return placeOf(assignment?.slotId)?.position ?? player?.position;
   };
   const ipPosition = phasePosition('inPossession');
   const oopPosition = phasePosition('outOfPossession');
@@ -463,18 +460,19 @@ function PlayerTacticalDrawer({
   );
 }
 
-// Tap a player on the pitch: who could play here instead, best first
-function ReplaceSheet({ player, position, squad, onPick, onRoles, onClose }) {
+// Who could play in this place, best first
+function ReplaceSheet({ name, player, slotId, heading, squad, onPick, onRoles, onClose }) {
+  const { position } = placeOf(slotId);
   const ranked = rankReplacements(squad, position);
   const now = player ? fitTag(player.position, position) : null;
   return (
     <Modal transparent visible animationType="slide" onRequestClose={onClose}>
       <View style={s.drawerScrim}>
         <View style={[s.playerDrawer, { maxHeight: '80%' }]}>
-          <T style={{ fontSize: 17, fontWeight: '700' }}>{player?.name ?? 'Empty place'}</T>
-          {now ? <Row><Muted>Playing {position} · OVR {player.ovr}</Muted><T style={{ fontSize: 12, fontWeight: '700', color: FIT_COLOR[now.tag] }}>{now.tag}</T></Row> : null}
-          {player ? <Button label="ROLES & INSTRUCTIONS" kind="quiet" onPress={onRoles} /> : null}
-          <Muted style={{ fontWeight: '700' }}>REPLACE WITH · BEST FIRST</Muted>
+          <T style={{ fontSize: 17, fontWeight: '700' }}>{name}</T>
+          {now ? <Row><Muted>Playing {slotId} · OVR {player.ovr}</Muted><T style={{ fontSize: 12, fontWeight: '700', color: FIT_COLOR[now.tag] }}>{now.tag}</T></Row> : null}
+          {onRoles && player ? <Button label="ROLES & INSTRUCTIONS" kind="quiet" onPress={onRoles} /> : null}
+          <Muted style={{ fontWeight: '700' }}>{heading}</Muted>
           <ScrollView style={{ flexShrink: 1 }}>
             {ranked.map(({ player: p, tag, rating }) => (
               <Pressable key={p.id} accessibilityRole="button" onPress={() => onPick(p)} style={[s.rosterRow, { minHeight: 52 }]}>
@@ -522,7 +520,8 @@ function Tactics({ squadPlayers }) {
   const [editor, setEditor] = useState(null);
   const [selectedSlot, setSelectedSlot] = useState(null);
   const [drawerPlayerId, setDrawerPlayerId] = useState(null);
-  const [replacing, setReplacing] = useState(false);
+  const [sheet, setSheet] = useState(null); // 'replace' for a player, 'fill' for an empty place
+  const [dragging, setDragging] = useState(null);
   const [pitchSize, setPitchSize] = useState({ width: 0, height: 0 });
   const pitchRef = useRef(null);
   const pitchWindow = useRef({ x: 0, y: 0 });
@@ -545,31 +544,31 @@ function Tactics({ squadPlayers }) {
   }, [data, squadPlayers]);
   const playerById = useMemo(() => new Map(roster.map((p) => [p.id, p])), [roster]);
   const phaseEditor = editor?.[phase];
-  const preset = data?.formations.find((f) => f.id === phaseEditor?.formationId);
+  const shapeName = phaseEditor?.slots.length ? formation(phaseEditor.formationId).name : '';
+  // Two presets can use the same cells, so each shape is offered once
+  const presets = useMemo(() => [...new Map((data?.formations ?? []).map((f) => {
+    const id = gridFormationId([...presetCells(f.id).values()]);
+    return [id, { id, name: formation(id).name }];
+  })).values()], [data]);
   const style = data?.styles.find((s) => s.id === editor?.styleId);
   const phases = ['inPossession', 'outOfPossession'];
   const phaseValid = (phaseName) => {
     const current = editor?.[phaseName];
-    const shape = data?.formations.find((item) => item.id === current?.formationId);
-    if (!current || !shape || current.slots.length !== 11
+    if (!current || current.slots.length !== 11
       || new Set(current.slots.map((item) => item.slotId)).size !== 11
       || new Set(current.slots.map((item) => item.playerId)).size !== 11
       || current.slots.some((item) => !playerById.get(item.playerId)?.available)) return false;
-    const goalkeeperSlot = shape.slots.find((item) => item[1] === 'GK')?.[0];
-    return playerById.get(current.slots.find((item) => item.slotId === goalkeeperSlot)?.playerId)?.position === 'GK';
+    return playerById.get(current.slots.find((item) => item.slotId === 'GK')?.playerId)?.position === 'GK';
   };
   const samePlayers = !!editor && editor.inPossession.slots.length === 11 && editor.outOfPossession.slots.length === 11
     && editor.inPossession.slots.every((slot) => editor.outOfPossession.slots.some((other) => other.playerId === slot.playerId));
   const validLineups = phases.every(phaseValid) && samePlayers;
   const actualStyleFit = localStyleFit(style, editor?.inPossession.slots ?? [], playerById);
 
-  function alignPlayerTactics(playerTactics, inPossessionSlots, outOfPossessionSlots, formationIpId, formationOopId) {
+  function alignPlayerTactics(playerTactics, inPossessionSlots, outOfPossessionSlots) {
     const positionFor = (phaseName, playerId) => {
       const slots = phaseName === 'inPossession' ? inPossessionSlots : outOfPossessionSlots;
-      const formationId = phaseName === 'inPossession' ? formationIpId : formationOopId;
-      const assignment = slots.find((slot) => slot.playerId === playerId);
-      const shape = data.formations.find((item) => item.id === formationId);
-      return shape?.slots.find(([slotId]) => slotId === assignment?.slotId)?.[1];
+      return placeOf(slots.find((slot) => slot.playerId === playerId)?.slotId)?.position;
     };
     return Object.fromEntries(roster.map(({ id: playerId, position }) => {
       const ipPosition = positionFor('inPossession', playerId) ?? position;
@@ -600,14 +599,13 @@ function Tactics({ squadPlayers }) {
   }
 
   function chooseFormation(id) {
-    const nextPreset = data.formations.find((item) => item.id === id);
+    const nextShape = formation(id);
     const otherPhase = phase === 'inPossession' ? 'outOfPossession' : 'inPossession';
     const otherSlots = editor[otherPhase].slots;
     const selectedIds = new Set(otherSlots.map((slot) => slot.playerId));
     const pool = roster.filter((player) => selectedIds.has(player.id));
-    const currentPreset = data.formations.find((item) => item.id === editor[phase].formationId);
     const oldAssignments = editor[phase].slots.map((slot) => ({
-      position: currentPreset.slots.find(([slotId]) => slotId === slot.slotId)?.[1],
+      position: placeOf(slot.slotId)?.position,
       playerId: slot.playerId,
     }));
     const take = (predicate) => {
@@ -615,7 +613,7 @@ function Tactics({ squadPlayers }) {
       return index < 0 ? null : pool.splice(index, 1)[0];
     };
     pool.sort((a, b) => b.ovr - a.ovr || a.name.localeCompare(b.name));
-    const slots = nextPreset.slots.map(([slotId, position, x, y]) => {
+    const slots = nextShape.slots.map(([slotId, position, x, y]) => {
       const isEligible = (player) => position === 'GK' ? player.position === 'GK' : player.position !== 'GK';
       let player = take((p) => oldAssignments.some((old) => old.position === position && old.playerId === p.id) && isEligible(p));
       if (!player && position !== 'GK') {
@@ -630,11 +628,7 @@ function Tactics({ squadPlayers }) {
     setEditor((old) => ({
       ...old,
       [phase]: { ...old[phase], formationId: id, slots },
-      playerTactics: alignPlayerTactics(
-        old.playerTactics, ipSlots, oopSlots,
-        phase === 'inPossession' ? id : old.inPossession.formationId,
-        phase === 'outOfPossession' ? id : old.outOfPossession.formationId,
-      ),
+      playerTactics: alignPlayerTactics(old.playerTactics, ipSlots, oopSlots),
     }));
     setSelectedSlot(slots[0]?.slotId ?? null);
     setMessage(null);
@@ -663,8 +657,6 @@ function Tactics({ squadPlayers }) {
         ])),
         picked.inPossession.slots,
         picked.outOfPossession.slots,
-        old.inPossession.formationId,
-        old.outOfPossession.formationId,
       ),
     }));
     setMessage(null);
@@ -672,8 +664,7 @@ function Tactics({ squadPlayers }) {
 
   function assignPlayer(player) {
     if (!selectedSlot || !player.available) return;
-    const slot = preset.slots.find(([id]) => id === selectedSlot);
-    if (!slot || (player.position === 'GK') !== (slot[1] === 'GK')) return;
+    if ((player.position === 'GK') !== (selectedSlot === 'GK')) return;
     setEditor((old) => {
       const slots = old[phase].slots.map((item) => ({ ...item }));
       const target = slots.findIndex((item) => item.slotId === selectedSlot);
@@ -695,8 +686,7 @@ function Tactics({ squadPlayers }) {
           ...old,
           [phase]: { ...old[phase], slots },
           [otherPhase]: { ...old[otherPhase], slots: otherSlots },
-          playerTactics: alignPlayerTactics(playerTactics, ipSlots, oopSlots,
-            old.inPossession.formationId, old.outOfPossession.formationId),
+          playerTactics: alignPlayerTactics(playerTactics, ipSlots, oopSlots),
         };
       }
       const ipSlots = phase === 'inPossession' ? slots : old.inPossession.slots;
@@ -704,91 +694,54 @@ function Tactics({ squadPlayers }) {
       return {
         ...old,
         [phase]: { ...old[phase], slots },
-        playerTactics: alignPlayerTactics(old.playerTactics, ipSlots, oopSlots,
-          old.inPossession.formationId, old.outOfPossession.formationId),
+        playerTactics: alignPlayerTactics(old.playerTactics, ipSlots, oopSlots),
       };
     });
     setMessage(null);
   }
 
-  function updateSlotPosition(slotId, x, y) {
-    setEditor((old) => ({
-      ...old,
-      [phase]: {
-        ...old[phase],
-        slots: old[phase].slots.map((slot) => slot.slotId === slotId ? { ...slot, x, y } : slot),
-      },
-    }));
-  }
-
-  const slotPositionOf = (slot) => preset.slots.find(([id]) => id === slot.slotId)?.[1];
-
-  // Snaps to the grid, or swaps the two players if someone is already in that cell
-  function dropOnGrid(slotId, origin, at = null) {
+  function moveTo(from, to) {
+    const next = movePlayer(phaseEditor, from, to);
+    if (!next) { if (from !== to && from !== 'GK') setMessage('KEEP_DEFENDERS'); return; }
     setEditor((old) => {
-      const before = at ? old[phase].slots.map((slot) => (slot.slotId === slotId ? { ...slot, ...at } : slot)) : old[phase].slots;
-      const slots = dropPlayer(before, slotId, origin, (slot) => slotPositionOf(slot) === 'GK');
-      const ipSlots = phase === 'inPossession' ? slots : old.inPossession.slots;
-      const oopSlots = phase === 'outOfPossession' ? slots : old.outOfPossession.slots;
-      return {
-        ...old,
-        [phase]: { ...old[phase], slots },
-        playerTactics: alignPlayerTactics(old.playerTactics, ipSlots, oopSlots, old.inPossession.formationId, old.outOfPossession.formationId),
-      };
+      const ipSlots = phase === 'inPossession' ? next.slots : old.inPossession.slots;
+      const oopSlots = phase === 'outOfPossession' ? next.slots : old.outOfPossession.slots;
+      return { ...old, [phase]: next, playerTactics: alignPlayerTactics(old.playerTactics, ipSlots, oopSlots) };
     });
+    setSelectedSlot(to);
     setMessage(null);
   }
 
-  function moveSelected(event) {
-    if (!selectedSlot || !pitchSize.width || !pitchSize.height) return;
-    const { locationX, locationY } = event.nativeEvent;
-    const { x, y } = phaseEditor.slots.find((slot) => slot.slotId === selectedSlot);
-    dropOnGrid(selectedSlot, { x, y }, {
-      x: Math.max(0, Math.min(data.pitch.length, (1 - locationY / pitchSize.height) * data.pitch.length)),
-      y: Math.max(0, Math.min(data.pitch.width, (locationX / pitchSize.width) * data.pitch.width)),
-    });
-  }
-
-  function moveDraggedPlayer(slotId, event) {
-    if (!pitchSize.width || !pitchSize.height) return;
-    const { pageX, pageY } = event.nativeEvent;
-    const { x: pitchX, y: pitchY } = pitchWindow.current;
-    updateSlotPosition(
-      slotId,
-      Math.max(0, Math.min(data.pitch.length, (1 - (pageY - pitchY) / pitchSize.height) * data.pitch.length)),
-      Math.max(0, Math.min(data.pitch.width, ((pageX - pitchX) / pitchSize.width) * data.pitch.width)),
-    );
-  }
+  // Where the finger is, in the same percentages as the cells
+  const fingerAt = ({ pageX, pageY }) => ({
+    left: Math.max(0, Math.min(100, ((pageX - pitchWindow.current.x) / pitchSize.width) * 100)),
+    top: Math.max(0, Math.min(100, ((pageY - pitchWindow.current.y) / pitchSize.height) * 100)),
+  });
 
   function startPlayerDrag(slotId, event) {
-    setSelectedSlot(slotId);
+    const { pageX, pageY } = event.nativeEvent;
+    drag.current = { slotId, pageX, pageY, moved: false };
     // Scrolling moves the pitch without a new layout event, so measure it at the start of every drag
     pitchRef.current?.measureInWindow((x, y) => { pitchWindow.current = { x, y }; });
-    const { x, y } = phaseEditor.slots.find((slot) => slot.slotId === slotId);
-    drag.current = {
-      slotId,
-      origin: { x, y },
-      pageX: event.nativeEvent.pageX,
-      pageY: event.nativeEvent.pageY,
-      moved: false,
-    };
   }
 
   function continuePlayerDrag(event) {
-    if (!drag.current) return;
-    if (!Number.isFinite(event.nativeEvent.pageX) || !Number.isFinite(event.nativeEvent.pageY)) return;
-    if (!drag.current.moved
-      && Math.hypot(event.nativeEvent.pageX - drag.current.pageX, event.nativeEvent.pageY - drag.current.pageY) > 5) {
-      drag.current.moved = true;
-    }
-    if (drag.current.moved) moveDraggedPlayer(drag.current.slotId, event);
+    const { pageX, pageY } = event.nativeEvent;
+    const current = drag.current;
+    if (!current || current.slotId === 'GK' || !pitchSize.width || !Number.isFinite(pageX) || !Number.isFinite(pageY)) return;
+    if (Math.hypot(pageX - current.pageX, pageY - current.pageY) > 8) current.moved = true;
+    if (!current.moved) return;
+    current.at = fingerAt(event.nativeEvent);
+    setDragging({ slotId: current.slotId, ...current.at, target: nearestCell(current.at.left, current.at.top).id });
   }
 
   function finishPlayerDrag() {
     const ended = drag.current;
     drag.current = null;
-    if (ended?.moved) dropOnGrid(ended.slotId, ended.origin);
-    else if (ended) setReplacing(true);
+    setDragging(null);
+    if (!ended) return;
+    if (ended.at) moveTo(ended.slotId, nearestCell(ended.at.left, ended.at.top).id);
+    else { setSelectedSlot(ended.slotId); setSheet('replace'); }
   }
 
   function updateInstruction(phaseName, key, value) {
@@ -913,9 +866,9 @@ function Tactics({ squadPlayers }) {
     }
   }
 
-  if (!data || !editor || editor.slotIndex !== activeSlotIndex || !preset) return <Waiting {...tactics} />;
+  if (!data || !editor || editor.slotIndex !== activeSlotIndex || !phaseEditor.slots.length) return <Waiting {...tactics} />;
   const selected = phaseEditor.slots.find((slot) => slot.slotId === selectedSlot);
-  const targetPosition = preset.slots.find(([id]) => id === selectedSlot)?.[1];
+  const targetPosition = placeOf(selectedSlot)?.position;
   const fitColor = actualStyleFit.rating >= 65 ? C.lime : actualStyleFit.rating < 55 ? C.redSoft : C.violetSoft;
   const instructions = phaseEditor.instructions;
   const activePlayerIds = new Set(editor.inPossession.slots.map((item) => item.playerId));
@@ -978,10 +931,10 @@ function Tactics({ squadPlayers }) {
             setPhase(value);
             setSelectedSlot(editor[value].slots[0]?.slotId ?? null);
           }} items={phases.map((value) => [value, value === 'inPossession' ? 'IN POSSESSION' : 'OUT OF POSSESSION'])} />
-          <T style={{ fontWeight: '600' }}>{preset.name}</T>
+          <T style={{ fontWeight: '700', fontSize: 16 }}>{shapeName}</T>
           <ScrollView horizontal showsHorizontalScrollIndicator={false}>
             <Row>
-              {data.formations.map((item) => (
+              {presets.map((item) => (
                 <Pressable key={item.id} accessibilityRole="button" accessibilityState={{ selected: item.id === phaseEditor.formationId }}
                   onPress={() => chooseFormation(item.id)} style={[s.formationChip, item.id === phaseEditor.formationId && s.selectedChip]}>
                   <T style={s.chipText}>{item.name}</T>
@@ -993,29 +946,28 @@ function Tactics({ squadPlayers }) {
             <Button label="QUICK PICK" kind="quiet" onPress={() => autoPick('BEST_AVAILABLE')} />
             <Button label="QUICK PICK · ROLE FIT" kind="quiet" onPress={() => autoPick('BEST_ROLE_FIT')} />
           </Row>
-          <Muted>Drag a player to any free cell, or onto a team-mate to swap them. Tap a player to replace them.</Muted>
+          <Muted>Drag a player to an empty place, or onto a team-mate to swap. Tap a player to replace him, or an empty place to fill it.</Muted>
           <View ref={pitchRef} onLayout={(event) => {
             setPitchSize(event.nativeEvent.layout);
             pitchRef.current?.measureInWindow((x, y) => { pitchWindow.current = { x, y }; });
           }} style={s.editorPitch}>
-            <Pressable accessibilityRole="button" accessibilityLabel="Move selected player to this pitch position"
-              style={s.pitchTouch} onPress={moveSelected} />
-            <View pointerEvents="none" style={StyleSheet.absoluteFill}>
-              {[1, 2, 3, 4].map((col) => <View key={`c${col}`} style={[s.gridLine, { left: `${col * 20}%`, top: 0, bottom: 0, width: 1 }]} />)}
-              {[12, 25, 37, 49, 61, 73].map((x) => <View key={`r${x}`} style={[s.gridLine, { top: `${100 - (x / data.pitch.length) * 100}%`, left: 0, right: 0, height: 1 }]} />)}
-            </View>
-            <View pointerEvents="none" style={[s.pitchLine, { top: '50%' }]} />
-            <View pointerEvents="none" style={[s.pitchCircle]} />
+            <View pointerEvents="none" style={[s.pitchLine, { top: '47%' }]} />
+            <View pointerEvents="none" style={s.pitchCircle} />
+            <View pointerEvents="none" style={s.penaltyArea} />
+            {CELLS.filter((cell) => !phaseEditor.slots.some((slot) => slot.slotId === cell.id)).map((cell) => (
+              <Pressable key={cell.id} accessibilityRole="button" accessibilityLabel={`${cell.id}, empty place`}
+                onPress={() => { setSelectedSlot(cell.id); setSheet('fill'); }}
+                style={[s.place, { left: `${cell.left}%`, top: `${cell.top}%` }]}>
+                <View style={[s.emptyCell, dragging?.target === cell.id && s.targetCell]} />
+              </Pressable>
+            ))}
             <View pointerEvents="none" style={StyleSheet.absoluteFill}>
               {data.partnerships.map((partnership) => {
-                const a = phaseEditor.slots.find((slot) => slot.playerId === partnership.playerAId);
-                const b = phaseEditor.slots.find((slot) => slot.playerId === partnership.playerBId);
-                if (!a || !b || !pitchSize.width || !pitchSize.height) return null;
-                if (Math.hypot(a.x - b.x, a.y - b.y) > 24) return null;
-                const ax = a.y / data.pitch.width * pitchSize.width;
-                const ay = (1 - a.x / data.pitch.length) * pitchSize.height;
-                const bx = b.y / data.pitch.width * pitchSize.width;
-                const by = (1 - b.x / data.pitch.length) * pitchSize.height;
+                const [a, b] = [partnership.playerAId, partnership.playerBId]
+                  .map((id) => placeOf(phaseEditor.slots.find((slot) => slot.playerId === id)?.slotId));
+                if (!a || !b || !pitchSize.width || Math.hypot(a.left - b.left, a.top - b.top) > 30) return null;
+                const [ax, bx] = [a, b].map((cell) => cell.left / 100 * pitchSize.width);
+                const [ay, by] = [a, b].map((cell) => cell.top / 100 * pitchSize.height);
                 const length = Math.hypot(bx - ax, by - ay);
                 return (
                   <View key={`${partnership.playerAId}-${partnership.playerBId}`}
@@ -1031,36 +983,33 @@ function Tactics({ squadPlayers }) {
             </View>
             {phaseEditor.slots.map((slot) => {
               const player = playerById.get(slot.playerId);
-              const slotPosition = preset.slots.find(([id]) => id === slot.slotId)?.[1];
-              const isSelected = slot.slotId === selectedSlot;
+              const place = placeOf(slot.slotId);
+              const held = dragging?.slotId === slot.slotId;
+              const at = held ? dragging : place;
+              const color = player ? FIT_COLOR[fitTag(player.position, place.position).tag] : C.border;
+              const open = () => { setSelectedSlot(slot.slotId); setSheet('replace'); };
               return (
-                <Pressable key={slot.slotId} accessibilityRole="button"
-                  accessibilityLabel={`${slot.slotId}, ${player?.name ?? 'empty slot'}`}
-                  accessibilityState={{ selected: isSelected }}
+                <Pressable key={slot.playerId} accessibilityRole="button"
+                  accessibilityLabel={`${slot.slotId}, ${player?.name ?? 'empty'}`}
                   onStartShouldSetResponder={() => true}
                   onMoveShouldSetResponder={() => true}
                   onResponderGrant={(event) => startPlayerDrag(slot.slotId, event)}
                   onResponderMove={continuePlayerDrag}
                   onResponderRelease={finishPlayerDrag}
-                  onResponderTerminate={() => {
-                    if (drag.current?.moved) updateSlotPosition(drag.current.slotId, drag.current.origin.x, drag.current.origin.y);
-                    drag.current = null;
-                  }}
+                  onResponderTerminate={() => { drag.current = null; setDragging(null); }}
                   onResponderTerminationRequest={() => false}
-                  onAccessibilityTap={() => {
-                    setSelectedSlot(slot.slotId);
-                    setReplacing(true);
-                  }}
-                  style={[s.playerToken, isSelected && s.playerTokenSelected,
-                    { left: `${(slot.y / data.pitch.width) * 100}%`, top: `${Math.min(93, 100 - (slot.x / data.pitch.length) * 100)}%` }]}>
-                  <T style={[s.playerTokenOvr, player && { borderWidth: 2, borderColor: FIT_COLOR[fitTag(player.position, slotPosition).tag] }]}>{player?.ovr ?? '-'}</T>
-                  <T numberOfLines={1} style={s.playerTokenName}>{player?.name.split(' ').at(-1) ?? slot.slotId}</T>
-                  <Muted style={s.playerTokenPosition}>{slotPosition}</Muted>
+                  onAccessibilityTap={open}
+                  style={[s.place, { left: `${at.left}%`, top: `${at.top}%` }, held && { zIndex: 5, opacity: 0.9 }]}>
+                  <View style={[s.playerCell, { borderColor: color }, dragging?.target === slot.slotId && !held && s.targetCell]}>
+                    <T style={s.playerCellSlot}>{slot.slotId}</T>
+                    <T style={[s.playerCellOvr, { color }]}>{player?.ovr ?? '-'}</T>
+                  </View>
+                  <T numberOfLines={1} style={s.playerCellName}>{player?.name.split(' ').at(-1) ?? 'Empty'}</T>
                 </Pressable>
               );
             })}
           </View>
-          <Muted>Ring: green natural · yellow accomplished · red unfamiliar. Lines show partnerships.</Muted>
+          <Muted>Green natural · yellow accomplished · red unfamiliar. Lines show partnerships.</Muted>
         </>
       ) : section === 'STYLE' ? (
         <>
@@ -1234,12 +1183,18 @@ function Tactics({ squadPlayers }) {
           ))
           : <Muted style={{ color: C.lime }}>No depth gaps against the recommended squad targets.</Muted>}
       </Card>
-      {replacing && selected ? (
-        <ReplaceSheet player={playerById.get(selected.playerId)} position={targetPosition}
-          squad={roster.filter((p) => p.available && !activePlayerIds.has(p.id))}
-          onPick={(p) => { assignPlayer(p); setReplacing(false); }}
-          onRoles={() => { setReplacing(false); setDrawerPlayerId(selected.playerId); }}
-          onClose={() => setReplacing(false)} />
+      {sheet === 'replace' && selected ? (
+        <ReplaceSheet name={playerById.get(selected.playerId)?.name ?? 'Empty place'} player={playerById.get(selected.playerId)} slotId={selectedSlot}
+          heading="REPLACE WITH · BEST FIRST" squad={roster.filter((p) => p.available && !activePlayerIds.has(p.id))}
+          onPick={(p) => { assignPlayer(p); setSheet(null); }}
+          onRoles={() => { setSheet(null); setDrawerPlayerId(selected.playerId); }}
+          onClose={() => setSheet(null)} />
+      ) : null}
+      {sheet === 'fill' && targetPosition ? (
+        <ReplaceSheet name={`Fill ${selectedSlot}`} slotId={selectedSlot}
+          heading="MOVE A STARTER HERE · BEST FIRST" squad={roster.filter((p) => activePlayerIds.has(p.id))}
+          onPick={(p) => { moveTo(phaseEditor.slots.find((slot) => slot.playerId === p.id).slotId, selectedSlot); setSheet(null); }}
+          onClose={() => setSheet(null)} />
       ) : null}
       <PlayerTacticalDrawer
         player={playerById.get(drawerPlayerId)}
@@ -1303,16 +1258,17 @@ const s = StyleSheet.create({
   formationChip: { minHeight: 40, paddingHorizontal: 12, borderRadius: 10, borderWidth: 1, borderColor: C.border, justifyContent: 'center' },
   selectedChip: { borderColor: C.lime, backgroundColor: C.violet },
   chipText: { fontSize: 12, fontWeight: '600' },
-  editorPitch: { aspectRatio: 0.82, borderWidth: 1, borderColor: C.violet, borderRadius: 12, backgroundColor: C.charcoal, overflow: 'hidden' },
-  gridLine: { position: 'absolute', backgroundColor: C.border, opacity: 0.9 },
-  pitchTouch: { ...StyleSheet.absoluteFillObject },
-  pitchLine: { position: 'absolute', left: 0, right: 0, height: 1, backgroundColor: C.border },
-  pitchCircle: { position: 'absolute', left: '50%', top: '50%', width: 54, height: 54, marginLeft: -27, marginTop: -27, borderRadius: 27, borderWidth: 1, borderColor: C.border },
-  playerToken: { position: 'absolute', width: 70, marginLeft: -35, marginTop: -23, alignItems: 'center', borderRadius: 10, paddingVertical: 2 },
-  playerTokenSelected: { borderWidth: 1, borderColor: C.lime, backgroundColor: 'rgba(127,58,237,0.75)' },
-  playerTokenOvr: { width: 28, height: 28, borderRadius: 14, overflow: 'hidden', backgroundColor: C.violet, textAlign: 'center', textAlignVertical: 'center', fontSize: 11, fontWeight: '700' },
-  playerTokenName: { maxWidth: 68, fontSize: 9, textAlign: 'center' },
-  playerTokenPosition: { fontSize: 8 },
+  editorPitch: { aspectRatio: 0.74, borderWidth: 1, borderColor: C.violet, borderRadius: 12, backgroundColor: '#10251B', overflow: 'hidden' },
+  pitchLine: { position: 'absolute', left: 0, right: 0, height: 1, backgroundColor: '#2C5140' },
+  pitchCircle: { position: 'absolute', left: '50%', top: '47%', width: 84, height: 84, marginLeft: -42, marginTop: -42, borderRadius: 42, borderWidth: 1, borderColor: '#2C5140' },
+  penaltyArea: { position: 'absolute', left: '26%', right: '26%', bottom: -1, height: '15%', borderWidth: 1, borderColor: '#2C5140' },
+  place: { position: 'absolute', width: 62, height: 56, marginLeft: -31, marginTop: -25, alignItems: 'center' },
+  emptyCell: { width: 40, height: 30, marginTop: 4, borderRadius: 7, borderWidth: 1, borderColor: '#2C5140', backgroundColor: 'rgba(0,0,0,0.22)' },
+  targetCell: { borderColor: C.white, borderWidth: 2, backgroundColor: C.violet },
+  playerCell: { width: 48, height: 38, borderRadius: 9, borderWidth: 2, backgroundColor: C.charcoal, alignItems: 'center', justifyContent: 'center' },
+  playerCellSlot: { fontSize: 9, fontWeight: '700', color: C.muted },
+  playerCellOvr: { fontSize: 14, fontWeight: '800' },
+  playerCellName: { maxWidth: 62, fontSize: 10, fontWeight: '600', textAlign: 'center' },
   partnershipLine: { position: 'absolute', height: 2, marginTop: -1 },
   rosterRow: { minHeight: 42, flexDirection: 'row', alignItems: 'center', gap: 6, borderBottomWidth: 1, borderBottomColor: C.border },
   styleCardSelected: { borderColor: C.lime, borderWidth: 2 },

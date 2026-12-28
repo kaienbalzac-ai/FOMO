@@ -2,7 +2,10 @@
 const { transaction, HttpError } = require('./db');
 const { taskImpact, durations } = require('../../shared/playerTasks');
 const { generateSquad, generateStaff } = require('../../shared/starter');
-const { daysBetween, utcDate } = require('../../shared/rules');
+const { config, daysBetween, utcDate } = require('../../shared/rules');
+const { quoteRenewal } = require('../../shared/contracts');
+const { creditClub } = require('./progression');
+const { clubForUser, budgetStatus } = require('./recruitment');
 const { dailyDrift } = require('../../engine/morale');
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -187,4 +190,40 @@ async function getSquad(db, userId) {
   return { players: players.rows, staff: staff.rows.map((s) => ({ ...s, salary_cr: Number(s.salary_cr) })) };
 }
 
-module.exports = { seedClub, getSquad, assignTask, completeTasks, releasePlayer };
+// RENEWAL talents make the signing bonus cheaper
+async function renewalDiscount(db, userId) {
+  const nodes = new Set((await db.query('SELECT node_id FROM talent_unlocks WHERE user_id=$1', [userId])).rows.map((r) => r.node_id));
+  return config.talents.effects.filter((e) => e.effect === 'RENEWAL')
+    .reduce((sum, e) => sum - e.perNode * e.nodes.filter((n) => nodes.has(n)).length, 0);
+}
+
+async function renewContract(pool, userId, playerId, body) {
+  const { years, raisePct, bonus, currentWageCr, currentMonths } = body ?? {};
+  if (!UUID.test(playerId ?? '')) throw new HttpError(400, 'BAD_SQUAD_PLAYER');
+  return transaction(pool, async (db) => {
+    const club = await clubForUser(db, userId, true);
+    const player = (await db.query(
+      'SELECT id, ovr, potential, wage_cr, contract_months FROM players WHERE id=$1 AND club_id=$2 FOR UPDATE', [playerId, club.id])).rows[0];
+    if (!player) throw new HttpError(404, 'SQUAD_PLAYER_NOT_FOUND');
+    const wageCr = Number(player.wage_cr);
+    // A second tap, or a page left open, must not pay twice
+    if (wageCr !== currentWageCr || player.contract_months !== currentMonths) throw new HttpError(409, 'CONTRACT_CHANGED');
+    let quote;
+    try {
+      quote = quoteRenewal({ ovr: Number(player.ovr), potential: Number(player.potential), wageCr }, { years, raisePct, bonus }, await renewalDiscount(db, userId));
+    } catch (err) {
+      if (err instanceof RangeError) throw new HttpError(400, 'BAD_CONTRACT_TERMS');
+      throw err;
+    }
+    if (quote.months < player.contract_months) throw new HttpError(409, 'CONTRACT_TOO_SHORT');
+    if (!quote.accepted) throw new HttpError(409, 'CONTRACT_REFUSED');
+    const budget = await budgetStatus(db, userId, club);
+    if (budget.availableBalanceCr < quote.bonusCr) throw new HttpError(409, 'INSUFFICIENT_CR');
+    if (budget.availableWageCr < quote.wageCr - wageCr) throw new HttpError(409, 'INSUFFICIENT_WAGE_BUDGET');
+    await creditClub(db, userId, -quote.bonusCr, 'CONTRACT_BONUS');
+    await db.query('UPDATE players SET wage_cr=$2, contract_months=$3 WHERE id=$1', [player.id, quote.wageCr, quote.months]);
+    return { status: 200, body: { playerId: player.id, wageCr: quote.wageCr, months: quote.months, bonusCr: quote.bonusCr } };
+  });
+}
+
+module.exports = { renewContract, renewalDiscount, seedClub, getSquad, assignTask, completeTasks, releasePlayer };

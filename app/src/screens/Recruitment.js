@@ -1,9 +1,10 @@
 import { useState } from 'react';
-import { Modal, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
+import { Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useApp, useLoad } from '../context';
 import { errorText, num } from '../format';
 import { C } from '../theme';
 import { Button, Card, Muted, Row, T } from '../ui';
+import { SigningContract } from './ContractSheet';
 
 const SECTIONS = [
   ['players', 'Player database'],
@@ -81,47 +82,19 @@ function PickerOption({ label, selected, onPress }) {
   );
 }
 
-function PlayerProfile({ player, listingType, budget, onClose, onScout, onAgreement, onOffer }) {
+function PlayerProfile({ player, listingType, onClose, onScout, onContract }) {
   const [staffPicker, setStaffPicker] = useState(false);
   const [staffId, setStaffId] = useState(player.staff?.[0]?.id ?? null);
   const [duration, setDuration] = useState(1);
   const [scouting, setScouting] = useState(false);
-  const [fee, setFee] = useState(String(player.askingFeeCr ?? 0));
-  const [wage, setWage] = useState(String(player.wageCr ?? 100));
   const [busy, setBusy] = useState(false);
   const unscouted = player.scoutStatus === 'NOT_SCOUTED';
   const scoutingInProgress = player.scoutStatus === 'SCOUTING';
-  const offerFee = Number(fee);
-  const offerWage = Number(wage);
-  const agreementAllowed = budget && budget.availableWageCr >= (player.wageCr ?? 100);
-  const offerAllowed = budget && Number.isSafeInteger(offerFee) && Number.isSafeInteger(offerWage)
-    && offerFee >= (player.askingFeeCr ?? 0)
-    && offerWage >= (player.minimumWageCr ?? player.wageCr ?? 100)
-    && budget.availableBalanceCr >= offerFee && budget.availableWageCr >= offerWage;
-
   const confirmScout = async () => {
     if (!staffId) return;
     setBusy(true);
     try {
       await onScout(player.id, staffId, duration);
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const prepareAgreement = async () => {
-    setBusy(true);
-    try {
-      await onAgreement(player.id, player.wageCr ?? 100);
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const sendOffer = async () => {
-    setBusy(true);
-    try {
-      await onOffer(player.id, 'TRANSFER', offerFee, offerWage);
     } finally {
       setBusy(false);
     }
@@ -180,28 +153,11 @@ function PlayerProfile({ player, listingType, budget, onClose, onScout, onAgreem
               </>
             ) : scoutingInProgress ? (
               <Card><T style={s.sectionTitle}>SCOUTING IN PROGRESS</T><Muted>The report will appear when scouting is complete.</Muted></Card>
-            ) : listingType === 'FREE_AGENT' ? (
-              <Card>
-                <T style={s.sectionTitle}>PROVISIONAL AGREEMENT</T>
-                <Muted>Minimum wage demand · {cr(player.minimumWageCr ?? player.wageCr ?? 100)} /day</Muted>
-                {!agreementAllowed ? <Muted style={{ color: C.redSoft }}>Insufficient wage budget for this signing.</Muted> : null}
-                <Button label={busy ? 'SENDING…' : 'ADD TO PROVISIONAL AGREEMENTS'} onPress={prepareAgreement}
-                  disabled={busy || !agreementAllowed} />
-              </Card>
             ) : (
               <Card>
-                <T style={s.sectionTitle}>TRANSFER OFFER</T>
-                <View style={s.field}>
-                  <T style={s.fieldLabel}>Offer · CR</T>
-                  <TextInput value={fee} onChangeText={setFee} keyboardType="number-pad" style={s.input} />
-                </View>
-                <View style={s.field}>
-                  <T style={s.fieldLabel}>Minimum wage · {cr(player.minimumWageCr ?? player.wageCr ?? 100)} /day</T>
-                  <T style={s.fieldLabel}>Wage · CR /day</T>
-                  <TextInput value={wage} onChangeText={setWage} keyboardType="number-pad" style={s.input} />
-                </View>
-                {!offerAllowed ? <Muted style={{ color: C.redSoft }}>Offer must meet the asking price and wage demand and fit your budgets.</Muted> : null}
-                <Button label={busy ? 'SENDING…' : 'SEND TRANSFER OFFER'} onPress={sendOffer} disabled={busy || !offerAllowed} />
+                <T style={s.sectionTitle}>{listingType === 'FREE_AGENT' ? 'FREE AGENT' : 'TRANSFER LIST'}</T>
+                <Muted>Wants at least {cr(player.minimumWageCr)} / day{listingType === 'FREE_AGENT' ? '' : ` · fee ${cr(player.askingFeeCr)}`}</Muted>
+                <Button label="OPEN CONTRACT" onPress={onContract} />
               </Card>
             )}
           </ScrollView>
@@ -256,6 +212,7 @@ export default function Recruitment() {
   const reports = useLoad('/recruitment/reports');
   const [databaseOpen, setDatabaseOpen] = useState(false);
   const [selectedPlayer, setSelectedPlayer] = useState(null);
+  const [contract, setContract] = useState(null); // the player whose contract page is open
   const [selectedReport, setSelectedReport] = useState(null);
   const [reportBusy, setReportBusy] = useState(false);
 
@@ -274,25 +231,16 @@ export default function Recruitment() {
     }
   };
 
-  const proposeAgreement = async (playerId, wageCr) => {
+  // Throws on refusal, so the contract page stays open and shows why
+  const signContract = async ({ years, wageCr, feeCr }) => {
+    const playerId = contract.id;
+    if (playerType !== 'FREE_AGENT') return api('/recruitment/offers', { body: { playerId, type: 'TRANSFER', feeCr, wageCr, years } });
+    const agreement = await api('/recruitment/agreements', { body: { playerId, wageCr, years } });
     try {
-      await api('/recruitment/agreements', { body: { playerId, wageCr } });
-      setSelectedPlayer(null);
-      setSection('agreements');
-      await afterAction('Provisional agreement created.');
+      return await api(`/recruitment/agreements/${agreement.id}/complete`, { body: {} });
     } catch (error) {
-      notify(errorText(error.code));
-    }
-  };
-
-  const sendOffer = async (playerId, type, feeCr, wageCr) => {
-    try {
-      const result = await api('/recruitment/offers', { body: { playerId, type, feeCr, wageCr } });
-      setSelectedPlayer(null);
-      setSection(result.status === 'ACCEPTED' ? 'history' : 'transfers');
-      await afterAction(result.status === 'ACCEPTED' ? 'Transfer completed.' : 'Offer sent.');
-    } catch (error) {
-      notify(errorText(error.code));
+      await api(`/recruitment/agreements/${agreement.id}/cancel`, { body: {} }).catch(() => {}); // nothing half-signed is left behind
+      throw error;
     }
   };
 
@@ -466,8 +414,12 @@ export default function Recruitment() {
       </Modal>
 
       {selectedPlayer ? (
-        <PlayerProfile player={selectedPlayer} listingType={playerType} budget={budget} onClose={() => setSelectedPlayer(null)}
-          onScout={startScout} onAgreement={proposeAgreement} onOffer={sendOffer} />
+        <PlayerProfile player={selectedPlayer} listingType={playerType} onClose={() => setSelectedPlayer(null)}
+          onScout={startScout} onContract={() => { setContract(selectedPlayer); setSelectedPlayer(null); }} />
+      ) : null}
+      {contract ? (
+        <SigningContract player={contract} transfer={playerType !== 'FREE_AGENT'} budget={budget} onSign={signContract}
+          onClose={(signed) => { setContract(null); if (signed) afterAction(playerType === 'FREE_AGENT' ? 'Player signed.' : 'Deal sent. See History or Negotiations.'); }} />
       ) : null}
       <ReportProfile report={selectedReport} onClose={() => setSelectedReport(null)} onAction={updateReport} busy={reportBusy} />
     </View>
@@ -506,9 +458,6 @@ const s = StyleSheet.create({
   dropdown: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 12, borderRadius: 10, backgroundColor: C.black, borderColor: C.border, borderWidth: 1 },
   duration: { minHeight: 42, flex: 1, alignItems: 'center', justifyContent: 'center', borderRadius: 9, borderColor: C.border, borderWidth: 1, backgroundColor: C.black },
   durationOn: { borderColor: C.lime, backgroundColor: C.charcoal },
-  field: { gap: 5 },
-  fieldLabel: { color: C.muted, fontSize: 12 },
-  input: { minHeight: 44, paddingHorizontal: 12, borderRadius: 9, borderWidth: 1, borderColor: C.border, backgroundColor: C.black, color: C.white },
   attributeGrid: { flexDirection: 'row', flexWrap: 'wrap', rowGap: 8 },
   attribute: { width: '50%', gap: 3 },
 });

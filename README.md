@@ -22,6 +22,7 @@ uses the real `pg` driver when available.
 | POST /daily/claim | X-Idempotency-Key required; choice = cr, fans or xp |
 | GET /fixtures | your next and live matches, with your side |
 | GET /me also returns | club name, XP needed, claim and streak status, next reward |
+| POST /squad/players/:id/contract | renew: years, raisePct, bonus, plus the current wage and months so a double tap pays once |
 | GET /friendlies | challenges to you, sent by you, agreed and recently played friendlies |
 | GET /friendlies/opponents?search= | clubs you can challenge, managers first |
 | POST /friendlies/challenges | opponentClubId, optional kickoffUtc; bots accept at once |

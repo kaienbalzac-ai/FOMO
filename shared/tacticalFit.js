@@ -1,6 +1,6 @@
 'use strict';
 
-const { formation, styleFit, familiarity, roleSuitability, defaultRole } = require('./tactics');
+const { formation, styleFit, familiarity, roleSuitability, defaultRole, availableRoles } = require('./tactics');
 const { traitDetails } = require('./playerTraits');
 
 function activePosition(player, activeTacticSlot) {
@@ -34,7 +34,9 @@ function evaluateTacticalFit(player, activeTacticSlot) {
   const playerRole = Array.isArray(playerTactics)
     ? playerTactics.find((item) => item.playerId === player.id)
     : playerTactics?.[player.id];
-  const roleId = playerRole?.ipRoleId ?? defaultRole('IP', position);
+  // A saved role can belong to another position, for example a winger when the shape has no wide places
+  const roleId = availableRoles('IP', position).some((item) => item.id === playerRole?.ipRoleId)
+    ? playerRole.ipRoleId : defaultRole('IP', position);
   const role = roleSuitability(player, position, roleId).rating;
   const matchingTraits = traitDetails(player.traits ?? []).filter((trait) => trait.styles.includes(styleId));
   const traitBonus = Math.min(8, matchingTraits.length * 4);

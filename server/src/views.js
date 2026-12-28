@@ -16,6 +16,7 @@ const { HttpError } = require('./db');
 const { dailyDrift } = require('../../engine/morale');
 const { leagueTable } = require('./runner');
 const { groupTables } = require('./ulc');
+const { renewalDiscount } = require('./squad');
 
 const DIVISIONS = config.pyramid.divisions; // Apex first
 const PLAYOFFS = config.pyramid.playoffs;
@@ -219,6 +220,7 @@ async function playerProfile(db, userId, playerId, now) {
       durationMonths: Number(player.contractMonths),
       wageCr: Number(player.wageCr),
       status: 'Not For Sale',
+      bonusDiscountPct: await renewalDiscount(db, userId),
     },
     traits: player.traits ?? [],
     traitDetails: traitDetails(player.traits ?? []),

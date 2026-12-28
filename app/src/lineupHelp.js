@@ -1,5 +1,5 @@
 // Lineup helpers shared by the tactics pitch and live substitutions. No React, so they can be tested alone.
-import { definitions } from '../../shared/tactics.js';
+import { definitions, gridFormationId, minimumDefenders, pitchCells, presetCells } from '../../shared/tactics.js';
 
 const F = definitions.familiarity;
 const FIT = { NATURAL: 'NATURAL', SECONDARY: 'ACCOMPLISHED', OUT_OF_POSITION: 'UNFAMILIAR' };
@@ -23,24 +23,43 @@ export function rankReplacements(players, position) {
       || (b.player.morale ?? 0) - (a.player.morale ?? 0) || a.player.name.localeCompare(b.player.name));
 }
 
-// 5 columns by 7 rows; the bottom row is the goalkeeper's. x runs up the pitch (0-105), y across it (0-68).
-export const GRID = { cols: 5, rows: 7 };
-const ROW_X = [5, 19, 31, 43, 55, 67, 79];
-const COL_Y = [6.8, 20.4, 34, 47.6, 61.2];
-const nearest = (list, v) => list.reduce((best, item, i) => (Math.abs(item - v) < Math.abs(list[best] - v) ? i : best), 0);
-export const cellOf = ({ x, y }) => ({ row: nearest(ROW_X, x), col: nearest(COL_Y, y) });
+// The pitch on screen: five rows of five places, strikers at the top, with the goalkeeper below.
+// `top` and `left` are percentages, evenly spaced; the match engine uses its own coordinates.
+const ROW_TOP = [77, 60, 43, 26, 9];
+export const CELLS = pitchCells.map(([id, position], i) => ({ id, position, top: ROW_TOP[Math.floor(i / 5)], left: 10 + (i % 5) * 20 }));
+export const KEEPER = { id: 'GK', position: 'GK', top: 93, left: 50 };
+const places = new Map([KEEPER, ...CELLS].map((cell) => [cell.id, cell]));
+export const placeOf = (slotId) => places.get(slotId);
+export const nearestCell = (left, top) => CELLS.reduce((best, cell) => (
+  Math.hypot(cell.left - left, cell.top - top) < Math.hypot(best.left - left, best.top - top) ? cell : best));
 
-// Finishes a drag. `origin` is where the player started. Dropping on someone swaps the two players;
-// an empty cell takes the player; the goalkeeper stays in goal and nobody else goes there.
-export function dropPlayer(slots, slotId, origin, isKeeper) {
-  const moved = slots.find((s) => s.slotId === slotId);
-  const back = slots.map((s) => (s.slotId === slotId ? { ...s, ...origin } : s));
-  const cell = cellOf(moved);
-  if (isKeeper(moved) || cell.row === 0) return back;
-  const other = slots.find((s) => s.slotId !== slotId && !isKeeper(s) && cellOf(s).row === cell.row && cellOf(s).col === cell.col);
-  if (other) {
-    return back.map((s) => (s.slotId === slotId ? { ...s, playerId: other.playerId }
-      : s.slotId === other.slotId ? { ...s, playerId: moved.playerId } : s));
-  }
-  return slots.map((s) => (s.slotId === slotId ? { ...s, x: ROW_X[cell.row], y: COL_Y[cell.col] } : s));
+const coordinates = new Map(pitchCells.map(([id, , x, y]) => [id, { x, y }]));
+// One phase of a tactic, given which player stands in which cell
+export function gridPhase(phase, playerByCell) {
+  const outfield = [...playerByCell].filter(([id]) => id !== 'GK');
+  return {
+    ...phase,
+    formationId: gridFormationId(outfield.map(([id]) => id)),
+    slots: [{ slotId: 'GK', playerId: playerByCell.get('GK'), x: 5, y: 34 },
+      ...outfield.map(([slotId, playerId]) => ({ slotId, playerId, ...coordinates.get(slotId) }))],
+  };
+}
+// Older tactics were saved against a named formation; put each player in the matching cell
+export function toGrid(phase) {
+  if (phase.formationId.startsWith('GRID:') || !phase.slots.length) return phase;
+  const cells = presetCells(phase.formationId);
+  return gridPhase(phase, new Map(phase.slots.map((s) => [s.slotId === 'GK' ? 'GK' : cells.get(s.slotId), s.playerId])));
+}
+
+const isDefender = (id) => pitchCells.findIndex(([cell]) => cell === id) < 5;
+// Moves a player to another cell. Someone already there swaps with them.
+// Returns null when the move is not allowed: the goalkeeper stays put, and some defenders must stay back.
+export function movePlayer(phase, from, to) {
+  if (from === to || from === 'GK' || to === 'GK') return null;
+  const byCell = new Map(phase.slots.map((s) => [s.slotId, s.playerId]));
+  const moving = byCell.get(from);
+  if (byCell.has(to)) byCell.set(from, byCell.get(to)); else byCell.delete(from);
+  byCell.set(to, moving);
+  if ([...byCell.keys()].filter((id) => id !== 'GK' && isDefender(id)).length < minimumDefenders) return null;
+  return gridPhase(phase, byCell);
 }
