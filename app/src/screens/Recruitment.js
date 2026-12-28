@@ -11,7 +11,7 @@ const SECTIONS = [
   ['negotiations', 'Negotiations'],
   ['agreements', 'Provisional agreements'],
   ['transfers', 'Transfer offers'],
-  ['loans', 'Loan offers'],
+  ['loans', 'Loans · Coming soon'],
   ['history', 'History'],
 ];
 const POSITION = { GK: 'Goalkeeper', CB: 'Centre Back', FB: 'Full Back', DM: 'Defensive Midfielder', CM: 'Midfielder', AM: 'Attacking Midfielder', W: 'Right Wing', ST: 'Striker' };
@@ -86,18 +86,18 @@ function PlayerProfile({ player, listingType, budget, onClose, onScout, onAgreem
   const [staffId, setStaffId] = useState(player.staff?.[0]?.id ?? null);
   const [duration, setDuration] = useState(1);
   const [scouting, setScouting] = useState(false);
-  const [offerType, setOfferType] = useState('TRANSFER');
   const [fee, setFee] = useState(String(player.askingFeeCr ?? 0));
   const [wage, setWage] = useState(String(player.wageCr ?? 100));
   const [busy, setBusy] = useState(false);
   const unscouted = player.scoutStatus === 'NOT_SCOUTED';
   const scoutingInProgress = player.scoutStatus === 'SCOUTING';
-  const offerFee = offerType === 'LOAN' ? 0 : Number(fee);
+  const offerFee = Number(fee);
   const offerWage = Number(wage);
   const agreementAllowed = budget && budget.availableWageCr >= (player.wageCr ?? 100);
   const offerAllowed = budget && Number.isSafeInteger(offerFee) && Number.isSafeInteger(offerWage)
-    && offerFee >= (offerType === 'TRANSFER' ? player.askingFeeCr ?? 0 : 0)
-    && offerWage > 0 && budget.availableBalanceCr >= offerFee && budget.availableWageCr >= offerWage;
+    && offerFee >= (player.askingFeeCr ?? 0)
+    && offerWage >= (player.minimumWageCr ?? player.wageCr ?? 100)
+    && budget.availableBalanceCr >= offerFee && budget.availableWageCr >= offerWage;
 
   const confirmScout = async () => {
     if (!staffId) return;
@@ -121,7 +121,7 @@ function PlayerProfile({ player, listingType, budget, onClose, onScout, onAgreem
   const sendOffer = async () => {
     setBusy(true);
     try {
-      await onOffer(player.id, offerType, offerFee, offerWage);
+      await onOffer(player.id, 'TRANSFER', offerFee, offerWage);
     } finally {
       setBusy(false);
     }
@@ -183,7 +183,7 @@ function PlayerProfile({ player, listingType, budget, onClose, onScout, onAgreem
             ) : listingType === 'FREE_AGENT' ? (
               <Card>
                 <T style={s.sectionTitle}>PROVISIONAL AGREEMENT</T>
-                <Muted>Proposed wage · {cr(player.wageCr ?? 100)} /day</Muted>
+                <Muted>Minimum wage demand · {cr(player.minimumWageCr ?? player.wageCr ?? 100)} /day</Muted>
                 {!agreementAllowed ? <Muted style={{ color: C.redSoft }}>Insufficient wage budget for this signing.</Muted> : null}
                 <Button label={busy ? 'SENDING…' : 'ADD TO PROVISIONAL AGREEMENTS'} onPress={prepareAgreement}
                   disabled={busy || !agreementAllowed} />
@@ -191,26 +191,17 @@ function PlayerProfile({ player, listingType, budget, onClose, onScout, onAgreem
             ) : (
               <Card>
                 <T style={s.sectionTitle}>TRANSFER OFFER</T>
-                <Row>
-                  {['TRANSFER', 'LOAN'].map((type) => (
-                    <Pressable key={type} accessibilityRole="button" onPress={() => setOfferType(type)}
-                      style={[s.duration, { flex: 1 }, offerType === type && s.durationOn]}>
-                      <T style={offerType === type && { color: C.lime }}>{type}</T>
-                    </Pressable>
-                  ))}
-                </Row>
-                {offerType === 'TRANSFER' ? (
-                  <View style={s.field}>
-                    <T style={s.fieldLabel}>Offer · CR</T>
-                    <TextInput value={fee} onChangeText={setFee} keyboardType="number-pad" style={s.input} />
-                  </View>
-                ) : null}
                 <View style={s.field}>
+                  <T style={s.fieldLabel}>Offer · CR</T>
+                  <TextInput value={fee} onChangeText={setFee} keyboardType="number-pad" style={s.input} />
+                </View>
+                <View style={s.field}>
+                  <T style={s.fieldLabel}>Minimum wage · {cr(player.minimumWageCr ?? player.wageCr ?? 100)} /day</T>
                   <T style={s.fieldLabel}>Wage · CR /day</T>
                   <TextInput value={wage} onChangeText={setWage} keyboardType="number-pad" style={s.input} />
                 </View>
-                {!offerAllowed ? <Muted style={{ color: C.redSoft }}>Offer exceeds your available balance or wage budget.</Muted> : null}
-                <Button label={busy ? 'SENDING…' : `SEND ${offerType.toLowerCase()} OFFER`} onPress={sendOffer} disabled={busy || !offerAllowed} />
+                {!offerAllowed ? <Muted style={{ color: C.redSoft }}>Offer must meet the asking price and wage demand and fit your budgets.</Muted> : null}
+                <Button label={busy ? 'SENDING…' : 'SEND TRANSFER OFFER'} onPress={sendOffer} disabled={busy || !offerAllowed} />
               </Card>
             )}
           </ScrollView>
@@ -296,10 +287,10 @@ export default function Recruitment() {
 
   const sendOffer = async (playerId, type, feeCr, wageCr) => {
     try {
-      await api('/recruitment/offers', { body: { playerId, type, feeCr, wageCr } });
+      const result = await api('/recruitment/offers', { body: { playerId, type, feeCr, wageCr } });
       setSelectedPlayer(null);
-      setSection(type === 'LOAN' ? 'loans' : 'transfers');
-      await afterAction('Offer sent.');
+      setSection(result.status === 'ACCEPTED' ? 'history' : 'transfers');
+      await afterAction(result.status === 'ACCEPTED' ? 'Transfer completed.' : 'Offer sent.');
     } catch (error) {
       notify(errorText(error.code));
     }
@@ -327,6 +318,15 @@ export default function Recruitment() {
     }
   };
 
+  const withdrawOffer = async (id) => {
+    try {
+      await api(`/recruitment/offers/${id}/withdraw`, { body: {} });
+      await afterAction('Offer withdrawn.');
+    } catch (error) {
+      notify(errorText(error.code));
+    }
+  };
+
   const budget = data.data?.budget;
   const freeAgents = playerType === 'FREE_AGENT';
   const sectionTitle = SECTIONS.find(([id]) => id === section)?.[1];
@@ -342,14 +342,14 @@ export default function Recruitment() {
         {section === 'menu' ? (
           <Card style={{ gap: 0 }}>
             {SECTIONS.map(([id, title]) => {
-              const offerCount = id === 'transfers' ? data.data?.offers.transfer.sent
-                : id === 'loans' ? data.data?.offers.loan.sent : undefined;
+              const offerCount = id === 'transfers' ? data.data?.offers.transfer.sent : undefined;
               const detail = id === 'players' ? 'Free agents and transfer list'
                 : id === 'reports' ? 'Scouted players and shortlist'
                   : id === 'negotiations' ? `${data.data?.negotiations.length ?? 0} active talks`
                     : id === 'agreements' ? `${data.data?.provisionalAgreements.length ?? 0} pending deals`
-                      : id === 'transfers' || id === 'loans'
-                        ? `Received ${id === 'transfers' ? data.data?.offers.transfer.received ?? 0 : data.data?.offers.loan.received ?? 0} · Sent ${offerCount ?? 0}`
+                      : id === 'loans' ? 'Coming soon'
+                    : id === 'transfers'
+                      ? `Received ${data.data?.offers.transfer.received ?? 0} · Sent ${offerCount ?? 0}`
                         : id === 'history' ? 'Completed transfers and loans' : '';
               return <SectionRow key={id} title={title} detail={detail} onPress={() => {
                 if (id === 'players') setDatabaseOpen(true);
@@ -391,7 +391,12 @@ export default function Recruitment() {
             <T style={s.heading}>Negotiations</T>
             {data.data?.negotiations.length
               ? data.data.negotiations.map((offer) => (
-                <Card key={offer.id}><T style={s.playerName}>{offer.name}</T><Muted>{offer.type} · Fee {cr(offer.feeCr)} · Wage {cr(offer.wageCr)}/day</Muted><Muted>Awaiting response</Muted></Card>
+                <Card key={offer.id}>
+                  <T style={s.playerName}>{offer.name}</T>
+                  <Muted>{offer.type} · Fee {cr(offer.feeCr)} · Wage {cr(offer.wageCr)}/day</Muted>
+                  <Muted>Awaiting response</Muted>
+                  <Button label="WITHDRAW OFFER" kind="quiet" onPress={() => withdrawOffer(offer.id)} />
+                </Card>
               ))
               : <Card><Muted>No active contract talks.</Muted></Card>}
           </>
@@ -410,14 +415,19 @@ export default function Recruitment() {
               ))
               : <Card><Muted>No provisional deals awaiting completion.</Muted></Card>}
           </>
-        ) : section === 'transfers' || section === 'loans' ? (
+        ) : section === 'transfers' ? (
           <>
-            <T style={s.heading}>{section === 'transfers' ? 'Transfer offers' : 'Loan offers'}</T>
+            <T style={s.heading}>Transfer offers</T>
             <Row style={s.offerCounters}>
-              <Card style={s.counterCard}><Muted>RECEIVED OFFERS</Muted><T style={s.counterValue}>{section === 'transfers' ? data.data?.offers.transfer.received ?? 0 : data.data?.offers.loan.received ?? 0}</T></Card>
-              <Card style={s.counterCard}><Muted>SENT OFFERS</Muted><T style={s.counterValue}>{section === 'transfers' ? data.data?.offers.transfer.sent ?? 0 : data.data?.offers.loan.sent ?? 0}</T></Card>
+              <Card style={s.counterCard}><Muted>RECEIVED OFFERS</Muted><T style={s.counterValue}>{data.data?.offers.transfer.received ?? 0}</T></Card>
+              <Card style={s.counterCard}><Muted>SENT OFFERS</Muted><T style={s.counterValue}>{data.data?.offers.transfer.sent ?? 0}</T></Card>
             </Row>
-            <Card><Muted>{section === 'transfers' ? 'Sent transfer offers appear in Negotiations.' : 'Sent loan offers are awaiting responses.'}</Muted></Card>
+            <Card><Muted>Sent transfer offers appear in Negotiations.</Muted></Card>
+          </>
+        ) : section === 'loans' ? (
+          <>
+            <T style={s.heading}>Loans</T>
+            <Card><Muted>Loan transfers are coming soon.</Muted></Card>
           </>
         ) : (
           <>

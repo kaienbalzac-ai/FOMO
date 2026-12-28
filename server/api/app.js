@@ -184,6 +184,8 @@ function createApp({ pool, now = () => new Date(), discordSecret = process.env.D
     if (path === 'POST /recruitment/offers') {
       return recruitment.createOffer(pool, me.userId, parse(raw));
     }
+    const withdrawOffer = /^POST \/recruitment\/offers\/([0-9a-f-]{36})\/withdraw$/i.exec(path);
+    if (withdrawOffer) return recruitment.withdrawOffer(pool, me.userId, withdrawOffer[1]);
     const reportAction = /^POST \/recruitment\/reports\/([0-9a-f-]{36})\/(shortlist|reject)$/i.exec(path);
     if (reportAction) {
       const status = reportAction[2] === 'shortlist' ? 'SHORTLISTED' : 'REJECTED';

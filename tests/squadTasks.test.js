@@ -195,7 +195,7 @@ test('release player frees a squad slot and enforces roster, keeper, and talent 
   while (players.length < 35) {
     const playerId = await createFreeAgent(pool, { name: `Capacity Agent ${index}`, position: 'ST', ovr: 56 });
     const agreement = await call('/recruitment/agreements', {
-      token: user.token, body: { playerId, wageCr: 1 },
+      token: user.token, body: { playerId, wageCr: 560 },
     });
     assert.equal(agreement.status, 201);
     assert.equal((await call(`/recruitment/agreements/${agreement.body.id}/complete`, { token: user.token })).status, 200);
@@ -204,7 +204,7 @@ test('release player frees a squad slot and enforces roster, keeper, and talent 
   }
   const beyondCapacity = await createFreeAgent(pool, { name: 'Beyond Capacity Agent', position: 'ST', ovr: 56 });
   const finalAgreement = await call('/recruitment/agreements', {
-    token: user.token, body: { playerId: beyondCapacity, wageCr: 1 },
+    token: user.token, body: { playerId: beyondCapacity, wageCr: 560 },
   });
   assert.equal((await call(`/recruitment/agreements/${finalAgreement.body.id}/complete`, { token: user.token })).body.error, 'SQUAD_FULL');
 
@@ -218,7 +218,7 @@ test('release player frees a squad slot and enforces roster, keeper, and talent 
   assert.equal((await call(`/squad/players/${player.id}/release`, { token: user.token })).status, 200);
   const replacement = await createFreeAgent(pool, { name: 'Roster Floor Agent', position: 'ST', ovr: 56 });
   const replacementAgreement = await call('/recruitment/agreements', {
-    token: user.token, body: { playerId: replacement, wageCr: 1 },
+    token: user.token, body: { playerId: replacement, wageCr: 560 },
   });
   assert.equal((await call(`/recruitment/agreements/${replacementAgreement.body.id}/complete`, { token: user.token })).status, 200);
 
