@@ -47,8 +47,9 @@ async function missionProgress(db, clubId, userId, now) {
         AND completed_at_utc >= $2::date AND completed_at_utc <= GREATEST($3::timestamptz, now())`, [clubId, dailyStart, now]);
   const scouting = await db.query(
     `SELECT count(*)::int AS count FROM scouting_reports
-      WHERE user_id=$1 AND status <> 'REJECTED'
-        AND updated_at_utc >= $2::date AND updated_at_utc < GREATEST($3::timestamptz, now())`, [userId, weeklyStart, now]);
+      WHERE user_id=$1 AND completed_at_utc IS NOT NULL
+        AND completed_at_utc >= $2::date AND completed_at_utc <= GREATEST($3::timestamptz, now())`,
+    [userId, weeklyStart, now]);
   return {
     matches: Number(matches.rows[0].count),
     wins: Number(wins.rows[0].count),

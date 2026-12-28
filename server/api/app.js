@@ -122,6 +122,7 @@ function createApp({ pool, now = () => new Date(), discordSecret = process.env.D
     }
     if (path === 'GET /sponsorship') {
       await completeTasks(pool, me.userId, at);
+      await recruitment.completeScouting(pool, me.userId, at);
       return { status: 200, body: await sponsorship.getSponsorship(pool, me.userId, at) };
     }
     if (path === 'POST /sponsorship/contracts/activate') {
@@ -160,13 +161,13 @@ function createApp({ pool, now = () => new Date(), discordSecret = process.env.D
     }
     if (path === 'GET /recruitment/players') {
       const type = new URL(req.url, 'http://localhost').searchParams.get('type');
-      return { status: 200, body: await recruitment.getPlayerList(pool, me.userId, type) };
+      return { status: 200, body: await recruitment.getPlayerList(pool, me.userId, type, at) };
     }
     if (path === 'GET /recruitment/reports') {
-      return { status: 200, body: await recruitment.getReports(pool, me.userId) };
+      return { status: 200, body: await recruitment.getReports(pool, me.userId, at) };
     }
     if (path === 'POST /recruitment/scouting') {
-      return recruitment.startScouting(pool, me.userId, parse(raw));
+      return recruitment.startScouting(pool, me.userId, parse(raw), at);
     }
     if (path === 'POST /recruitment/agreements') {
       return recruitment.createAgreement(pool, me.userId, parse(raw));

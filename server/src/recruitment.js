@@ -66,6 +66,24 @@ function reportView(row) {
   };
 }
 
+async function completeDueReports(db, userId, now) {
+  const { rows } = await db.query(
+    `SELECT player_id FROM scouting_reports
+      WHERE user_id=$1 AND status='SCOUTING' AND finishes_at_utc <= $2
+      ORDER BY finishes_at_utc, player_id FOR UPDATE`,
+    [userId, now]);
+  for (const { player_id: playerId } of rows) {
+    await db.query(
+      `UPDATE scouting_reports SET status='SCOUTED', completed_at_utc=$3, updated_at_utc=$3
+        WHERE user_id=$1 AND player_id=$2 AND status='SCOUTING'`,
+      [userId, playerId, now]);
+  }
+}
+
+async function completeScouting(pool, userId, now = new Date()) {
+  return transaction(pool, async (db) => completeDueReports(db, userId, now));
+}
+
 const PLAYER_SELECT = `p.id, p.name, p.position, p.age, p.country_code, p.ovr, p.potential,
   p.morale, p.energy, p.wage_cr, p.attributes`;
 
@@ -106,12 +124,14 @@ async function getRecruitment(pool, userId) {
   };
 }
 
-async function getPlayerList(pool, userId, listingType) {
+async function getPlayerList(pool, userId, listingType, now = new Date()) {
   if (!['FREE_AGENT', 'TRANSFER_LIST'].includes(listingType)) throw badRequest();
+  await completeScouting(pool, userId, now);
   const club = await clubForUser(pool, userId);
   const { rows } = await pool.query(
     `SELECT ${PLAYER_SELECT}, m.asking_fee_cr AS "askingFeeCr",
-            COALESCE(r.status, 'NOT_SCOUTED') AS "scoutStatus", r.scouted_percent AS "scoutedPercent"
+            COALESCE(r.status, 'NOT_SCOUTED') AS "scoutStatus", r.scouted_percent AS "scoutedPercent",
+            r.finishes_at_utc AS "scoutingFinishesAt"
        FROM recruitment_market m
        JOIN players p ON p.id=m.player_id
        LEFT JOIN scouting_reports r ON r.user_id=$1 AND r.player_id=p.id
@@ -133,7 +153,8 @@ async function getPlayerList(pool, userId, listingType) {
   })) };
 }
 
-async function getReports(pool, userId) {
+async function getReports(pool, userId, now = new Date()) {
+  await completeScouting(pool, userId, now);
   const { rows } = await pool.query(
     `SELECT ${PLAYER_SELECT}, r.scouted_percent, r.status
        FROM scouting_reports r JOIN players p ON p.id=r.player_id
@@ -142,28 +163,40 @@ async function getReports(pool, userId) {
   return { reports: rows.map(reportView) };
 }
 
-async function startScouting(pool, userId, body) {
+async function startScouting(pool, userId, body, now = new Date()) {
   const { playerId, staffId, durationHours } = body ?? {};
   if (!UUID.test(playerId ?? '') || !UUID.test(staffId ?? '') || ![1, 2, 3, 4].includes(durationHours)) throw badRequest();
   const percent = durationHours * 25;
   return transaction(pool, async (db) => {
-    const club = await clubForUser(db, userId);
+    const club = await clubForUser(db, userId, true);
+    await completeDueReports(db, userId, now);
     const scout = (await db.query(
-      `SELECT id FROM staff WHERE id=$1 AND club_id=$2 AND role='SCOUT'`, [staffId, club.id])).rows[0];
+      `SELECT id FROM staff WHERE id=$1 AND club_id=$2 AND role='SCOUT' FOR UPDATE`,
+      [staffId, club.id])).rows[0];
     if (!scout) throw new HttpError(404, 'SCOUT_NOT_FOUND');
+    const activeJob = (await db.query(
+      `SELECT 1 FROM scouting_reports WHERE scout_id=$1 AND status='SCOUTING' LIMIT 1`, [staffId])).rows[0];
+    if (activeJob) throw new HttpError(409, 'SCOUT_BUSY');
     const player = (await db.query(
       `SELECT p.id FROM players p JOIN recruitment_market m ON m.player_id=p.id
         WHERE p.id=$1 AND m.listing_type IN ('FREE_AGENT','TRANSFER_LIST')`,
       [playerId])).rows[0];
     if (!player) throw new HttpError(404, 'PLAYER_NOT_FOUND');
+    const startedAt = new Date(now);
+    const finishesAt = new Date(startedAt.getTime() + durationHours * 60 * 60 * 1000);
     await db.query(
-      `INSERT INTO scouting_reports(user_id, player_id, scout_id, duration_hours, scouted_percent, status)
-       VALUES ($1,$2,$3,$4,$5,'SCOUTED')
+      `INSERT INTO scouting_reports(user_id, player_id, scout_id, duration_hours, scouted_percent, status,
+                                    started_at_utc, finishes_at_utc, completed_at_utc)
+       VALUES ($1,$2,$3,$4,$5,'SCOUTING',$6,$7,NULL)
        ON CONFLICT (user_id, player_id) DO UPDATE SET scout_id=EXCLUDED.scout_id,
          duration_hours=EXCLUDED.duration_hours, scouted_percent=EXCLUDED.scouted_percent,
-         status='SCOUTED', updated_at_utc=now()`,
-      [userId, playerId, staffId, durationHours, percent]);
-    return { status: 200, body: { playerId, scoutedPercent: percent } };
+         status='SCOUTING', started_at_utc=EXCLUDED.started_at_utc,
+         finishes_at_utc=EXCLUDED.finishes_at_utc, completed_at_utc=NULL, updated_at_utc=EXCLUDED.started_at_utc`,
+      [userId, playerId, staffId, durationHours, percent, startedAt, finishesAt]);
+    return {
+      status: 202,
+      body: { playerId, scoutedPercent: percent, startedAt: startedAt.toISOString(), finishesAt: finishesAt.toISOString() },
+    };
   });
 }
 
@@ -271,6 +304,7 @@ module.exports = {
   getPlayerList,
   getReports,
   startScouting,
+  completeScouting,
   updateReport,
   createAgreement,
   completeAgreement,

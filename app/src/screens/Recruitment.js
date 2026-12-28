@@ -40,7 +40,8 @@ function Flag({ code }) {
 }
 
 function PlayerCard({ player, onPress }) {
-  const scouted = player.scoutStatus && player.scoutStatus !== 'NOT_SCOUTED';
+  const scouting = player.scoutStatus === 'SCOUTING';
+  const scouted = ['SCOUTED', 'SHORTLISTED'].includes(player.scoutStatus);
   return (
     <Pressable accessibilityRole="button" onPress={onPress}>
       <Card style={s.playerCard}>
@@ -50,7 +51,7 @@ function PlayerCard({ player, onPress }) {
         </View>
         <Flag code={player.countryCode} />
         <View style={[s.badge, scouted && s.scoutedBadge]}>
-          <T style={s.badgeText}>{scouted ? `${player.scoutedPercent ?? 0}% SCOUTED` : 'NOT SCOUTED'}</T>
+          <T style={s.badgeText}>{scouting ? 'SCOUTING' : scouted ? `${player.scoutedPercent ?? 0}% SCOUTED` : 'NOT SCOUTED'}</T>
         </View>
         <Muted>♥ {Math.round(player.morale)}%</Muted>
         <Muted>⚡ {Math.round(player.energy)}%</Muted>
@@ -90,6 +91,7 @@ function PlayerProfile({ player, listingType, budget, onClose, onScout, onAgreem
   const [wage, setWage] = useState(String(player.wageCr ?? 100));
   const [busy, setBusy] = useState(false);
   const unscouted = player.scoutStatus === 'NOT_SCOUTED';
+  const scoutingInProgress = player.scoutStatus === 'SCOUTING';
   const offerFee = offerType === 'LOAN' ? 0 : Number(fee);
   const offerWage = Number(wage);
   const agreementAllowed = budget && budget.availableWageCr >= (player.wageCr ?? 100);
@@ -176,6 +178,8 @@ function PlayerProfile({ player, listingType, budget, onClose, onScout, onAgreem
                   </Card>
                 ) : null}
               </>
+            ) : scoutingInProgress ? (
+              <Card><T style={s.sectionTitle}>SCOUTING IN PROGRESS</T><Muted>The report will appear when scouting is complete.</Muted></Card>
             ) : listingType === 'FREE_AGENT' ? (
               <Card>
                 <T style={s.sectionTitle}>PROVISIONAL AGREEMENT</T>
@@ -273,7 +277,7 @@ export default function Recruitment() {
     try {
       await api('/recruitment/scouting', { body: { playerId, staffId, durationHours } });
       setSelectedPlayer(null);
-      await afterAction('Scouting report added.');
+      await afterAction('Scouting started.');
     } catch (error) {
       notify(errorText(error.code));
     }

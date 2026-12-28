@@ -5,13 +5,15 @@ const { createApp } = require('../server/api/app');
 const { createTestPool } = require('./support/pool');
 
 let pool, server, base, n = 0;
+let clock = new Date('2027-01-02T12:00:00Z');
 
 test.before(async () => {
   pool = createTestPool();
-  server = createApp({ pool, now: () => new Date('2027-01-02T12:00:00Z') });
+  server = createApp({ pool, now: () => new Date(clock) });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   base = `http://127.0.0.1:${server.address().port}`;
 });
+test.beforeEach(() => { clock = new Date('2027-01-02T12:00:00Z'); });
 test.after(async () => {
   server.close();
   await pool.query('TRUNCATE users, clubs, seasons CASCADE');
@@ -70,7 +72,9 @@ test('recruitment scouting produces estimated ranges and reports can be shortlis
     token: user.token,
     body: { playerId: first.id, staffId: scout.id, durationHours: 1 },
   });
-  assert.deepStrictEqual([started.status, started.body.scoutedPercent], [200, 25]);
+  assert.deepStrictEqual([started.status, started.body.scoutedPercent], [202, 25]);
+  assert.equal((await call('/recruitment/reports', { token: user.token, method: 'GET' })).body.reports.length, 0);
+  clock = new Date(started.body.finishesAt);
   let reports = await call('/recruitment/reports', { token: user.token, method: 'GET' });
   assert.strictEqual(reports.body.reports[0].scoutedPercent, 25);
   assert.ok(reports.body.reports[0].ability.min < reports.body.reports[0].ability.max);
@@ -138,4 +142,32 @@ test('club name setting updates the name surfaced to the homepage', async () => 
   assert.deepStrictEqual([saved.status, saved.body.clubName], [200, 'United FC']);
   const me = await call('/me', { token: user.token, method: 'GET' });
   assert.strictEqual(me.body.clubName, 'United FC');
+});
+
+test('scouting reports unlock after their timer and a scout cannot take another job', async () => {
+  const user = await newUser();
+  await seedFreeAgents(2);
+  const players = (await call('/recruitment/players?type=FREE_AGENT', { token: user.token, method: 'GET' })).body.players;
+  const scout = (await pool.query(
+    `SELECT id FROM staff WHERE club_id=(SELECT id FROM clubs WHERE user_id=$1) AND role='SCOUT'`, [user.userId])).rows[0];
+
+  const started = await call('/recruitment/scouting', {
+    token: user.token, body: { playerId: players[0].id, staffId: scout.id, durationHours: 2 },
+  });
+  assert.equal(started.status, 202);
+  assert.equal(Date.parse(started.body.finishesAt) - Date.parse(started.body.startedAt), 2 * 60 * 60 * 1000);
+  assert.equal((await call('/recruitment/reports', { token: user.token, method: 'GET' })).body.reports.length, 0);
+  assert.deepEqual((await call('/recruitment/scouting', {
+    token: user.token, body: { playerId: players[1].id, staffId: scout.id, durationHours: 1 },
+  })).status, 409);
+
+  clock = new Date(Date.parse(started.body.finishesAt) - 1);
+  assert.equal((await call('/recruitment/reports', { token: user.token, method: 'GET' })).body.reports.length, 0);
+  clock = new Date(started.body.finishesAt);
+  const reports = await call('/recruitment/reports', { token: user.token, method: 'GET' });
+  assert.equal(reports.body.reports.length, 1);
+  assert.equal(reports.body.reports[0].scoutedPercent, 50);
+  const mission = (await call('/sponsorship', { token: user.token, method: 'GET' })).body.missions
+    .find((item) => item.id === 'scout_weekly');
+  assert.equal(mission.progress, 1);
 });
