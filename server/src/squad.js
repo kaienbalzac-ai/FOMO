@@ -140,6 +140,42 @@ async function assignTask(pool, userId, body, now = new Date()) {
   });
 }
 
+async function releasePlayer(pool, userId, playerId) {
+  if (!UUID.test(playerId ?? '')) throw new HttpError(400, 'BAD_SQUAD_PLAYER');
+  return transaction(pool, async (db) => {
+    const club = (await db.query('SELECT id FROM clubs WHERE user_id=$1 FOR UPDATE', [userId])).rows[0];
+    if (!club) throw new HttpError(404, 'CLUB_NOT_FOUND');
+    const player = (await db.query(
+      'SELECT id, is_goalkeeper FROM players WHERE id=$1 AND club_id=$2 FOR UPDATE',
+      [playerId, club.id])).rows[0];
+    if (!player) throw new HttpError(404, 'SQUAD_PLAYER_NOT_FOUND');
+    const activeTask = (await db.query(
+      `SELECT 1 FROM squad_task_players tp JOIN squad_tasks t ON t.id=tp.task_id
+        WHERE tp.player_id=$1 AND t.completed_at_utc IS NULL LIMIT 1`,
+      [playerId])).rows[0];
+    if (activeTask) throw new HttpError(409, 'PLAYER_TASK_IN_PROGRESS');
+
+    const roster = (await db.query(
+      `SELECT count(*)::int AS players, count(*) FILTER (WHERE is_goalkeeper)::int AS goalkeepers
+         FROM players WHERE club_id=$1`,
+      [club.id])).rows[0];
+    if (roster.players <= 18) throw new HttpError(409, 'SQUAD_MINIMUM_PLAYERS');
+    if (player.is_goalkeeper && roster.goalkeepers <= 2) throw new HttpError(409, 'SQUAD_MINIMUM_GOALKEEPERS');
+
+    await db.query('DELETE FROM club_lineup_slots WHERE club_id=$1 AND player_id=$2', [club.id, playerId]);
+    await db.query(
+      'DELETE FROM club_player_partnerships WHERE club_id=$1 AND (player_a_id=$2 OR player_b_id=$2)',
+      [club.id, playerId]);
+    await db.query('UPDATE players SET club_id=NULL, wage_cr=0 WHERE id=$1', [playerId]);
+    await db.query(
+      `INSERT INTO recruitment_market(player_id, listing_type, asking_fee_cr)
+       VALUES ($1,'FREE_AGENT',0)
+       ON CONFLICT (player_id) DO UPDATE SET listing_type='FREE_AGENT', asking_fee_cr=0`,
+      [playerId]);
+    return { status: 200, body: { playerId } };
+  });
+}
+
 // Never joins player_hidden
 async function getSquad(db, userId) {
   const players = await db.query(
@@ -151,4 +187,4 @@ async function getSquad(db, userId) {
   return { players: players.rows, staff: staff.rows.map((s) => ({ ...s, salary_cr: Number(s.salary_cr) })) };
 }
 
-module.exports = { seedClub, getSquad, assignTask, completeTasks };
+module.exports = { seedClub, getSquad, assignTask, completeTasks, releasePlayer };

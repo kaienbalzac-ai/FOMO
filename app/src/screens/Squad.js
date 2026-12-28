@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Alert, Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useApp, useLoad } from '../context';
 import { errorText, num } from '../format';
 import { C } from '../theme';
@@ -44,6 +44,26 @@ function List({ players, onSaved }) {
     }
   };
 
+  const release = (player) => {
+    Alert.alert('Release player?', `Release ${player.name} from your squad? They will become a free agent.`, [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Release player',
+        style: 'destructive',
+        onPress: async () => {
+          try {
+            await api(`/squad/players/${player.id}/release`);
+            notify(`${player.name} released.`);
+            setOpenPlayerId(null);
+            await onSaved();
+          } catch (error) {
+            notify(errorText(error.code));
+          }
+        },
+      },
+    ]);
+  };
+
   return (
     <>
       <Button label="ASSIGN A TASK" onPress={() => setTaskOpen(true)} />
@@ -67,7 +87,7 @@ function List({ players, onSaved }) {
           </Card>
         </Pressable>
       ))}
-      {openPlayerId ? <PlayerProfileModal playerId={openPlayerId} onClose={() => setOpenPlayerId(null)} /> : null}
+      {openPlayerId ? <PlayerProfileModal playerId={openPlayerId} onClose={() => setOpenPlayerId(null)} onRelease={release} /> : null}
       <TaskModal visible={taskOpen} players={players} onClose={() => setTaskOpen(false)} onStart={assign} />
     </>
   );
@@ -80,7 +100,7 @@ const flag = (code) => code
   : '⚑';
 const FOOT_SCALE = ['#EF4444', '#F97316', '#FACC15', '#A3E635', '#C6FF34'];
 
-function PlayerProfileModal({ playerId, onClose }) {
+function PlayerProfileModal({ playerId, onClose, onRelease }) {
   const profile = useLoad(`/squad/players/${playerId}/profile`);
   const [attribute, setAttribute] = useState('ability');
   const [detail, setDetail] = useState(null);
@@ -147,6 +167,7 @@ function PlayerProfileModal({ playerId, onClose }) {
                 </View>
               </ScrollView>
             )}
+          {player && !detail ? <Button label="RELEASE PLAYER" onPress={() => onRelease(player)} /> : null}
         </View>
       </View>
     </Modal>
@@ -1332,7 +1353,7 @@ export default function Squad() {
     <Screen>
       <Row style={{ justifyContent: 'space-between' }}>
         <Title>{tab === 'tactics' ? 'Tactics' : 'Squad'}</Title>
-        {squad.data && tab === 'list' ? <Muted>{squad.data.players.length} players</Muted> : null}
+        {squad.data && tab === 'list' ? <Muted>{squad.data.players.length}/{squad.data.capacity} players</Muted> : null}
       </Row>
       <Tabs value={tab} onChange={setTab} items={[['list', 'LIST'], ['tactics', 'TACTICS'], ['staff', 'STAFF']]} />
       {!squad.data ? <Waiting {...squad} />

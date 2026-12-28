@@ -46,6 +46,20 @@ function nextTalentReset(now) {
   return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1)).toISOString();
 }
 
+async function squadCapacity(db, userId) {
+  const { rows } = await db.query(
+    `SELECT c.squad_slots_max, t.node_id
+       FROM clubs c
+       LEFT JOIN talent_unlocks t ON t.user_id=c.user_id
+      WHERE c.user_id=$1`,
+    [userId]);
+  if (!rows.length) throw new HttpError(404, 'CLUB_NOT_FOUND');
+  const effect = config.talents.effects.find((item) => item.effect === 'SQUAD_SLOT');
+  const unlocked = new Set(rows.filter((row) => row.node_id !== null).map((row) => Number(row.node_id)));
+  const bonusNodes = effect.nodes.filter((nodeId) => unlocked.has(nodeId)).length;
+  return Math.min(35, Number(rows[0].squad_slots_max) + bonusNodes * effect.perNode);
+}
+
 async function talentStatus(db, userId, now) {
   const user = (await db.query(
     `SELECT level, talent_resets_left, talent_resets_date::text AS resets_date
@@ -119,4 +133,6 @@ async function resetTalents(pool, userId, now) {
   });
 }
 
-module.exports = { lockUser, creditClub, awardXp, talentPoints, talentStatus, unlockTalent, resetTalents };
+module.exports = {
+  lockUser, creditClub, awardXp, talentPoints, squadCapacity, talentStatus, unlockTalent, resetTalents,
+};

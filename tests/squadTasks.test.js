@@ -3,6 +3,7 @@ const test = require('node:test');
 const assert = require('node:assert');
 const { createApp } = require('../server/api/app');
 const { createTestPool } = require('./support/pool');
+const { createFreeAgent } = require('../server/src/recruitment');
 
 let pool, server, base, n = 0;
 let clock = new Date('2027-01-02T12:00:00Z');
@@ -162,4 +163,76 @@ test('tasks wait for the server-clock finish time and expose busy players', asyn
   await call('/squad', { token: user.token, method: 'GET' });
   const after = (await pool.query('SELECT ovr, experience, energy FROM players WHERE id=$1', [player.id])).rows[0];
   assert.deepEqual([Number(after.ovr), Number(after.experience), Number(after.energy)], [51, 10, 95]);
+});
+
+test('release player frees a squad slot and enforces roster, keeper, and talent limits', async () => {
+  const user = await newUser();
+  const initial = await call('/squad', { token: user.token, method: 'GET' });
+  assert.equal(initial.body.capacity, 25);
+  assert.equal(initial.body.players.length, initial.body.capacity);
+  const outfield = initial.body.players.find((player) => player.position !== 'GK');
+  const released = await call(`/squad/players/${outfield.id}/release`, { token: user.token });
+  assert.equal(released.status, 200);
+  assert.equal((await call('/squad', { token: user.token, method: 'GET' })).body.players.length, 24);
+  assert.equal((await pool.query(
+    `SELECT count(*)::int AS count FROM recruitment_market WHERE player_id=$1 AND listing_type='FREE_AGENT'`,
+    [outfield.id])).rows[0].count, 1);
+  let players = (await call('/squad', { token: user.token, method: 'GET' })).body.players;
+  while (players.filter((player) => player.position === 'GK').length > 2) {
+    const extraKeeper = players.find((player) => player.position === 'GK');
+    assert.equal((await call(`/squad/players/${extraKeeper.id}/release`, { token: user.token })).status, 200);
+    players = (await call('/squad', { token: user.token, method: 'GET' })).body.players;
+  }
+
+  const nodes = require('../shared/rules').config.talents.effects
+    .find((effect) => effect.effect === 'SQUAD_SLOT').nodes;
+  for (const nodeId of nodes) await pool.query(
+    'INSERT INTO talent_unlocks(user_id,node_id) VALUES ($1,$2)', [user.userId, nodeId]);
+  players = (await call('/squad', { token: user.token, method: 'GET' })).body.players;
+  assert.equal((await call('/squad', { token: user.token, method: 'GET' })).body.capacity, 35);
+
+  let index = 0;
+  while (players.length < 35) {
+    const playerId = await createFreeAgent(pool, { name: `Capacity Agent ${index}`, position: 'ST', ovr: 56 });
+    const agreement = await call('/recruitment/agreements', {
+      token: user.token, body: { playerId, wageCr: 1 },
+    });
+    assert.equal(agreement.status, 201);
+    assert.equal((await call(`/recruitment/agreements/${agreement.body.id}/complete`, { token: user.token })).status, 200);
+    players = (await call('/squad', { token: user.token, method: 'GET' })).body.players;
+    index += 1;
+  }
+  const beyondCapacity = await createFreeAgent(pool, { name: 'Beyond Capacity Agent', position: 'ST', ovr: 56 });
+  const finalAgreement = await call('/recruitment/agreements', {
+    token: user.token, body: { playerId: beyondCapacity, wageCr: 1 },
+  });
+  assert.equal((await call(`/recruitment/agreements/${finalAgreement.body.id}/complete`, { token: user.token })).body.error, 'SQUAD_FULL');
+
+  players = (await call('/squad', { token: user.token, method: 'GET' })).body.players;
+  while (players.length > 19) {
+    const player = players.find((candidate) => candidate.position !== 'GK');
+    await call(`/squad/players/${player.id}/release`, { token: user.token });
+    players = (await call('/squad', { token: user.token, method: 'GET' })).body.players;
+  }
+  const player = players.find((candidate) => candidate.position !== 'GK');
+  assert.equal((await call(`/squad/players/${player.id}/release`, { token: user.token })).status, 200);
+  const replacement = await createFreeAgent(pool, { name: 'Roster Floor Agent', position: 'ST', ovr: 56 });
+  const replacementAgreement = await call('/recruitment/agreements', {
+    token: user.token, body: { playerId: replacement, wageCr: 1 },
+  });
+  assert.equal((await call(`/recruitment/agreements/${replacementAgreement.body.id}/complete`, { token: user.token })).status, 200);
+
+  players = (await call('/squad', { token: user.token, method: 'GET' })).body.players;
+  assert.equal(players.length, 19);
+  const keeper = players.find((candidate) => candidate.position === 'GK');
+  assert.equal((await call(`/squad/players/${keeper.id}/release`, { token: user.token })).status, 409);
+  const lastPlayer = players.find((candidate) => candidate.position !== 'GK');
+  assert.equal((await call(`/squad/players/${lastPlayer.id}/release`, { token: user.token })).status, 200);
+  players = (await call('/squad', { token: user.token, method: 'GET' })).body.players;
+  assert.equal(players.length, 18);
+  const anotherPlayer = players.find((candidate) => candidate.position !== 'GK');
+  assert.ok(anotherPlayer);
+  assert.equal((await call(`/squad/players/${anotherPlayer.id}/release`, { token: user.token })).status, 409);
+  const lastKeeper = players.find((candidate) => candidate.position === 'GK');
+  assert.ok(lastKeeper);
 });

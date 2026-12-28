@@ -1,5 +1,6 @@
 'use strict';
 const { transaction, HttpError } = require('./db');
+const { squadCapacity } = require('./progression');
 const { generatePlayerData } = require('../../shared/starter');
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -283,8 +284,8 @@ async function completeAgreement(pool, userId, agreementId) {
     if (budget.availableBalanceCr < asNumber(agreement.fee_cr)) throw new HttpError(409, 'INSUFFICIENT_BUDGET');
     if (budget.availableWageCr < asNumber(agreement.wage_cr)) throw new HttpError(409, 'INSUFFICIENT_WAGE_BUDGET');
     const rosterSize = (await db.query('SELECT count(*) AS count FROM players WHERE club_id=$1', [club.id])).rows[0].count;
-    const capacity = (await db.query('SELECT squad_slots_max FROM clubs WHERE id=$1', [club.id])).rows[0].squad_slots_max;
-    if (asNumber(rosterSize) >= Number(capacity)) throw new HttpError(409, 'SQUAD_FULL');
+    const capacity = await squadCapacity(db, userId);
+    if (asNumber(rosterSize) >= capacity) throw new HttpError(409, 'SQUAD_FULL');
     const debited = await db.query(
       `UPDATE clubs SET club_balance_cash=club_balance_cash-$2
         WHERE id=$1 AND club_balance_cash >= $2 RETURNING club_balance_cash`,

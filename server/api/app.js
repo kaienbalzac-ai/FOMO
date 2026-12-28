@@ -3,7 +3,7 @@ const http = require('node:http');
 const auth = require('../src/auth');
 const admin = require('../src/admin');
 const { claimDaily } = require('../src/claims');
-const { getSquad, assignTask, completeTasks } = require('../src/squad');
+const { getSquad, assignTask, completeTasks, releasePlayer } = require('../src/squad');
 const { saveTactics } = require('../src/tactics');
 const recruitment = require('../src/recruitment');
 const shop = require('../src/shop');
@@ -11,7 +11,7 @@ const stadium = require('../src/stadium');
 const finance = require('../src/finance');
 const sponsorship = require('../src/sponsorship');
 const views = require('../src/views');
-const { talentPoints, talentStatus, unlockTalent, resetTalents } = require('../src/progression');
+const { talentPoints, squadCapacity, talentStatus, unlockTalent, resetTalents } = require('../src/progression');
 const { HttpError } = require('../src/db');
 const countryCodes = new Set(require('../../shared/countryCodes.json'));
 const countryDisplayNames = new Intl.DisplayNames(['en'], { type: 'region' });
@@ -147,11 +147,20 @@ function createApp({ pool, now = () => new Date(), discordSecret = process.env.D
     if (path === 'GET /squad') {
       await completeTasks(pool, me.userId, at);
       const { staff } = await getSquad(pool, me.userId);
-      return { status: 200, body: { players: await views.squadView(pool, me.userId, at), staff } };
+      return {
+        status: 200,
+        body: {
+          players: await views.squadView(pool, me.userId, at),
+          staff,
+          capacity: await squadCapacity(pool, me.userId),
+        },
+      };
     }
     if (path === 'POST /squad/tasks') {
       return assignTask(pool, me.userId, parse(raw), at);
     }
+    const release = /^POST \/squad\/players\/([0-9a-f-]{36})\/release$/i.exec(path);
+    if (release) return releasePlayer(pool, me.userId, release[1]);
     const playerProfile = /^GET \/squad\/players\/([0-9a-f-]{36})\/profile$/i.exec(path);
     if (playerProfile) {
       return { status: 200, body: await views.playerProfile(pool, me.userId, playerProfile[1], at) };
