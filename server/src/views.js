@@ -198,6 +198,7 @@ async function playerProfile(db, userId, playerId, now) {
        JOIN matches m ON m.fixture_id=f.id
        JOIN clubs h ON h.id=f.home_club_id JOIN clubs a ON a.id=f.away_club_id
       WHERE lineup.player_id=$1 AND lineup.club_id=$2 AND f.status='FINISHED' AND m.finished_at_utc IS NOT NULL
+        AND f.competition<>'FRIENDLY'
       ORDER BY f.kickoff_utc DESC LIMIT 5`,
     [player.id, club.id]);
 
@@ -610,7 +611,7 @@ async function ulcView(db, userId, now) {
   };
 }
 
-// The club's finished matches, newest first, with what each one paid
+// The club's finished matches, newest first, with what each one paid. Friendlies are listed by /friendlies.
 async function resultsView(db, userId) {
   const club = await myClub(db, userId);
   // A club taken over from a bot shows only matches since the new manager arrived
@@ -619,7 +620,7 @@ async function resultsView(db, userId) {
        FROM fixtures f ${TIE_JOINS}
        JOIN clubs me ON me.id=$1
        LEFT JOIN match_rewards r ON r.fixture_id = f.id AND r.club_id = $1
-      WHERE (f.home_club_id=$1 OR f.away_club_id=$1) AND f.status='FINISHED'
+      WHERE (f.home_club_id=$1 OR f.away_club_id=$1) AND f.status='FINISHED' AND f.competition<>'FRIENDLY'
         AND (me.managed_since_utc IS NULL OR f.kickoff_utc >= me.managed_since_utc)
       ORDER BY f.kickoff_utc DESC, f.id DESC LIMIT 20`, [club.id]);
   return list.map((r) => {

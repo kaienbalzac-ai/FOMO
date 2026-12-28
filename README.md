@@ -22,6 +22,10 @@ uses the real `pg` driver when available.
 | POST /daily/claim | X-Idempotency-Key required; choice = cr, fans or xp |
 | GET /fixtures | your next and live matches, with your side |
 | GET /me also returns | club name, XP needed, claim and streak status, next reward |
+| GET /friendlies | challenges to you, sent by you, agreed and recently played friendlies |
+| GET /friendlies/opponents?search= | clubs you can challenge, managers first |
+| POST /friendlies/challenges | opponentClubId, optional kickoffUtc; bots accept at once |
+| POST /friendlies/:id/accept, /decline, /cancel, /schedule | schedule takes kickoffUtc and needs the other club's yes again |
 | GET /squad also returns | morale, grades, injury and suspension |
 | GET /lineup | the XI and bench the server would field (4-3-3) |
 | GET /league | your group table with promotion, playoff and relegation zones |

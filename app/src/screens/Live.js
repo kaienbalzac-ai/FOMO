@@ -7,7 +7,7 @@ import {
 } from '../liveState';
 import { C } from '../theme';
 import { useLiveMatch } from '../useLiveMatch';
-import { Button, Link, Muted, Row, Screen, T, Tabs, Title, Waiting } from '../ui';
+import { Button, Card, Muted, Row, Screen, T, Tabs, Title, Waiting } from '../ui';
 
 const STRATEGIES = ['DEFENSIVE', 'BALANCED', 'ATTACKING', 'OVERLOAD'];
 const MENTALITIES = ['VERY_DEFENSIVE', 'DEFENSIVE', 'BALANCED', 'ATTACKING', 'VERY_ATTACKING'];
@@ -261,7 +261,6 @@ export default function Live({ fixtureId }) {
   if (!state.joined) {
     return (
       <Screen>
-        <Link label="‹ Club Hub" onPress={() => go('home')} />
         {state.notice ? <T>{errorText(state.notice)}</T> : <Waiting />}
       </Screen>
     );
@@ -269,10 +268,8 @@ export default function Live({ fixtureId }) {
   const review = varText(state);
   return (
     <Screen>
-      <Row style={{ justifyContent: 'space-between' }}>
-        <Link label="‹ Club Hub" onPress={() => go('home')} />
+      <Row style={{ justifyContent: 'center' }}>
         <View style={s.badge}><T style={{ fontSize: 12, fontWeight: '600' }}>{state.over ? 'FINISHED' : 'LIVE SIMULATION'}</T></View>
-        <View style={{ width: 44 }} />
       </Row>
       <Row>
         <T style={[s.club, { textAlign: 'left' }]} numberOfLines={2}>{state.clubs.home}</T>

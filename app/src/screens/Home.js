@@ -7,7 +7,7 @@ import { Card, Muted, Row, Screen, T } from '../ui';
 const MENU = [
   { id: 'inbox', title: 'Inbox', icon: '✉' },
   { id: 'competitions', title: 'Competitions', icon: '◆' },
-  { id: 'live', title: 'Matches', icon: '◉' },
+  { id: 'matches', title: 'Matches', icon: '◉' },
   { id: 'talent', title: 'Talents', icon: '◇' },
   { id: 'shop', title: 'Shop', icon: '▣' },
   { id: 'finance', title: 'Finance', icon: '¤' },
@@ -67,7 +67,7 @@ export default function Home() {
               ? `${idle} idle player${idle === 1 ? '' : 's'}`
               : item.id === 'competitions' && competitions.data?.league
                 ? `${competitions.data.league.divisionName} · ${competitions.data.league.rank ? `#${competitions.data.league.rank}` : 'Division'}`
-                : item.id === 'live'
+                : item.id === 'matches'
                   ? (fixtures.data?.fixtures?.[0]
                     ? `${fixtures.data.fixtures[0].status === 'LIVE' ? 'Live now' : 'Next'} · ${fixtures.data.fixtures[0].home} v ${fixtures.data.fixtures[0].away}`
                     : 'No scheduled match')

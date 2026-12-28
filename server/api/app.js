@@ -10,6 +10,7 @@ const shop = require('../src/shop');
 const stadium = require('../src/stadium');
 const finance = require('../src/finance');
 const sponsorship = require('../src/sponsorship');
+const friendlies = require('../src/friendlies');
 const views = require('../src/views');
 const { talentPoints, squadCapacity, talentStatus, unlockTalent, resetTalents } = require('../src/progression');
 const { HttpError } = require('../src/db');
@@ -143,6 +144,20 @@ function createApp({ pool, now = () => new Date(), discordSecret = process.env.D
     if (path === 'POST /stadium/upgrade') {
       const body = parse(raw);
       return stadium.upgradeStand(pool, me.userId, req.headers['x-idempotency-key'], body.side, at);
+    }
+    if (path === 'GET /friendlies') return { status: 200, body: await friendlies.getFriendlies(pool, me.userId, at) };
+    if (path === 'GET /friendlies/opponents') {
+      const search = new URL(req.url, 'http://localhost').searchParams.get('search') ?? '';
+      return { status: 200, body: await friendlies.findOpponents(pool, me.userId, search) };
+    }
+    if (path === 'POST /friendlies/challenges') {
+      return { status: 201, body: await friendlies.createChallenge(pool, me.userId, parse(raw), at) };
+    }
+    const friendly = /^POST \/friendlies\/(\d{1,18})\/(accept|decline|cancel|schedule)$/.exec(path);
+    if (friendly) {
+      const [, id, action] = friendly;
+      const args = action === 'schedule' ? [parse(raw), at] : [at];
+      return { status: 200, body: await friendlies[action](pool, me.userId, id, ...args) };
     }
     if (path === 'GET /fixtures') {
       const { rows } = await pool.query(

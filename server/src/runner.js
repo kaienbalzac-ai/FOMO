@@ -23,7 +23,7 @@ const FIXTURE_COLUMNS = `f.id, f.season_id, f.competition, f.league_id, f.matchd
   (SELECT stage FROM ulc_fixtures WHERE fixture_id = f.id) AS stage`;
 const MIN_PARTNERSHIP_APPEARANCE_MINUTES = 10;
 
-// Earliest due fixture whose two clubs have nothing older still waiting.
+// Earliest due fixture whose two clubs have nothing older still waiting. A friendly never holds up a real match.
 async function claimFixture(db, now, skip) {
   const params = [now.toISOString(), ...skip];
   // A fixture that failed is left out, and must not hold back the matches after it
@@ -34,6 +34,7 @@ async function claimFixture(db, now, skip) {
        FROM fixtures f
       WHERE f.status='SCHEDULED' AND f.kickoff_utc <= $1 ${notSkipped('f')}
         AND NOT EXISTS (SELECT 1 FROM fixtures e WHERE e.status IN ('SCHEDULED','LIVE') AND e.kickoff_utc < f.kickoff_utc ${notSkipped('e')}
+              AND (e.competition <> 'FRIENDLY' OR f.competition = 'FRIENDLY')
               AND (e.home_club_id IN (f.home_club_id, f.away_club_id) OR e.away_club_id IN (f.home_club_id, f.away_club_id)))
       ORDER BY f.kickoff_utc, f.id LIMIT 1 FOR UPDATE OF f SKIP LOCKED`, params);
   return rows[0];
@@ -202,7 +203,8 @@ async function finishFixture(db, f, setup, result) {
       JSON.stringify(result.dataHub ?? {}),
       new Date(started.getTime() + result.seconds * 1000).toISOString()]);
 
-  for (const partnership of result.dataHub?.partnerships ?? []) {
+  const friendly = f.competition === 'FRIENDLY'; // saved like any match, but changes nothing else
+  for (const partnership of friendly ? [] : result.dataHub?.partnerships ?? []) {
     if (partnership.adjacentMinutes < MIN_PARTNERSHIP_APPEARANCE_MINUTES) continue;
     const [playerAId, playerBId] = [partnership.playerAId, partnership.playerBId].sort();
     await db.query(
@@ -235,6 +237,12 @@ async function finishFixture(db, f, setup, result) {
         [f.league_id, clubs[side], win, draw, 1 - win - draw, gf, ga,
           win * config.pyramid.points.win + draw * config.pyramid.points.draw]);
     }
+  }
+
+  if (friendly) {
+    await db.query("UPDATE friendly_challenges SET status='COMPLETED', updated_at_utc=$2 WHERE fixture_id=$1", [f.id, f.kickoff_utc.toISOString()]);
+    await db.query("UPDATE fixtures SET status='FINISHED' WHERE id=$1", [f.id]);
+    return;
   }
 
   // Morale: everyone in the matchday squad gets the result, everyone else loses a little

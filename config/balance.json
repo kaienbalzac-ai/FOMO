@@ -1309,6 +1309,15 @@
     "maxCommandsPerSide": 100,
     "leaseSeconds": 30
   },
+  "friendlies": {
+    "instantDelayMinutes": 5,
+    "lockMinutes": 1,
+    "officialMatchGapMinutes": 30,
+    "friendlyGapMinutes": 10,
+    "maxOpenChallenges": 10,
+    "maxDaysAhead": 28,
+    "declinedShownDays": 3
+  },
   "ticketing": {
     "baseFillRate": 0.6,
     "extraFillPerFan": 1e-05,

@@ -125,7 +125,7 @@ function DivisionMatches() {
   const { go } = useApp();
   const fixtures = useLoad('/fixtures', 60000);
   const results = useLoad('/results', 60000);
-  const rows = fixtures.data?.fixtures ?? [];
+  const rows = (fixtures.data?.fixtures ?? []).filter((fixture) => fixture.competition !== 'FRIENDLY'); // those are under Matches
   const recent = results.data?.results ?? [];
 
   return (

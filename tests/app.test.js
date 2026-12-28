@@ -15,12 +15,15 @@ test('app: formatting', async () => {
   assert.deepStrictEqual([f.num(1025000), f.num('500'), f.short(1500000), f.short(600000)], ['1,025,000', '500', '1.5M', '600k']);
   assert.deepStrictEqual([f.countdown(-5), f.countdown(3723000), f.countdown(90061000)], ['00:00:00', '01:02:03', '1d 01:01:01']);
   assert.match(f.when('2027-01-10T12:00:00Z', new Date('2027-01-04T12:00:00Z')), /^10 Jan \d\d:\d\d$/);
+  assert.deepStrictEqual([f.localKickoff(1, '25:00'), f.localKickoff(1, '8pm')], [null, null]);
+  const next = new Date(f.localKickoff(1, '20:30', new Date(2027, 0, 31, 9)));
+  assert.deepStrictEqual([next.getMonth(), next.getDate(), next.getHours(), next.getMinutes()], [1, 1, 20, 30]);
   assert.strictEqual(f.rewardText({ cr: 200000, freezes: 1 }), '200,000 CR + 1 freeze');
 });
 
-test('every squad and recruitment error has a clear app message', async () => {
+test('every squad, recruitment and friendly error has a clear app message', async () => {
   const f = await load('format.js');
-  const files = ['../server/src/squad.js', '../server/src/recruitment.js'];
+  const files = ['../server/src/squad.js', '../server/src/recruitment.js', '../server/src/friendlies.js'];
   const codes = new Set();
   for (const file of files) {
     const source = fs.readFileSync(path.join(__dirname, file), 'utf8');
@@ -30,6 +33,19 @@ test('every squad and recruitment error has a clear app message', async () => {
   for (const code of codes) {
     const message = f.errorText(code);
     assert.ok(message && message !== code && message !== 'Something went wrong. Try again.', code);
+  }
+});
+
+// A missing import builds without a warning and then blanks the screen when it is opened
+test('app: every component a screen draws is imported or defined there', () => {
+  const src = path.join(__dirname, '../app/src');
+  const files = ['App.js', 'ui.js', ...fs.readdirSync(path.join(src, 'screens')).map((f) => `screens/${f}`)];
+  for (const file of files) {
+    const source = fs.readFileSync(path.join(src, file), 'utf8');
+    for (const [, name] of source.matchAll(/<([A-Z]\w*)[\s/>]/g)) {
+      const known = new RegExp(`import[^;]*\\b${name}\\b[^;]*from|(function|const) ${name}\\b|\\[[^\\]=]*\\b${name}\\] =|: ${name}\\b`).test(source);
+      assert.ok(known, `${file} draws <${name}> but never imports it`);
+    }
   }
 });
 

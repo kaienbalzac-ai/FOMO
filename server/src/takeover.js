@@ -1,6 +1,7 @@
 'use strict';
 const { lockSlots } = require('./schedule');
 const { seedClub } = require('./squad');
+const { releaseBotFriendlies } = require('./friendlies');
 
 // Hands the lowest-placed Terra bot in an unfinished season to a new manager.
 // The club keeps its fixtures and table record. Returns false if no slot is free.
@@ -27,6 +28,7 @@ async function takeOverBot(db, { userId, name, continent, now }) {
       FROM players player
       WHERE player.club_id=$1 AND offer.player_id=player.id AND offer.status='PENDING'`,
     [bot.id]);
+  await releaseBotFriendlies(db, bot.id, now);
   await db.query('UPDATE clubs SET user_id=$2, name=$3, club_balance_cash=0, fans=0, managed_since_utc=$4 WHERE id=$1',
     [bot.id, userId, name, now.toISOString()]);
   await db.query('UPDATE players SET morale=50, morale_date=NULL, suspended_matches=0, injured_until_utc=NULL WHERE club_id=$1', [bot.id]);

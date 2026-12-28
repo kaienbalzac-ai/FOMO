@@ -21,6 +21,12 @@ export function when(iso, now = new Date()) {
   return `${d.getDate()} ${MONTHS[d.getMonth()]} ${time}`;
 }
 
+// "20:30", `days` from today on this phone, as UTC. Null if the time is not valid.
+export function localKickoff(days, hhmm, now = new Date()) {
+  const m = /^([01]?\d|2[0-3]):([0-5]\d)$/.exec(hhmm.trim());
+  return m ? new Date(now.getFullYear(), now.getMonth(), now.getDate() + days, Number(m[1]), Number(m[2])).toISOString() : null;
+}
+
 export const utcToLocal = (hhmm, now = new Date()) => {
   const d = new Date(`${now.toISOString().slice(0, 10)}T${hhmm}:00Z`);
   return `${two(d.getHours())}:${two(d.getMinutes())}`;
@@ -48,6 +54,21 @@ const ERRORS = {
   ALREADY_CLAIMED: 'Already claimed today.',
   NETWORK: 'Cannot reach the server. Check your connection.',
   NOT_LIVE: 'This match is not live.',
+  BAD_OPPONENT: 'Choose an opponent from the list.',
+  OPPONENT_NOT_FOUND: 'That club no longer exists.',
+  CANNOT_CHALLENGE_SELF: 'You cannot challenge your own club.',
+  BAD_KICKOFF: 'Choose a valid kickoff time.',
+  KICKOFF_IN_PAST: 'That kickoff time has already passed.',
+  KICKOFF_TOO_FAR: 'Choose a kickoff within the next 28 days.',
+  FRIENDLY_CLASHES_OFFICIAL: 'Too close to a league or cup match for one of the clubs. Choose another time.',
+  FRIENDLY_CLASHES_FRIENDLY: 'One of the clubs already has a friendly around then. Choose another time.',
+  FRIENDLY_ALREADY_OPEN: 'You already have an open friendly with this club.',
+  TOO_MANY_FRIENDLIES: 'You have too many open friendlies. Play or cancel one first.',
+  FRIENDLY_NOT_FOUND: 'This friendly could not be found.',
+  FRIENDLY_NOT_PENDING: 'This challenge has already been answered.',
+  FRIENDLY_NOT_YOURS_TO_ANSWER: 'The other club has to answer this challenge.',
+  FRIENDLY_CLOSED: 'This friendly can no longer be changed.',
+  FRIENDLY_LOCKED: 'This friendly is about to start and can no longer be changed.',
   NOT_YOUR_MATCH: 'You are watching this match.',
   MATCH_OVER: 'The match is over.',
   TOO_MANY_COMMANDS: 'Command limit reached for this match.',
