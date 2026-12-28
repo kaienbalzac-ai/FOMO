@@ -1,5 +1,7 @@
 'use strict';
 const { generateSquad, generateStaff } = require('../../shared/starter');
+const { config } = require('../../shared/rules');
+const { transaction, HttpError } = require('./db');
 
 // Used for new human clubs and for bot clubs. Runs inside the caller's transaction.
 async function seedClub(db, clubId) {
@@ -31,4 +33,38 @@ async function getSquad(db, userId) {
   return { players: players.rows, staff: staff.rows.map((s) => ({ ...s, salary_cr: Number(s.salary_cr) })) };
 }
 
-module.exports = { seedClub, getSquad };
+const SLOT_NODES = config.talents.effects.filter((e) => e.effect === 'SQUAD_SLOT').flatMap((e) => e.nodes);
+
+async function getSquadLimit(db, userId) {
+  const { rows } = await db.query(
+    `SELECT count(p.id)::int AS used, c.squad_slots_max,
+            (SELECT count(*)::int FROM talent_unlocks WHERE user_id=$1 AND node_id=ANY($2::int[])) AS bonus
+       FROM clubs c LEFT JOIN players p ON p.club_id=c.id
+      WHERE c.user_id=$1 GROUP BY c.id`, [userId, SLOT_NODES]);
+  const { used, squad_slots_max: base, bonus } = rows[0];
+  return { used, max: Math.min(config.squad.maxSlots, Number(base) + bonus) };
+}
+
+async function releasePlayer(pool, userId, playerId) {
+  return transaction(pool, async (db) => {
+    const club = (await db.query('SELECT id FROM clubs WHERE user_id=$1 FOR UPDATE', [userId])).rows[0];
+    if (!club) throw new HttpError(404, 'CLUB_NOT_FOUND');
+    const player = (await db.query(
+      'SELECT id, is_goalkeeper FROM players WHERE id=$1 AND club_id=$2 FOR UPDATE', [playerId, club.id])).rows[0];
+    if (!player) throw new HttpError(404, 'PLAYER_NOT_FOUND');
+    const busy = await db.query(
+      "SELECT id FROM player_tasks WHERE player_id=$1 AND status='IN_PROGRESS' FOR UPDATE", [playerId]);
+    if (busy.rows.length) throw new HttpError(409, 'PLAYER_BUSY');
+    const { rows } = await db.query(
+      `SELECT count(*)::int AS players, count(*) FILTER (WHERE is_goalkeeper)::int AS keepers
+         FROM players WHERE club_id=$1`, [club.id]);
+    if (rows[0].players <= config.squad.minPlayers) throw new HttpError(409, 'MIN_SQUAD_SIZE');
+    if (player.is_goalkeeper && rows[0].keepers <= config.squad.minGoalkeepers) {
+      throw new HttpError(409, 'MIN_GOALKEEPERS');
+    }
+    await db.query('UPDATE players SET club_id=NULL WHERE id=$1', [player.id]);
+    return { released: true, playerId: player.id };
+  });
+}
+
+module.exports = { seedClub, getSquad, getSquadLimit, releasePlayer };

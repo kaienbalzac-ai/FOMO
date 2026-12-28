@@ -150,3 +150,31 @@ test('seeded players have backfilled potential and hidden rows', async () => {
     assert.strictEqual(player.hidden_rows, 1);
   }
 });
+
+test('squad capacity includes unlocked slot talents and player release enforces both minimums', async () => {
+  const user = await createUser();
+  let squad = (await call('/squad', { token: user.token })).body;
+  assert.deepStrictEqual(squad.squadLimit, { used: 25, max: 25 });
+  await pool.query('INSERT INTO talent_unlocks(user_id, node_id) VALUES ($1,1)', [user.userId]);
+  squad = (await call('/squad', { token: user.token })).body;
+  assert.deepStrictEqual(squad.squadLimit, { used: 25, max: 26 });
+
+  const keepers = squad.players.filter((player) => player.position === 'GK');
+  assert.strictEqual((await call(`/players/${keepers[0].id}`, {
+    token: user.token, method: 'DELETE',
+  })).status, 200);
+  assert.deepStrictEqual((await call(`/players/${keepers[1].id}`, {
+    token: user.token, method: 'DELETE',
+  })).body.error, 'MIN_GOALKEEPERS');
+
+  const outfield = squad.players.filter((player) => player.position !== 'GK');
+  for (const player of outfield.slice(0, 6)) {
+    assert.strictEqual((await call(`/players/${player.id}`, {
+      token: user.token, method: 'DELETE',
+    })).status, 200);
+  }
+  const blocked = await call(`/players/${outfield[6].id}`, { token: user.token, method: 'DELETE' });
+  assert.deepStrictEqual([blocked.status, blocked.body.error], [409, 'MIN_SQUAD_SIZE']);
+  squad = (await call('/squad', { token: user.token })).body;
+  assert.deepStrictEqual(squad.squadLimit, { used: 18, max: 26 });
+});

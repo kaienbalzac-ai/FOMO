@@ -46,5 +46,8 @@ const ERRORS = {
   NO_SUBS_LEFT: 'No substitutions left.',
   PLAYER_NOT_AVAILABLE: 'That player is not available.',
   KEEPER_MUST_REPLACE_KEEPER: 'A goalkeeper can only replace a goalkeeper.',
+  MIN_SQUAD_SIZE: 'Keep at least 18 players in your squad.',
+  MIN_GOALKEEPERS: 'Keep at least 2 goalkeepers in your squad.',
+  PLAYER_BUSY: 'This player is busy with a task.',
 };
 export const errorText = (code) => ERRORS[code] ?? 'Something went wrong. Try again.';

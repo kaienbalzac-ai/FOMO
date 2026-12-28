@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Modal, Pressable, ScrollView, View } from 'react-native';
+import { Alert, Modal, Pressable, ScrollView, View } from 'react-native';
 import { useLoad, useNow, useApp } from '../context';
 import { countdown, errorText, num } from '../format';
 import { C } from '../theme';
@@ -31,6 +31,18 @@ function PlayerSheet({ player, onClose, onTask }) {
       setSaving(false);
     }
   };
+  const release = async () => {
+    try {
+      await api(`/players/${player.id}`, { method: 'DELETE' });
+      notify(`${player.name} released.`);
+      await onTask();
+      onClose();
+    } catch (error) {
+      notify(errorText(error.code));
+    }
+  };
+  const confirmRelease = () => Alert.alert('Release player?', `${player.name} will leave the club.`,
+    [{ text: 'Cancel', style: 'cancel' }, { text: 'Release player', style: 'destructive', onPress: () => { void release(); } }]);
   return (
     <Modal transparent visible={!!player} animationType="slide" onRequestClose={onClose}>
       <View style={{ flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,0.7)' }}>
@@ -52,6 +64,7 @@ function PlayerSheet({ player, onClose, onTask }) {
               <Button label="TRAIN" disabled={saving || !!player.activeTask} onPress={() => start('TRAIN')} />
               <Button label="REST" kind="quiet" disabled={saving || !!player.activeTask} onPress={() => start('REST')} />
             </Row>
+            <Button label="RELEASE PLAYER" kind="quiet" disabled={saving} onPress={confirmRelease} />
             <Button label="CLOSE" kind="quiet" onPress={onClose} />
           </View>
         ) : null}
@@ -135,7 +148,7 @@ export default function Squad() {
     <Screen>
       <Row style={{ justifyContent: 'space-between' }}>
         <Title>{tab === 'tactics' ? 'Tactics' : 'Squad'}</Title>
-        {squad.data && tab === 'list' ? <Muted>{squad.data.players.length} players</Muted> : null}
+        {squad.data && tab === 'list' ? <Muted>{squad.data.squadLimit.used}/{squad.data.squadLimit.max} players</Muted> : null}
       </Row>
       <Tabs value={tab} onChange={setTab} items={[['list', 'LIST'], ['tactics', 'TACTICS'], ['staff', 'STAFF']]} />
       {!squad.data ? <Waiting {...squad} />

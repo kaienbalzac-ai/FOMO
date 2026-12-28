@@ -3,7 +3,7 @@ const http = require('node:http');
 const auth = require('../src/auth');
 const admin = require('../src/admin');
 const { claimDaily } = require('../src/claims');
-const { getSquad } = require('../src/squad');
+const { getSquad, getSquadLimit, releasePlayer } = require('../src/squad');
 const tasks = require('../src/tasks');
 const scouting = require('../src/scouting');
 const playerProfiles = require('../src/playerProfiles');
@@ -112,13 +112,18 @@ function createApp({ pool, now = () => new Date(), discordSecret = process.env.D
     if (path === 'GET /squad') {
       await tasks.settleTasks(pool, me.userId, at);
       const { staff } = await getSquad(pool, me.userId);
-      return { status: 200, body: { players: await views.squadView(pool, me.userId, at), staff } };
+      return {
+        status: 200,
+        body: { players: await views.squadView(pool, me.userId, at), staff, squadLimit: await getSquadLimit(pool, me.userId) },
+      };
     }
     if (path === 'GET /players') {
       return { status: 200, body: await playerProfiles.listPlayers(pool, me.userId, at) };
     }
     const profile = /^GET \/players\/([0-9a-f-]{36})$/i.exec(path);
     if (profile) return { status: 200, body: await playerProfiles.playerProfile(pool, me.userId, profile[1], at) };
+    const release = /^DELETE \/players\/([0-9a-f-]{36})$/i.exec(path);
+    if (release) return { status: 200, body: await releasePlayer(pool, me.userId, release[1]) };
     if (path === 'GET /tasks') return { status: 200, body: await tasks.getTasks(pool, me.userId, at) };
     if (path === 'GET /missions') return { status: 200, body: await tasks.missionProgress(pool, me.userId, at) };
     if (path === 'POST /scouting') {
