@@ -218,6 +218,7 @@ test('release player frees a squad slot and enforces roster, keeper, and talent 
   let index = 0;
   while (players.length < 35) {
     const playerId = await createFreeAgent(pool, { name: `Capacity Agent ${index}`, position: 'ST', ovr: 56 });
+    await pool.query('UPDATE players SET price_factor=1 WHERE id=$1', [playerId]);
     const agreement = await call('/recruitment/agreements', {
       token: user.token, body: { playerId, wageCr: 560 },
     });
@@ -227,6 +228,7 @@ test('release player frees a squad slot and enforces roster, keeper, and talent 
     index += 1;
   }
   const beyondCapacity = await createFreeAgent(pool, { name: 'Beyond Capacity Agent', position: 'ST', ovr: 56 });
+  await pool.query('UPDATE players SET price_factor=1 WHERE id=$1', [beyondCapacity]);
   const finalAgreement = await call('/recruitment/agreements', {
     token: user.token, body: { playerId: beyondCapacity, wageCr: 560 },
   });
@@ -241,6 +243,7 @@ test('release player frees a squad slot and enforces roster, keeper, and talent 
   const player = players.find((candidate) => candidate.position !== 'GK');
   assert.equal((await call(`/squad/players/${player.id}/release`, { token: user.token })).status, 200);
   const replacement = await createFreeAgent(pool, { name: 'Roster Floor Agent', position: 'ST', ovr: 56 });
+  await pool.query('UPDATE players SET price_factor=1 WHERE id=$1', [replacement]);
   const replacementAgreement = await call('/recruitment/agreements', {
     token: user.token, body: { playerId: replacement, wageCr: 560 },
   });

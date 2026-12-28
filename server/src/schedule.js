@@ -114,7 +114,7 @@ async function scheduleLeaguesInTransaction(db, seasonId, continentId) {
   }
   await db.query(
     `WITH bot_players AS (
-       SELECT p.id, p.ovr,
+       SELECT p.id, p.ovr, p.price_factor,
               row_number() OVER (PARTITION BY p.club_id ORDER BY p.ovr DESC, p.id) AS rank
          FROM players p
          JOIN clubs c ON c.id=p.club_id
@@ -122,7 +122,7 @@ async function scheduleLeaguesInTransaction(db, seasonId, continentId) {
         WHERE c.user_id IS NULL
      )
      INSERT INTO recruitment_market(player_id, listing_type, asking_fee_cr)
-     SELECT id, 'TRANSFER_LIST', GREATEST(1000, ovr * 1000)
+     SELECT id, 'TRANSFER_LIST', GREATEST(1000, ROUND(ovr * price_factor * 1000)::BIGINT)
        FROM bot_players WHERE rank <= 2
      ON CONFLICT (player_id) DO UPDATE
        SET listing_type='TRANSFER_LIST', asking_fee_cr=EXCLUDED.asking_fee_cr`,

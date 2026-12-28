@@ -100,8 +100,9 @@ test('free-agent signings and transfer offers enforce the club wage and cash bud
   });
   assert.deepStrictEqual([tooExpensive.status, tooExpensive.body.error], [409, 'INSUFFICIENT_WAGE_BUDGET']);
 
-  const playerOvr = (await pool.query('SELECT ovr FROM players WHERE id=$1', [freeAgent.id])).rows[0].ovr;
-  const signingWageCr = Math.max(100, Number(playerOvr) * 10);
+  const playerData = (await pool.query('SELECT ovr, price_factor, wage_cr FROM players WHERE id=$1', [freeAgent.id])).rows[0];
+  const signingWageCr = Math.max(100, Math.round(Number(playerData.ovr) * 10 * Number(playerData.price_factor)),
+    Number(playerData.wage_cr));
   await pool.query('UPDATE clubs SET squad_slots_max=35 WHERE user_id=$1', [user.userId]);
   const agreement = await call('/recruitment/agreements', {
     token: user.token, body: { playerId: freeAgent.id, wageCr: signingWageCr },
@@ -114,8 +115,8 @@ test('free-agent signings and transfer offers enforce the club wage and cash bud
 
   const marketClub = (await pool.query('SELECT id FROM clubs WHERE user_id=$1', [ (await newUser()).userId ])).rows[0];
   const marketPlayer = (await pool.query(
-    `INSERT INTO players(club_id,name,position,is_goalkeeper,ovr,attributes)
-     VALUES ($1,'Market Striker','ST',FALSE,60,'{}') RETURNING id`, [marketClub.id])).rows[0];
+    `INSERT INTO players(club_id,name,position,is_goalkeeper,ovr,attributes,price_factor)
+     VALUES ($1,'Market Striker','ST',FALSE,60,'{}',1) RETURNING id`, [marketClub.id])).rows[0];
   await pool.query(
     `INSERT INTO recruitment_market(player_id,listing_type,asking_fee_cr) VALUES ($1,'TRANSFER_LIST',5000)`,
     [marketPlayer.id]);
@@ -209,6 +210,49 @@ test('unscouted market players expose no exact abilities or potential', async ()
     [Number(stored.ovr), Number(stored.potential), stored.attributes]);
 });
 
+test('private stable price factors drive wage demands and unscouted lists sort by name', async () => {
+  const user = await newUser();
+  const inputs = [
+    { name: 'Zulu Price Agent', position: 'ST', ovr: 70 },
+    { name: 'Alpha Price Agent', position: 'ST', ovr: 56 },
+    { name: 'Mike Price Agent', position: 'ST', ovr: 63 },
+  ];
+  const ids = [];
+  for (const input of inputs) ids.push(await createFreeAgent(pool, input));
+
+  const stored = await pool.query(
+    `SELECT id, ovr, wage_cr, price_factor FROM players WHERE id=ANY($1::uuid[])`, [ids]);
+  assert.equal(stored.rows.length, inputs.length);
+  assert.ok(stored.rows.every((player) => Number(player.price_factor) >= 0.85 && Number(player.price_factor) <= 1.15));
+  assert.ok(new Set(stored.rows.map((player) => Number(player.price_factor))).size > 1);
+
+  const listed = (await call('/recruitment/players?type=FREE_AGENT', {
+    token: user.token, method: 'GET',
+  })).body.players;
+  const agents = listed.filter((player) => ids.includes(player.id));
+  assert.deepEqual(agents.map((player) => player.name),
+    ['Alpha Price Agent', 'Mike Price Agent', 'Zulu Price Agent']);
+  for (const player of agents) {
+    const source = stored.rows.find((row) => row.id === player.id);
+    const expectedWage = Math.max(100, Math.round(Number(source.ovr) * 10 * Number(source.price_factor)),
+      Number(source.wage_cr));
+    assert.equal(player.minimumWageCr, expectedWage);
+    assert.equal(player.wageCr, expectedWage);
+    assert.equal(Object.hasOwn(player, 'price_factor'), false);
+    assert.equal(Object.hasOwn(player, 'priceFactor'), false);
+  }
+
+  const selected = agents[0];
+  const belowDemand = await call('/recruitment/agreements', {
+    token: user.token, body: { playerId: selected.id, wageCr: selected.minimumWageCr - 1 },
+  });
+  assert.equal(belowDemand.body.error, 'WAGE_BELOW_MINIMUM');
+  const atDemand = await call('/recruitment/agreements', {
+    token: user.token, body: { playerId: selected.id, wageCr: selected.minimumWageCr },
+  });
+  assert.equal(atDemand.status, 201);
+});
+
 test('generated free agents include the full positional attribute set and hidden data', async () => {
   const positionalAttributes = {
     GK: ['agility','handling','kicking','reflexes','throwing','decisions','leadership','positioning','teamwork','strength'],
@@ -273,12 +317,14 @@ test('season scheduling lists bot players and a qualifying bid transfers one wit
   const season = await createSeason(pool, 2090, 1);
   await scheduleLeagues(pool, season, 'ASIA');
   const listed = (await pool.query(
-    `SELECT p.id, p.club_id, p.position, p.ovr, m.asking_fee_cr, c.club_balance_cash
+    `SELECT p.id, p.club_id, p.position, p.ovr, p.wage_cr, p.price_factor, m.asking_fee_cr, c.club_balance_cash
        FROM recruitment_market m JOIN players p ON p.id=m.player_id JOIN clubs c ON c.id=p.club_id
        JOIN league_entries e ON e.club_id=c.id AND e.season_id=$1 AND e.continent='ASIA'
       WHERE c.user_id IS NULL AND m.listing_type='TRANSFER_LIST'
       ORDER BY p.id LIMIT 1`, [season])).rows[0];
   assert.ok(listed, 'season scheduling should list at least one bot player');
+  assert.equal(Number(listed.asking_fee_cr),
+    Math.max(1000, Math.round(Number(listed.ovr) * Number(listed.price_factor) * 1000)));
 
   const buyerClub = (await pool.query('SELECT id FROM clubs WHERE user_id=$1', [user.userId])).rows[0].id;
   const availablePlayer = (await call('/squad', { token: user.token, method: 'GET' })).body.players
@@ -293,7 +339,8 @@ test('season scheduling lists bot players and a qualifying bid transfers one wit
   const sellerBalanceBefore = Number(listed.club_balance_cash);
   const buyerBalanceBefore = Number((await pool.query(
     'SELECT club_balance_cash FROM clubs WHERE id=$1', [buyerClub])).rows[0].club_balance_cash);
-  const wageCr = Math.max(100, Number(listed.ovr) * 10);
+  const wageCr = Math.max(100, Math.round(Number(listed.ovr) * 10 * Number(listed.price_factor)),
+    Number(listed.wage_cr));
   const offer = await call('/recruitment/offers', {
     token: user.token,
     body: { playerId: listed.id, feeCr: Number(listed.asking_fee_cr), wageCr, type: 'TRANSFER' },
@@ -332,8 +379,8 @@ test('pending offers can be withdrawn, loans are unavailable, and wages cannot u
   const seller = await newUser();
   const sellerClub = (await pool.query('SELECT id FROM clubs WHERE user_id=$1', [seller.userId])).rows[0].id;
   const marketPlayer = (await pool.query(
-    `INSERT INTO players(club_id,name,position,is_goalkeeper,ovr,attributes)
-     VALUES ($1,'Listed Human Striker','ST',FALSE,60,'{}') RETURNING id`,
+    `INSERT INTO players(club_id,name,position,is_goalkeeper,ovr,attributes,price_factor)
+     VALUES ($1,'Listed Human Striker','ST',FALSE,60,'{}',1) RETURNING id`,
     [sellerClub])).rows[0].id;
   await pool.query(
     `INSERT INTO recruitment_market(player_id,listing_type,asking_fee_cr)
@@ -359,6 +406,7 @@ test('pending offers can be withdrawn, loans are unavailable, and wages cannot u
   assert.equal((await pool.query('SELECT status FROM recruitment_offers WHERE id=$1', [pending.body.id])).rows[0].status, 'WITHDRAWN');
 
   const freeAgent = await createFreeAgent(pool, { name: 'Wage Demand Agent', position: 'ST', ovr: 56, wageCr: 100 });
+  await pool.query('UPDATE players SET price_factor=1 WHERE id=$1', [freeAgent]);
   const belowDemand = await call('/recruitment/agreements', {
     token: buyer.token, body: { playerId: freeAgent, wageCr: 559 },
   });

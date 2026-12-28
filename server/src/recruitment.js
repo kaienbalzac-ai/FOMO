@@ -7,8 +7,8 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const asNumber = (value) => Number(value ?? 0);
 const badRequest = () => new HttpError(400, 'BAD_RECRUITMENT_REQUEST');
 
-function minimumWageDemand(ovr, currentWage = 0) {
-  return Math.max(100, Number(ovr) * 10, asNumber(currentWage));
+function minimumWageDemand(ovr, currentWage = 0, priceFactor = 1) {
+  return Math.max(100, Math.round(Number(ovr) * 10 * Number(priceFactor)), asNumber(currentWage));
 }
 
 async function insertGeneratedPlayer(db, { clubId = null, name, position, ovr, age = 22, countryCode = 'GB', wageCr = 100 }, rng) {
@@ -175,7 +175,7 @@ async function getPlayerList(pool, userId, listingType, now = new Date()) {
   await completeScouting(pool, userId, now);
   const club = await clubForUser(pool, userId);
   const { rows } = await pool.query(
-    `SELECT ${PLAYER_SELECT}, m.asking_fee_cr AS "askingFeeCr",
+    `SELECT ${PLAYER_SELECT}, p.price_factor, m.asking_fee_cr AS "askingFeeCr",
             COALESCE(r.status, 'NOT_SCOUTED') AS "scoutStatus", r.scouted_percent AS "scoutedPercent",
             r.finishes_at_utc AS "scoutingFinishesAt", r.completed_at_utc AS "scoutedCompletedAt"
        FROM recruitment_market m
@@ -184,13 +184,14 @@ async function getPlayerList(pool, userId, listingType, now = new Date()) {
       WHERE m.listing_type=$2 AND (r.status IS NULL OR r.status <> 'REJECTED')
         AND (($2='FREE_AGENT' AND p.club_id IS NULL)
           OR ($2='TRANSFER_LIST' AND p.club_id IS NOT NULL AND p.club_id <> $3))
-      ORDER BY p.ovr DESC, p.name`,
+      ORDER BY p.name`,
     [userId, listingType, club.id]);
   return { players: rows.map((player) => {
+    const { price_factor: priceFactor, ...visiblePlayer } = player;
     const fullyScouted = ['SCOUTED', 'SHORTLISTED', 'REJECTED'].includes(player.scoutStatus)
       && Number(player.scoutedPercent) === 100 && player.scoutedCompletedAt !== null;
     return {
-      ...player,
+      ...visiblePlayer,
       age: Number(player.age),
       countryCode: player.country_code.trim(),
       ovr: fullyScouted ? Number(player.ovr) : null,
@@ -199,8 +200,8 @@ async function getPlayerList(pool, userId, listingType, now = new Date()) {
       scoutedPercent: player.scoutStatus === 'SCOUTING' ? null : player.scoutedPercent,
       morale: Number(player.morale),
       energy: Number(player.energy),
-      wageCr: minimumWageDemand(player.ovr, player.wage_cr),
-      minimumWageCr: minimumWageDemand(player.ovr, player.wage_cr),
+      wageCr: minimumWageDemand(player.ovr, player.wage_cr, priceFactor),
+      minimumWageCr: minimumWageDemand(player.ovr, player.wage_cr, priceFactor),
       askingFeeCr: asNumber(player.askingFeeCr),
     };
   }) };
@@ -269,13 +270,15 @@ async function createAgreement(pool, userId, body) {
   return transaction(pool, async (db) => {
     const club = await clubForUser(db, userId, true);
     const player = (await db.query(
-      `SELECT p.id, p.ovr, p.wage_cr FROM players p JOIN recruitment_market m ON m.player_id=p.id
+      `SELECT p.id, p.ovr, p.wage_cr, p.price_factor FROM players p JOIN recruitment_market m ON m.player_id=p.id
         WHERE p.id=$1 AND m.listing_type='FREE_AGENT' AND p.club_id IS NULL FOR UPDATE OF p`,
       [playerId])).rows[0];
     if (!player) throw new HttpError(409, 'RECRUITMENT_PLAYER_NOT_AVAILABLE');
     const budget = await budgetStatus(db, userId, club, { fee: 0, wage: wageCr });
     if (budget.availableWageCr < wageCr) throw new HttpError(409, 'INSUFFICIENT_WAGE_BUDGET');
-    if (wageCr < minimumWageDemand(player.ovr, player.wage_cr)) throw new HttpError(409, 'WAGE_BELOW_MINIMUM');
+    if (wageCr < minimumWageDemand(player.ovr, player.wage_cr, player.price_factor)) {
+      throw new HttpError(409, 'WAGE_BELOW_MINIMUM');
+    }
     let result;
     try {
       result = await db.query(
@@ -336,7 +339,7 @@ async function createOffer(pool, userId, body) {
   return transaction(pool, async (db) => {
     const club = await clubForUser(db, userId, true);
     const player = (await db.query(
-      `SELECT p.id, p.name, p.position, p.ovr, p.wage_cr, p.is_goalkeeper, p.club_id,
+      `SELECT p.id, p.name, p.position, p.ovr, p.wage_cr, p.price_factor, p.is_goalkeeper, p.club_id,
               m.asking_fee_cr, seller.user_id AS seller_user_id
          FROM players p JOIN recruitment_market m ON m.player_id=p.id
          JOIN clubs seller ON seller.id=p.club_id
@@ -350,7 +353,7 @@ async function createOffer(pool, userId, body) {
     const budget = await budgetStatus(db, userId, club, { fee: feeCr, wage: wageCr });
     if (budget.availableBalanceCr < feeCr) throw new HttpError(409, 'INSUFFICIENT_BUDGET');
     if (budget.availableWageCr < wageCr) throw new HttpError(409, 'INSUFFICIENT_WAGE_BUDGET');
-    if (wageCr < minimumWageDemand(player.ovr, player.wage_cr)) {
+    if (wageCr < minimumWageDemand(player.ovr, player.wage_cr, player.price_factor)) {
       throw new HttpError(409, 'WAGE_BELOW_MINIMUM');
     }
 
