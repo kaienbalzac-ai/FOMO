@@ -914,7 +914,10 @@
       "leagueLoss": 80,
       "locPerRound": 300,
       "ulcWin": 450,
-      "worldCupWin": 600
+      "worldCupWin": 600,
+      "friendlyWin": 60,
+      "friendlyDraw": 45,
+      "friendlyLoss": 30
     }
   },
   "dailyTrack": {
@@ -1712,6 +1715,15 @@
     "kickoffUtc": "14:00",
     "finalKickoffUtc": "17:30"
   },
+  "reputation": {
+    "stadiumPoints": 30, "divisionPoints": 25, "resultPoints": 45,
+    "ranks": [[0, "Local"], [15, "Regional"], [35, "National"], [60, "Continental"], [80, "World class"], [95, "Legendary"]],
+    "fillsStadium": [5, 22, 40, 58, 75], "goodFill": 0.7, "fullAfter": 20, "emptiest": 0.2, "gateSpread": 0.05,
+    "jerseyPerFanCr": 1, "jerseyPerVisitorCr": 2, "jerseySpread": 0.2,
+    "fansBase": 50, "fansPerPoint": 20, "fansByOutcome": { "win": 1.5, "draw": 1, "loss": 0.4 },
+    "prestige": { "win": 0.6, "draw": 0.1, "loss": -0.4, "cupWin": 1, "cupTitle": 5, "ulcWin": 1.5, "ulcTitle": 8, "champion": 4, "promoted": 2, "relegated": -3, "derbyWin": 0.5 },
+    "derbyAfter": 3, "derbyFans": 2
+  },
   "live": {
     "framesPerSecond": 10,
     "lobbySeconds": 20,
@@ -1722,6 +1734,8 @@
   "friendlies": {
     "instantDelayMinutes": 5,
     "quickMinutes": 15,
+    "paidPerDay": 5,
+    "playerExperience": 15,
     "lockMinutes": 1,
     "officialMatchGapMinutes": 30,
     "friendlyGapMinutes": 10,

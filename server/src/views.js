@@ -16,7 +16,8 @@ const { HttpError } = require('./db');
 const { dailyDrift } = require('../../engine/morale');
 const { leagueTable } = require('./runner');
 const { groupTables } = require('./ulc');
-const { playerHistory } = require('./stats');
+const { playerHistory, titlesOf } = require('./stats');
+const { playerTitle } = require('../../shared/playerTitles');
 const { renewalDiscount } = require('./squad');
 const { talentTotals } = require('./talents');
 const { canReplay, seasonNow } = require('./watch');
@@ -144,6 +145,7 @@ async function squadView(db, userId, now) {
        ) st ON true
       WHERE p.club_id=$1 ORDER BY p.ovr DESC, p.name`, [club.id]);
   const today = utcDate(now);
+  const titles = await titlesOf(db, club.id, now);
   return players.map(({ morale_date: from, injured_until_utc: injured, suspended_matches: banned, ...p }) => {
     const injuredUntilUtc = injured && injured > now ? injured.toISOString() : null;
     return {
@@ -164,6 +166,7 @@ async function squadView(db, userId, now) {
       injuredUntilUtc,
       suspendedMatches: banned,
       available: !injuredUntilUtc && banned === 0,
+      title: playerTitle({ age: Number(p.age), position: p.position, ...titles.get(p.id) }),
       squadStatus: starters.has(p.id) ? 'FIRST_ELEVEN' : reserves.has(p.id) ? 'RESERVE' : 'IDLE',
     };
   });
@@ -218,6 +221,7 @@ async function playerProfile(db, userId, playerId, now) {
     ovr: Number(player.ovr),
     potential: Number(player.potential),
     experience: Number(player.experience),
+    title: playerTitle({ age: Number(player.age), position: player.position, ...(await titlesOf(db, club.id, now)).get(player.id) }),
     preferredFootRating: Number(player.preferredFootRating),
     wageCr: Number(player.wageCr),
     contract: {
@@ -633,7 +637,7 @@ async function resultsView(db, userId) {
   const club = await myClub(db, userId);
   // A club taken over from a bot shows only matches since the new manager arrived
   const list = await rows(db,
-    `SELECT f.competition, ${TIE_COLUMNS}, r.match_cr, r.ticket_cr, r.prize_cr, r.xp
+    `SELECT f.competition, ${TIE_COLUMNS}, r.match_cr, r.ticket_cr, r.prize_cr, r.jersey_cr, r.sponsor_cr, r.xp
        FROM fixtures f ${TIE_JOINS}
        JOIN clubs me ON me.id=$1
        LEFT JOIN match_rewards r ON r.fixture_id = f.id AND r.club_id = $1
@@ -648,7 +652,7 @@ async function resultsView(db, userId) {
     return {
       ...t, competition: r.competition, outcome,
       rewards: r.xp === null ? null
-        : { matchCr: Number(r.match_cr), ticketCr: Number(r.ticket_cr), prizeCr: Number(r.prize_cr), xp: r.xp },
+        : { matchCr: Number(r.match_cr), ticketCr: Number(r.ticket_cr), prizeCr: Number(r.prize_cr), jerseyCr: Number(r.jersey_cr), sponsorCr: Number(r.sponsor_cr), xp: r.xp },
     };
   });
 }
@@ -698,7 +702,7 @@ async function highlightsView(db, userId, fixtureId) {
   if (!saved) throw new HttpError(404, 'NO_HIGHLIGHTS');
   const { dataHub, ...match } = report;
   const [home] = await rows(db, 'SELECT home_club_id FROM fixtures WHERE id=$1', [fixtureId]);
-  return { ...match, ground: await groundOf(db, home.home_club_id), framesPerSecond: config.highlights.framesPerSecond, clips: saved.clips };
+  return { ...match, ground: await groundOf(db, home.home_club_id, fixtureId), framesPerSecond: config.highlights.framesPerSecond, clips: saved.clips };
 }
 
 // The three lines on the Home competitions card

@@ -37,7 +37,7 @@ async function register(name) {
 const untouched = async () => ({
   table: await leagueTable(pool, leagueId),
   clubs: await q('SELECT id, club_balance_cash::text AS cr, fans FROM clubs WHERE id IN ($1,$2) ORDER BY id', [a.clubId, b.clubId]),
-  users: await q('SELECT id, level, current_xp FROM users WHERE id IN ($1,$2) ORDER BY id', [a.userId, b.userId]),
+  // the managers' XP and the players' experience do grow: tests/reputation.test.js checks those
   players: await q('SELECT id, morale::text AS morale, morale_date::text AS d FROM players WHERE club_id IN ($1,$2) ORDER BY id', [a.clubId, b.clubId]),
   partnerships: await q('SELECT count(*)::int AS n FROM club_player_partnerships WHERE club_id IN ($1,$2)', [a.clubId, b.clubId]),
   ledger: await q('SELECT count(*)::int AS n FROM cr_ledger WHERE club_id IN ($1,$2)', [a.clubId, b.clubId]),

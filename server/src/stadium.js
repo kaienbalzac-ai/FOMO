@@ -3,6 +3,8 @@ const crypto = require('node:crypto');
 const { config } = require('../../shared/rules');
 const { SKINS } = require('../../shared/stadiumSkins');
 const { transaction, HttpError } = require('./db');
+const { rankOf } = require('../../shared/reputation');
+const { loadStanding, gateOf } = require('./reputation');
 
 const SIDES = ['NORTH', 'SOUTH', 'EAST', 'WEST'];
 const ENDPOINT = '/stadium/upgrade';
@@ -94,14 +96,14 @@ async function stadiumStatus(db, userId, now) {
   });
   const capacity = stands.reduce((sum, stand) => sum + stand.capacity, 0);
   const division = config.pyramid.divisions.find((item) => item.id === club.current_division);
-  const fillRate = Math.min(1, config.ticketing.baseFillRate + Number(club.fans) * config.ticketing.extraFillPerFan);
-  const expectedAttendance = Math.round(capacity * fillRate);
+  const standing = await loadStanding(db, club.id), { fill: fillRate, attendance: expectedAttendance } = gateOf(standing);
 
   return {
     fans: Number(club.fans),
     cr: Number(club.cr),
     capacity,
     division: { id: division.id, name: division.name, ticketPriceCr: division.ticketCr },
+    reputation: standing.reputation, rank: rankOf(standing.reputation),
     ticketing: {
       fillRate,
       expectedAttendance,

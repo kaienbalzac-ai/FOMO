@@ -66,6 +66,21 @@ async function playerHistory(db, playerId, now) {
   };
 }
 
+// What each player of a club has done this season and won in his career: enough to give him a name
+async function titlesOf(db, clubId, now) {
+  const [season] = await rows(db, 'SELECT id FROM seasons WHERE starts_utc <= $1 ORDER BY starts_utc DESC LIMIT 1', [now.toISOString()]);
+  const found = new Map();
+  const get = (id) => { if (!found.has(id)) found.set(id, { season: null, awards: [] }); return found.get(id); };
+  if (season) {
+    for (const r of await rows(db,
+      `SELECT s.player_id, ${TOTALS} FROM player_match_stats s JOIN fixtures f ON f.id=s.fixture_id JOIN players p ON p.id=s.player_id
+        WHERE p.club_id=$1 AND f.season_id=$2 GROUP BY s.player_id`, [clubId, season.id])) get(r.player_id).season = withRating(r);
+  }
+  for (const r of await rows(db,
+    `SELECT a.player_id, a.award_name FROM player_awards a JOIN players p ON p.id=a.player_id WHERE p.club_id=$1 AND a.category='INDIVIDUAL'`, [clubId])) get(r.player_id).awards.push(r.award_name);
+  return found;
+}
+
 // id, how to read it, whether less is better, and the number it comes from
 const METRICS = [
   ['goals', false, (r) => r.goals], ['chances', false, (r) => r.chances], ['onTarget', false, (r) => r.on_target],
@@ -130,4 +145,4 @@ async function giveSeasonAwards(db, seasonId, leagueId, championId, now) {
   }
 }
 
-module.exports = { saveMatchStats, playerHistory, clubStats, giveSeasonAwards };
+module.exports = { titlesOf, saveMatchStats, playerHistory, clubStats, giveSeasonAwards };

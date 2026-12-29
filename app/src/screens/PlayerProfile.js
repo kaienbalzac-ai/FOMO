@@ -142,6 +142,7 @@ function Overview({ player, onSection, onContract }) {
         <Face id={player.id} size={68} ring={C.violet} />
         <View style={{ flex: 1, gap: 3 }}>
           <T style={{ fontSize: 17, fontWeight: '700' }} numberOfLines={1}>{player.name}</T>
+          {player.title ? <T style={{ fontSize: 13, fontWeight: '800', color: '#FACC15' }}>★ {player.title}</T> : null}
           <Muted>{flag(player.countryCode)} {player.age} years · {positionName(player.position)}</Muted>
           <Row style={{ gap: 10 }}>
             <T style={s.badge}>{player.personality.replace(/_/g, ' ')}</T>

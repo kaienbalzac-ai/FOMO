@@ -18,6 +18,7 @@ const MENU = [
   { id: 'recruitment', title: 'Recruitment', icon: '⌕' },
   { id: 'stats', title: 'Club Stats', icon: '▤' },
   { id: 'board', title: 'The Board', icon: '◈' },
+  { id: 'reputation', title: 'Reputation', icon: '✦' },
   { id: 'stadium', title: 'Stadium', icon: '⌂' },
   { id: 'room', title: 'Dressing Room', icon: '▥' },
   { id: 'news', title: 'Transfer News', icon: '⇄' },
@@ -53,6 +54,7 @@ export default function Home() {
   const unread = inbox.data?.unread ?? 0;
   const prep = useLoad('/preparation', 60000);
   const next = prep.data?.fixture;
+  const standing = useLoad('/club/reputation', 60000);
   const players = squad.data?.players ?? [];
   const selected = tactics.data?.inPossession?.starters?.length ?? 0;
   const idle = Math.max(0, players.length - selected);
@@ -66,7 +68,7 @@ export default function Home() {
         </View>
         <View style={s.clubText}>
           <T style={s.clubName} numberOfLines={1}>{me.data?.clubName ?? (me.data ? 'Club' : 'Loading club…')}</T>
-          <Muted>CLUB HUB</Muted>
+          <Muted>{standing.data ? `${standing.data.rank} club · ✦ ${standing.data.reputation} · ${num(standing.data.fans)} fans` : 'CLUB HUB'}</Muted>
         </View>
         <Pressable accessibilityRole="button" accessibilityLabel="Club settings" onPress={() => go('settings')} style={s.settings}>
           <T style={s.settingsGlyph}>⚙</T>
@@ -95,6 +97,7 @@ export default function Home() {
       <View style={s.grid}>
         {MENU.map((item) => {
           const detail = item.id === 'inbox' && inbox.data ? (unread ? `${unread} new ${unread === 1 ? 'message' : 'messages'}` : 'All read')
+            : item.id === 'reputation' && standing.data ? `${standing.data.reputation} of 100 · ${standing.data.rank}`
             : item.id === 'finance' && me.data
             ? `${num(me.data.cr)} CR available`
             : item.id === 'squad' && squad.data && tactics.data

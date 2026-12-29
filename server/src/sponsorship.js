@@ -3,12 +3,8 @@
 const { transaction, HttpError } = require('./db');
 const { creditClub, awardXp } = require('./progression');
 
-const SPONSORS = [
-  { id: 'northstar', name: 'Northstar Equipment', bonusCr: 2500, description: 'Football equipment partner' },
-  { id: 'crown', name: 'Crown Sportswear', bonusCr: 4000, description: 'Matchday kit partner' },
-  { id: 'union', name: 'Union Supporters Trust', bonusCr: 3000, description: 'Community football partner' },
-  { id: 'apex', name: 'Apex Athletics', bonusCr: 5500, description: 'Performance partner' },
-];
+const { SPONSORS, SLOTS, slotsFor } = require('../../shared/reputation');
+const { loadStanding } = require('./reputation');
 
 const MISSIONS = [
   { id: 'play_match_daily', frequency: 'DAILY', title: 'Play 1 match', target: 1, cashCr: 500, xp: 20, progress: 'matches' },
@@ -80,26 +76,30 @@ async function getSponsorship(db, userId, now = new Date()) {
   const claims = (await db.query(
     'SELECT mission_id, period_start FROM sponsorship_mission_claims WHERE user_id=$1', [userId])).rows;
   const slotById = new Map(slots.rows.map((slot) => [slot.slot, slot]));
-  const contractSlots = [1, 2].map((slot) => {
+  const { reputation } = await loadStanding(db, club.id);
+  const contractSlots = SLOTS.map((opensAt, i) => {
+    const slot = i + 1;
     const contract = slotById.get(slot);
     const sponsor = SPONSORS.find((item) => item.id === contract?.sponsorId);
-    return { slot, active: !!contract, sponsor: sponsor ?? null, activatedAt: contract?.activatedAt ?? null };
+    return { slot, opensAt, open: reputation >= opensAt, active: !!contract, sponsor: sponsor ?? null, activatedAt: contract?.activatedAt ?? null };
   });
   const missions = MISSIONS.map((mission) => {
     const start = periodStart(mission.frequency, now);
     const claimed = claims.some((item) => item.mission_id === mission.id && utcDate(new Date(item.period_start)) === start);
     return missionView(mission, progress, claimed, now);
   });
-  return { sponsors: SPONSORS, contracts: contractSlots, missions };
+  return { reputation, sponsors: SPONSORS.map((x) => ({ ...x, open: reputation >= x.reputation })), contracts: contractSlots, missions };
 }
 
 async function activateContract(pool, userId, { slot, sponsorId } = {}) {
-  if (![1, 2].includes(slot) || !SPONSORS.some((sponsor) => sponsor.id === sponsorId)) {
+  if (!Number.isInteger(slot) || slot < 1 || slot > SLOTS.length || !SPONSORS.some((sponsor) => sponsor.id === sponsorId)) {
     throw new HttpError(400, 'BAD_SPONSOR_CONTRACT');
   }
   return transaction(pool, async (db) => {
     const club = (await db.query('SELECT id FROM clubs WHERE user_id=$1 FOR UPDATE', [userId])).rows[0];
     if (!club) throw new HttpError(404, 'CLUB_NOT_FOUND');
+    const { reputation } = await loadStanding(db, club.id);
+    if (slot > slotsFor(reputation) || reputation < SPONSORS.find((item) => item.id === sponsorId).reputation) throw new HttpError(409, 'REPUTATION_TOO_LOW');
     const occupied = (await db.query(
       'SELECT 1 FROM sponsorship_contracts WHERE user_id=$1 AND (slot=$2 OR sponsor_id=$3)', [userId, slot, sponsorId])).rows[0];
     if (occupied) throw new HttpError(409, 'SPONSOR_SLOT_OCCUPIED');

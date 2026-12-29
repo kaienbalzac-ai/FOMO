@@ -1,0 +1,16 @@
+{
+  "note": "Invented names. Put a real partner here only with a signed agreement. `short` and `color` are what the boards at the pitch show.",
+  "slotsAtReputation": [0, 0, 20, 35, 55, 75],
+  "sponsors": [
+    { "id": "northstar", "name": "Northstar Equipment", "short": "NORTHSTAR", "color": "#2563EB", "reputation": 0, "bonusCr": 2500, "matchCr": 1500, "description": "Football equipment partner" },
+    { "id": "union", "name": "Union Supporters Trust", "short": "UNION TRUST", "color": "#B91C1C", "reputation": 0, "bonusCr": 3000, "matchCr": 1200, "description": "Community football partner" },
+    { "id": "crown", "name": "Crown Sportswear", "short": "CROWN", "color": "#A16207", "reputation": 0, "bonusCr": 4000, "matchCr": 1000, "description": "Matchday kit partner" },
+    { "id": "apex", "name": "Apex Athletics", "short": "APEX", "color": "#15803D", "reputation": 10, "bonusCr": 5500, "matchCr": 2500, "description": "Performance partner" },
+    { "id": "zestiro", "name": "Zestiro Drinks", "short": "ZESTIRO", "color": "#C2410C", "reputation": 20, "bonusCr": 20000, "matchCr": 6000, "description": "Refreshment partner" },
+    { "id": "quokko", "name": "Quokko Telecom", "short": "QUOKKO", "color": "#6D28D9", "reputation": 30, "bonusCr": 45000, "matchCr": 11000, "description": "Mobile network partner" },
+    { "id": "grandel", "name": "Grandel Bank", "short": "GRANDEL", "color": "#0F766E", "reputation": 40, "bonusCr": 90000, "matchCr": 18000, "description": "Banking partner" },
+    { "id": "velmora", "name": "Velmora Motors", "short": "VELMORA", "color": "#374151", "reputation": 55, "bonusCr": 180000, "matchCr": 32000, "description": "Car partner" },
+    { "id": "nimbara", "name": "Nimbara Air", "short": "NIMBARA AIR", "color": "#0369A1", "reputation": 70, "bonusCr": 350000, "matchCr": 55000, "description": "Airline and stadium partner" },
+    { "id": "kaplix", "name": "Kaplix Games", "short": "KAPLIX", "color": "#BE185D", "reputation": 85, "bonusCr": 600000, "matchCr": 85000, "description": "World partner" }
+  ]
+}

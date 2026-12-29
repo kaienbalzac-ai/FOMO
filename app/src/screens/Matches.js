@@ -190,7 +190,7 @@ function Friendlies() {
   ) : null);
   return (
     <>
-      <Muted>Friendlies pay no CR or XP and never affect your league, morale or missions.</Muted>
+      <Muted>Friendlies pay no CR. The first five a day give you XP, and your players gain experience in every one.</Muted>
       {adding ? <Challenge delay={delay} onDone={() => { setAdding(false); state.reload(); }} />
         : (
           <>

@@ -98,6 +98,13 @@ export default function MatchPrep({ fixtureId }) {
           <Button label="CHANGE TACTICS" kind="quiet" onPress={() => go('squad', { tab: 'tactics' })} />
         </>
       ) : !fixture.isBot && left > 0 ? <Muted>Your opponent is a real manager. Use this time to set your tactics: the match starts by itself.</Muted> : null}
+      {state.data.rivalry?.played ? (
+        <Card style={state.data.rivalry.derby && { borderColor: '#FACC15' }}>
+          <T style={{ fontWeight: '800', color: state.data.rivalry.derby ? '#FACC15' : C.white }}>{state.data.rivalry.derby ? '🔥 DERBY' : 'You have met before'}</T>
+          <T>{state.data.rivalry.won} won · {state.data.rivalry.drawn} drawn · {state.data.rivalry.lost} lost · goals {state.data.rivalry.goalsFor}-{state.data.rivalry.goalsAgainst}</T>
+          {state.data.rivalry.derby ? <Muted>{fixture.competition === 'FRIENDLY' ? 'Only pride is at stake in a friendly.' : 'Twice the new fans for both clubs, and extra reputation for the winner.'}</Muted> : null}
+        </Card>
+      ) : null}
       {state.data.weather ? <Card><Row><T style={{ fontSize: 24 }}>{state.data.weather.icon}</T><View style={{ flex: 1, gap: 2 }}><T style={{ fontWeight: '700' }}>{state.data.weather.name}</T><Muted>{state.data.weather.text}</Muted></View></Row></Card> : null}
       <Card style={{ gap: 14 }}>
         <Row>

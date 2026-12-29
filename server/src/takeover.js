@@ -31,7 +31,7 @@ async function takeOverBot(db, { userId, name, continent, now }) {
     [bot.id]);
   await releaseBotFriendlies(db, bot.id, now);
   await endBorrowed(db, bot.id, now);
-  await db.query('UPDATE clubs SET user_id=$2, name=$3, club_balance_cash=0, fans=0, board_confidence=50, managed_since_utc=$4 WHERE id=$1',
+  await db.query('UPDATE clubs SET user_id=$2, name=$3, club_balance_cash=0, fans=0, prestige=5, board_confidence=50, managed_since_utc=$4 WHERE id=$1',
     [bot.id, userId, name, now.toISOString()]);
   await db.query('UPDATE players SET morale=50, morale_date=NULL, suspended_matches=0, injured_until_utc=NULL WHERE club_id=$1', [bot.id]);
   const squad = await db.query('SELECT 1 FROM players WHERE club_id=$1 LIMIT 1', [bot.id]);

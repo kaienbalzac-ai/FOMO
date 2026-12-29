@@ -88,6 +88,7 @@ function List({ players, onSaved }) {
             <Face id={p.id} size={46} />
             <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
               <T numberOfLines={1} style={s.playerName}>{p.name}</T>
+              {p.title ? <T numberOfLines={1} style={{ fontSize: 11, fontWeight: '700', color: '#FACC15' }}>★ {p.title}</T> : null}
               <Muted>{p.age} · {flag(p.countryCode)} · {positionName(p.position)}</Muted>
             </View>
             <View style={[s.statusBadge, p.squadStatus === 'FIRST_ELEVEN' && s.statusFirst]}>

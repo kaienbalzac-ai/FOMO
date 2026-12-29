@@ -6,6 +6,7 @@ const { RULES, chemistryScore, hintsShown, opponentHints, readiness, reportQuali
 const { loadClubTactics, loadTacticalContext } = require('./tactics');
 const { RULES: ENERGY } = require('../../shared/energy');
 const { talentTotals } = require('./talents');
+const { headToHead } = require('./rivals');
 const { WEATHER, weatherOf } = require('../../shared/weather');
 
 const tierOf = (staffContext) => staffContext.staffContributions.performanceAnalystScout.tier;
@@ -79,6 +80,7 @@ async function preparationView(db, userId, now, fixtureId = null) {
   const shown = found ? hintsShown(tier, (await talentTotals(db, f.club_id)).extraHints, found.hints.length) : 0;
   return {
     fixture: { id: String(f.id), competition: f.competition, kickoffUtc: f.kickoff_utc.toISOString(), home: f.home, opponent: f.opponent_name, isBot: f.bot, friendlyId: f.friendly_id === null ? null : String(f.friendly_id) },
+    rivalry: f.bot ? null : await headToHead(db, f.club_id, f.opponent_id),
     weather: (({ name, icon, text }) => ({ name, icon, text }))(WEATHER[weatherOf(f.id)]),
     readiness: ready,
     lineupReady: !!mine,

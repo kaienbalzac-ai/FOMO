@@ -49,8 +49,8 @@ test('stadium overview requires auth and returns ticketing, capacity, and all st
   assert.strictEqual(response.body.stands.length, 4);
   assert.deepStrictEqual(response.body.stands.map((stand) => [stand.side, stand.capacity, stand.nextUpgrade.costCr]),
     ['NORTH', 'SOUTH', 'EAST', 'WEST'].map((side) => [side, 1250, 500000]));
-  assert.strictEqual(response.body.ticketing.expectedAttendance, 3000);
-  assert.strictEqual(response.body.ticketing.estimatedRevenueCr, 45000);
+  assert.strictEqual(response.body.ticketing.expectedAttendance, 3500);
+  assert.strictEqual(response.body.ticketing.estimatedRevenueCr, 52500);
   assert.deepStrictEqual(response.body.stands.map((stand) => stand.perk[0].percent), [2, 5, 6, 6]);
 });
 

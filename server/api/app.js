@@ -18,6 +18,8 @@ const stadium = require('../src/stadium');
 const finance = require('../src/finance');
 const sponsorship = require('../src/sponsorship');
 const friendlies = require('../src/friendlies');
+const { reputationView } = require('../src/reputation');
+const { rivalsView } = require('../src/rivals');
 const { chooseSkin } = require('../src/skins');
 const views = require('../src/views');
 const numbers = require('../src/numbers');
@@ -154,6 +156,8 @@ function createApp({ pool, now = () => new Date(), discordSecret = process.env.D
     if (path === 'GET /stadium') {
       return { status: 200, body: await stadium.getStadium(pool, me.userId, at) };
     }
+    if (path === 'GET /club/reputation') return { status: 200, body: await reputationView(pool, me.userId) };
+    if (path === 'GET /club/rivals') return { status: 200, body: await rivalsView(pool, me.userId) };
     if (path === 'PUT /stadium/skin') return { status: 200, body: await chooseSkin(pool, me.userId, parse(raw)) };
     if (path === 'GET /finance') {
       return { status: 200, body: await finance.getFinance(pool, me.userId, at) };

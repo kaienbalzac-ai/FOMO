@@ -1,17 +1,14 @@
 'use strict';
-// What the stadium looks like on match day: the level of each stand and how full it is.
-const { config } = require('../../shared/rules');
-const { gate } = require('./rewards');
+// What the stadium looks like on match day: its stands, its look, how full it is, and the sponsors on the boards.
+const { loadStanding, gateOf, activeSponsors } = require('./reputation');
 
-const SIDES = ['NORTH', 'SOUTH', 'EAST', 'WEST'];
-
-async function groundOf(db, clubId) {
-  const [club] = (await db.query('SELECT id, user_id, fans, current_division, stadium_skin FROM clubs WHERE id=$1', [clubId])).rows;
-  const { rows } = club.user_id ? await db.query('SELECT side, level, capacity FROM stadium_stands WHERE user_id=$1', [club.user_id]) : { rows: [] };
-  const levels = Object.fromEntries(SIDES.map((side) => [side, Number(rows.find((r) => r.side === side)?.level ?? 1)])); // bots have the starter stadium
-  const capacity = rows.reduce((n, r) => n + Number(r.capacity), 0) || config.stadium.levels[0].capacity;
-  const { attendance } = await gate(db, club);
-  return { levels, capacity, attendance, skin: club.stadium_skin };
+async function groundOf(db, clubId, fixtureId = null) {
+  const standing = await loadStanding(db, clubId);
+  const [{ stadium_skin: skin }] = (await db.query('SELECT stadium_skin FROM clubs WHERE id=$1', [clubId])).rows;
+  const ads = (await activeSponsors(db, standing.user_id)).map((s) => ({ text: s.short, color: s.color }));
+  // One name alone would fill every board, so the game's own keeps it company
+  if (ads.length && ads.length < 3) ads.push({ text: 'FOMO', color: '#18181B' });
+  return { levels: standing.level, capacity: standing.capacity, attendance: gateOf(standing, fixtureId).attendance, skin, ads };
 }
 
 module.exports = { groundOf };

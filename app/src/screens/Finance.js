@@ -10,6 +10,8 @@ const LABELS = {
   STARTER_KIT: 'Club starter funds',
   MATCH_RESULT: 'Match reward',
   TICKETS: 'Ticket income',
+  JERSEYS: 'Jersey sales',
+  SPONSOR_MATCH: 'Sponsors, per match',
   CUP_PRIZE: 'Cup prize',
   ULC_PRIZE: 'Tournament prize',
   DAILY_TRACK: 'Daily mission reward',

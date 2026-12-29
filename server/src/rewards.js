@@ -3,16 +3,11 @@
 const { config } = require('../../shared/rules');
 const { creditClub, awardXp } = require('./progression');
 const { cupDay } = require('./schedule');
+const { fansGained } = require('../../shared/reputation');
+const { loadStanding, gateOf, jerseysOf, activeSponsors, perk, addPrestige } = require('./reputation');
+const { headToHead } = require('./rivals');
 
-const ticketPrice = (divisionId) => config.pyramid.divisions.find((d) => d.id === divisionId).ticketCr;
-
-async function gate(db, club) {
-  const { rows } = await db.query('SELECT COALESCE(SUM(capacity),0)::int AS capacity FROM stadium_stands WHERE user_id=$1', [club.user_id]);
-  const capacity = rows[0].capacity || config.stadium.levels[0].capacity; // bot clubs have the starter stadium
-  const t = config.ticketing;
-  const attendance = Math.round(capacity * Math.min(1, t.baseFillRate + Number(club.fans) * t.extraFillPerFan));
-  return { attendance, cr: attendance * ticketPrice(club.current_division) };
-}
+const PRESTIGE = config.reputation.prestige;
 
 async function cupStage(db, f) {
   const n = (await db.query('SELECT count(*)::int AS n FROM league_entries WHERE season_id=$1 AND continent=$2',
@@ -26,10 +21,12 @@ async function payRewards(db, f, result) {
   const sides = { home: f.home_club_id, away: f.away_club_id };
   const clubs = {};
   for (const [side, id] of Object.entries(sides)) {
-    clubs[side] = (await db.query('SELECT id, user_id, fans, current_division FROM clubs WHERE id=$1', [id])).rows[0];
+    clubs[side] = await loadStanding(db, id);
   }
   const stage = f.competition === 'LOC_CUP' ? await cupStage(db, f) : null;
-  const homeGate = await gate(db, clubs.home);
+  const homeGate = gateOf(clubs.home, f.id);
+  // A derby is two real managers who have met before, this match not counted
+  const derby = clubs.home.user_id && clubs.away.user_id ? (await headToHead(db, clubs.home.id, clubs.away.id)).derby : false;
 
   for (const [side, club] of Object.entries(clubs)) {
     if (!club.user_id) continue;
@@ -56,14 +53,39 @@ async function payRewards(db, f, result) {
       }
     }
     const attendance = ticketCr ? homeGate.attendance : 0;
+    const jerseyCr = jerseysOf(club, f.id, attendance);
+    const sponsorCr = Math.round((await activeSponsors(db, club.user_id)).reduce((t, x) => t + x.matchCr, 0) * (1 + perk(club, 'WEST', 'SPONSOR') / 100));
+    const fans = fansGained(club.reputation, outcome, perk(club, 'SOUTH', 'FAN_GAIN'), derby);
+    const cup = f.competition === 'LOC_CUP', ulc = f.competition === 'ULC', final = stage === 'final' || f.stage === 'FINAL';
+    await addPrestige(db, club.id, outcome === 'win'
+      ? (cup ? PRESTIGE.cupWin : ulc ? PRESTIGE.ulcWin : PRESTIGE.win) + (final && cup ? PRESTIGE.cupTitle : final && ulc ? PRESTIGE.ulcTitle : 0) + (derby ? PRESTIGE.derbyWin : 0)
+      : PRESTIGE[outcome]);
     await db.query(
-      `INSERT INTO match_rewards(fixture_id, club_id, match_cr, ticket_cr, prize_cr, xp, attendance)
-       VALUES ($1,$2,$3,$4,$5,$6,$7)`, [f.id, club.id, matchCr, ticketCr, prizeCr, xp, attendance]);
+      `INSERT INTO match_rewards(fixture_id, club_id, match_cr, ticket_cr, prize_cr, xp, attendance, jersey_cr, sponsor_cr, fans_gained)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`, [f.id, club.id, matchCr, ticketCr, prizeCr, xp, attendance, jerseyCr, sponsorCr, fans]);
     await creditClub(db, club.user_id, matchCr, 'MATCH_RESULT');
     await creditClub(db, club.user_id, ticketCr, 'TICKETS');
     await creditClub(db, club.user_id, prizeCr, f.competition === 'ULC' ? 'ULC_PRIZE' : 'CUP_PRIZE');
+    await creditClub(db, club.user_id, jerseyCr, 'JERSEYS', fans);
+    await creditClub(db, club.user_id, sponsorCr, 'SPONSOR_MATCH');
     if (xp) await awardXp(db, club.user_id, xp, 'MATCH');
   }
 }
 
-module.exports = { payRewards, cupStage, gate };
+// A friendly brings no money and no fans: only XP for the manager, a few times a day, and experience for the players
+async function payFriendly(db, clubs, result, now) {
+  const day = now.toISOString().slice(0, 10);
+  const played = (result.dataHub?.players ?? []).filter((p) => p.minutesPlayed > 0);
+  for (const [side, club] of Object.entries(clubs)) {
+    if (!club.user_id) continue;
+    await db.query('UPDATE players SET experience=experience+$2 WHERE id = ANY($1::uuid[])',
+      [played.filter((p) => p.side === side).map((p) => p.playerId), config.friendlies.playerExperience]);
+    const [{ n }] = (await db.query("SELECT count(*)::int AS n FROM friendly_xp WHERE user_id=$1 AND day=$2", [club.user_id, day])).rows;
+    if (n >= config.friendlies.paidPerDay) continue;
+    const xp = config.xp.match[!result.winner ? 'friendlyDraw' : result.winner === side ? 'friendlyWin' : 'friendlyLoss'];
+    await db.query('INSERT INTO friendly_xp(user_id, day, n) VALUES ($1,$2,$3)', [club.user_id, day, n + 1]);
+    await awardXp(db, club.user_id, xp, 'FRIENDLY');
+  }
+}
+
+module.exports = { payRewards, payFriendly, cupStage };

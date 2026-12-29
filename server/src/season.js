@@ -8,6 +8,7 @@ const { createSeason, scheduleLeagues, drawCupRound, insertFixture, kickoff } = 
 const { drawUlc, advanceUlc } = require('./ulc');
 const { ensureAllGoals, settleGoals } = require('./board');
 const { post } = require('./inbox');
+const { addPrestige } = require('./reputation');
 const { endSeasonLoans } = require('./loans');
 const { holdAwardsNight } = require('./honours');
 const { giveSeasonAwards } = require('./stats');
@@ -122,6 +123,8 @@ function settleSeason(pool, seasonId, now) {
           `INSERT INTO season_results(season_id, club_id, rank, division_from, division_to, prize_cr, matches_managed)
            VALUES ($1,$2,$3,$4,$5,$6,$7)`, [seasonId, row.club_id, rank, league.division, to, prize, club.user_id ? managed : 0]);
         await db.query('UPDATE clubs SET current_division=$2 WHERE id=$1', [row.club_id, to]);
+        const tiers = [league.division, to].map((id) => DIVISIONS.findIndex((d) => d.id === id)), { champion, promoted, relegated } = config.reputation.prestige;
+        await addPrestige(db, row.club_id, (rank === 1 ? champion : 0) + (tiers[1] < tiers[0] ? promoted : tiers[1] > tiers[0] ? relegated : 0));
         if (prize) await creditClub(db, club.user_id, prize, 'RANK_PRIZE');
         if (!club.user_id) continue;
         const board = await settleGoals(db, { userId: club.user_id, clubId: row.club_id, league, seasonId, rank });

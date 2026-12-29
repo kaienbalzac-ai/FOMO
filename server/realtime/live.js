@@ -126,7 +126,7 @@ function createLive({ pool, lobbySeconds = config.live.lobbySeconds, introSecond
       });
       if (saved) {
         const rewards = (await pool.query(
-          `SELECT c.id AS club_id, r.match_cr, r.ticket_cr, r.prize_cr, r.xp, r.attendance
+          `SELECT c.id AS club_id, r.match_cr, r.ticket_cr, r.prize_cr, r.jersey_cr, r.sponsor_cr, r.fans_gained, r.xp, r.attendance
              FROM match_rewards r JOIN clubs c ON c.id=r.club_id WHERE r.fixture_id=$1`, [id])).rows;
         for (const [conn, side] of m.viewers) {
           const clubId = side === 'home' ? m.fixture.home_club_id : side === 'away' ? m.fixture.away_club_id : null;
@@ -284,7 +284,7 @@ function createLive({ pool, lobbySeconds = config.live.lobbySeconds, introSecond
       return conn.send({
         type: 'JOINED', lobby: lobbyOf(m), fixtureId: String(m.fixture.id), yourSide: side,
         clubs: { home: clubName(m.fixture.home_club_id), away: clubName(m.fixture.away_club_id) }, songs: { home: homeSong, away: awaySong },
-        ground: await groundOf(pool, m.fixture.home_club_id), weather: m.setup.weather ?? 'CLEAR', shape: side ? m.engine.shape(side) : null,
+        ground: await groundOf(pool, m.fixture.home_club_id, m.fixture.id), weather: m.setup.weather ?? 'CLEAR', shape: side ? m.engine.shape(side) : null,
         lineups: { home: names(m.setup.home), away: names(m.setup.away) },
         score: m.score, frame: m.frame, dataHub: m.dataHub ?? m.engine.dataHub(),
         events: m.public.filter((e) => visibleTo(e, side)),

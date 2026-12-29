@@ -1,11 +1,11 @@
 import { useState } from 'react';
-import { Modal, Pressable, View } from 'react-native';
+import { Modal, Pressable, ScrollView, View } from 'react-native';
 import { useApp, useLoad } from '../context';
 import { errorText, num } from '../format';
 import { C } from '../theme';
 import { Button, Card, Muted, Row, Screen, T, Title, Waiting } from '../ui';
 
-function SponsorPicker({ visible, sponsors, onClose, onChoose, busy }) {
+function SponsorPicker({ visible, sponsors, reputation, onClose, onChoose, busy }) {
   return (
     <Modal transparent visible={visible} animationType="fade" onRequestClose={onClose}>
       <Pressable onPress={onClose} style={{ flex: 1, justifyContent: 'center', padding: 18, backgroundColor: 'rgba(0,0,0,0.78)' }}>
@@ -15,14 +15,14 @@ function SponsorPicker({ visible, sponsors, onClose, onChoose, busy }) {
               <T style={{ fontSize: 18, fontWeight: '700' }}>Choose a sponsor</T>
               <Pressable accessibilityRole="button" accessibilityLabel="Close" onPress={onClose}><T style={{ color: C.lime, fontSize: 24 }}>×</T></Pressable>
             </Row>
-            {sponsors.map((sponsor) => (
-              <Card key={sponsor.id}>
+            <ScrollView style={{ maxHeight: 460 }} contentContainerStyle={{ gap: 8 }}>{sponsors.map((sponsor) => (
+              <Card key={sponsor.id} style={{ borderLeftWidth: 4, borderLeftColor: sponsor.color }}>
                 <T style={{ fontWeight: '700' }}>{sponsor.name}</T>
-                <Muted>{sponsor.description}</Muted>
+                <Muted>{sponsor.description} · {num(sponsor.matchCr)} CR every match</Muted>
                 <Button label={`${busy ? 'ACTIVATING…' : `ACTIVATE · +${num(sponsor.bonusCr)} CR`}`}
-                  disabled={busy} onPress={() => onChoose(sponsor)} />
+                  disabled={busy || !sponsor.open} reason={sponsor.open ? null : `Needs reputation ${sponsor.reputation}. You have ${reputation}.`} onPress={() => onChoose(sponsor)} />
               </Card>
-            ))}
+            ))}</ScrollView>
           </Card>
         </Pressable>
       </Pressable>
@@ -64,20 +64,22 @@ export default function Sponsorship() {
   };
 
   if (!sponsorship.data) return <Screen><Waiting {...sponsorship} /></Screen>;
-  const { contracts, sponsors, missions } = sponsorship.data;
+  const { contracts, sponsors, missions, reputation } = sponsorship.data;
+  const taken = new Set(contracts.map((x) => x.sponsor?.id));
   return (
     <Screen>
       <Title>Contracts</Title>
-      <Row style={{ alignItems: 'stretch' }}>
+      <Muted>Reputation {reputation}. A better known club gets more places and richer sponsors. Their names go on the boards around your pitch from stadium level 2.</Muted>
+      <Row style={{ alignItems: 'stretch', flexWrap: 'wrap' }}>
         {contracts.map((contract) => (
-          <Card key={contract.slot} style={{ flex: 1, minHeight: 116, justifyContent: 'space-between' }}>
+          <Card key={contract.slot} style={[{ flexGrow: 1, flexBasis: '45%', minHeight: 116, justifyContent: 'space-between' }, contract.sponsor && { borderColor: contract.sponsor.color }]}>
             <Muted>SPONSOR SLOT {contract.slot}</Muted>
             {contract.active ? (
               <>
                 <T style={{ fontWeight: '700' }} numberOfLines={2}>{contract.sponsor.name}</T>
-                <Muted>Signing bonus received</Muted>
+                <Muted>{num(contract.sponsor.matchCr)} CR every match</Muted>
               </>
-            ) : (
+            ) : !contract.open ? <Muted>🔒 Opens at reputation {contract.opensAt}</Muted> : (
               <>
                 <Muted>Empty slot</Muted>
                 <Button label="CHOOSE" onPress={() => setSlot(contract.slot)} />
@@ -108,7 +110,7 @@ export default function Sponsorship() {
           </Card>
         );
       })}
-      <SponsorPicker visible={slot !== null} sponsors={sponsors} busy={busy}
+      <SponsorPicker visible={slot !== null} reputation={reputation} sponsors={sponsors.filter((x) => !taken.has(x.id))} busy={busy}
         onClose={() => setSlot(null)} onChoose={activate} />
     </Screen>
   );

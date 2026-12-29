@@ -149,13 +149,15 @@ test('restart mid-match: the match is rebuilt from the log, finishes once and pa
   const diff = m.home_goals - m.away_goals;
   for (const [user, sign, isHome] of [[home, 1, true], [away, -1, false]]) {
     const outcome = diff * sign > 0 ? 'win' : diff * sign < 0 ? 'loss' : 'draw';
-    const [r] = await q('SELECT match_cr::int AS match_cr, ticket_cr::int AS ticket_cr, xp FROM match_rewards WHERE fixture_id=$1 AND club_id=$2', [id, user.clubId]);
+    const [{ jersey, sponsor, ticket_cr: tickets, ...r }] = await q('SELECT match_cr::int AS match_cr, ticket_cr::int AS ticket_cr, jersey_cr::int AS jersey, sponsor_cr::int AS sponsor, xp FROM match_rewards WHERE fixture_id=$1 AND club_id=$2', [id, user.clubId]);
     assert.deepStrictEqual(r, {
-      match_cr: config.pyramid.divisions.at(-1).matchCr[outcome], ticket_cr: isHome ? 3000 * 15 : 0,
+      match_cr: config.pyramid.divisions.at(-1).matchCr[outcome],
       xp: { win: 250, draw: 150, loss: 80 }[outcome],
     });
+    // About 70% of 5,000 seats at 15 CR, a little different every match
+    if (isHome) assert.ok(tickets > 3300 * 15 && tickets < 3700 * 15); else assert.strictEqual(tickets, 0);
     const [u] = await q(`SELECT u.current_xp + (u.level-1)*250 AS xp, c.club_balance_cash::int AS cr FROM users u JOIN clubs c ON c.user_id=u.id WHERE u.id=$1`, [user.userId]);
-    assert.deepStrictEqual(u, { xp: r.xp, cr: 1000000 + r.match_cr + r.ticket_cr });
+    assert.deepStrictEqual(u, { xp: r.xp, cr: 1000000 + r.match_cr + tickets + jersey + sponsor });
   }
 });
 
@@ -166,7 +168,9 @@ test('LoC final pays prizes, shares the gate and has a winner', async () => {
   const cup = await fixture('LOC_CUP', home.clubId, away.clubId, 26, new Date('2028-01-26T22:30:00Z'));
   assert.deepStrictEqual((await runDue(pool, new Date('2028-01-27T00:00:00Z'))).failed, []);
   const rows = await q('SELECT prize_cr::int AS prize, ticket_cr::int AS tickets, xp FROM match_rewards WHERE fixture_id=$1 ORDER BY prize_cr', [cup]);
-  assert.deepStrictEqual(rows, [{ prize: 1500000, tickets: 22500, xp: 300 }, { prize: 3000000, tickets: 22500, xp: 300 }]);
+  assert.deepStrictEqual(rows.map((r) => [r.prize, r.xp]), [[1500000, 300], [3000000, 300]]);
+  assert.strictEqual(rows[0].tickets, rows[1].tickets);
+  assert.ok(rows[0].tickets > 20000);
 });
 
 test('during a VAR check the verdict is not sent to viewers', async () => {

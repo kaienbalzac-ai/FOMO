@@ -39,7 +39,7 @@ async function build(db, fixtureId) {
     { id: p.id, name: p.name, position: p.position, starter: i < team.starters.length, number: numbers.get(p.id) ?? null }));
   return {
     ...buildReplay(m.setup, inputs), fixtureId: String(fixtureId), clubIds: { home: f.h, away: f.a }, clubs: { home: f.home, away: f.away },
-    songs: { home, away }, ground: await groundOf(db, f.h), weather: m.setup.weather ?? 'CLEAR', lineups: { home: names(m.setup.home), away: names(m.setup.away) },
+    songs: { home, away }, ground: await groundOf(db, f.h, fixtureId), weather: m.setup.weather ?? 'CLEAR', lineups: { home: names(m.setup.home), away: names(m.setup.away) },
   };
 }
 

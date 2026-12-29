@@ -270,7 +270,8 @@ function FullTime({ state, fixtureId }) {
     <View style={s.result}>
       <Title>Full time</Title>
       {p ? <T>Penalties {p.home} - {p.away}</T> : null}
-      {r ? <T>+{num(r.xp)} XP · +{num(Number(r.match_cr) + Number(r.ticket_cr) + Number(r.prize_cr))} CR</T> : null}
+      {r ? <T>+{num(r.xp)} XP · +{num(['match_cr', 'ticket_cr', 'prize_cr', 'jersey_cr', 'sponsor_cr'].reduce((t, k) => t + Number(r[k]), 0))} CR · +{num(r.fans_gained)} fans</T> : null}
+      {r && (Number(r.jersey_cr) || Number(r.sponsor_cr)) ? <Muted>Jerseys {num(r.jersey_cr)} CR · Sponsors {num(r.sponsor_cr)} CR</Muted> : null}
       {r && Number(r.ticket_cr) > 0 ? <Muted>Tickets {num(r.ticket_cr)} CR from {num(r.attendance)} fans</Muted> : null}
       {state.side ? <Button label="WATCH HIGHLIGHTS" onPress={() => setWatching(true)} /> : null}
       {watching ? <Highlights fixtureId={fixtureId} onClose={() => setWatching(false)} /> : null}

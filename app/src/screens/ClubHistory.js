@@ -11,6 +11,7 @@ const COLUMN = 58;
 
 export default function ClubHistory() {
   const history = useLoad('/club/history');
+  const rivals = useLoad('/club/rivals');
   if (!history.data) return <Screen><Waiting {...history} /></Screen>;
   const { seasons, totals, awards } = history.data;
   const none = !totals.league && !totals.cup && !totals.ulc;
@@ -50,6 +51,10 @@ export default function ClubHistory() {
           </ScrollView>
         </Row>
       ) : <Empty>Your first season has not started yet.</Empty>}
+      <Muted>RIVALS</Muted>
+      {rivals.data?.rivals.length ? rivals.data.rivals.map((r) => (
+        <Card key={r.clubId} style={[{ padding: 10 }, r.derby && { borderColor: '#FACC15' }]}><Row><View style={{ flex: 1, gap: 2 }}><T style={{ fontWeight: '700' }}>{r.derby ? '🔥 ' : ''}{r.name}</T><Muted>{r.played} {r.played === 1 ? 'match' : 'matches'} · goals {r.goalsFor}-{r.goalsAgainst}</Muted></View><T style={{ fontWeight: '800', color: r.won > r.lost ? C.lime : r.won < r.lost ? C.redSoft : C.white }}>{r.won}W {r.drawn}D {r.lost}L</T></Row></Card>
+      )) : <Empty>Play another real manager to start a rivalry. After {rivals.data?.derbyAfter ?? 3} matches it is a derby.</Empty>}
       <Muted>AWARDS WON BY YOUR PLAYERS</Muted>
       {awards.length ? awards.map((a, i) => (
         <Card key={i} style={{ padding: 10 }}><Row><Face id={a.playerId} size={40} /><View style={{ flex: 1 }}><T style={{ fontWeight: '700' }}>{a.player}</T><Muted>{a.award}</Muted></View><Muted>{a.season}</Muted></Row></Card>

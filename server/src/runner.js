@@ -7,7 +7,7 @@ const { applyResult, dailyDrift } = require('../../engine/morale');
 const { transaction } = require('./db');
 const { drawCupRound } = require('./schedule');
 const { advanceUlc } = require('./ulc');
-const { payRewards } = require('./rewards');
+const { payRewards, payFriendly } = require('./rewards');
 const {
   definitions: tacticsConfig, style: getStyle, styleFit, defaultInstructions, normalizeInstructions,
   assessTactics, resolvePlayerTactics,
@@ -219,7 +219,7 @@ async function postResult(db, f, clubs, managers, setup, result, started) {
     const other = side === 'home' ? 'away' : 'home';
     const best = (result.dataHub?.players ?? []).filter((p) => p.side === side && typeof p.rating === 'number')
       .sort((x, y) => y.rating - x.rating || y.goals - x.goals)[0];
-    const reward = (await db.query('SELECT match_cr + ticket_cr + prize_cr AS cr FROM match_rewards WHERE fixture_id=$1 AND club_id=$2', [f.id, me.id])).rows[0];
+    const reward = (await db.query('SELECT match_cr + ticket_cr + prize_cr + jersey_cr + sponsor_cr AS cr FROM match_rewards WHERE fixture_id=$1 AND club_id=$2', [f.id, me.id])).rows[0];
     await post(db, me.user_id, 'MATCH', `match:${f.id}`, {
       fixtureId: String(f.id), competition: f.competition, opponent: foe.name, home: side === 'home',
       goalsFor: result.score[side], goalsAgainst: result.score[other], outcome: !result.winner ? 'D' : result.winner === side ? 'W' : 'L',
@@ -292,6 +292,8 @@ async function finishFixture(db, f, setup, result) {
   }
   await keepFinal(db, f);
   if (friendly) {
+    const inCharge = (id) => managers.find((c) => c.id === id);
+    await payFriendly(db, { home: inCharge(clubs.home), away: inCharge(clubs.away) }, result, f.kickoff_utc);
     await postResult(db, f, clubs, managers, setup, result, started);
     await db.query("UPDATE friendly_challenges SET status='COMPLETED', updated_at_utc=$2 WHERE fixture_id=$1", [f.id, f.kickoff_utc.toISOString()]);
     await db.query("UPDATE fixtures SET status='FINISHED' WHERE id=$1", [f.id]);

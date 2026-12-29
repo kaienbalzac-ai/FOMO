@@ -24,6 +24,7 @@ import Competitions from './screens/Competitions';
 import Live from './screens/Live';
 import MatchPrep from './screens/MatchPrep';
 import Replay from './screens/Replay';
+import Reputation from './screens/Reputation';
 import ClubStats from './screens/ClubStats';
 import Inbox from './screens/Inbox';
 import Board from './screens/Board';
@@ -49,6 +50,7 @@ const SCREEN_TITLES = {
   inbox: 'Inbox',
   board: 'The Board',
   finance: 'Finance',
+  reputation: 'Reputation',
   sponsorship: 'Sponsorship',
   manual: 'Manual',
   room: 'Dressing Room',
@@ -137,6 +139,7 @@ export default function App() {
   else if (route.name === 'recruitment') screen = <Recruitment position={route.position} section={route.section} />;
   else if (route.name === 'stats') screen = <ClubStats />;
   else if (route.name === 'settings') screen = <Settings />;
+  else if (route.name === 'reputation') screen = <Reputation />;
   else if (route.name === 'finance') screen = <Finance />;
   else if (route.name === 'sponsorship') screen = <Sponsorship />;
   else if (route.name === 'inbox') screen = <Inbox />;

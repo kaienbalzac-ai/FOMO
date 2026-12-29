@@ -62,7 +62,7 @@ function StandCard({ stand, now, busy, cr, wageCr, onUpgrade }) {
 }
 
 export default function Stadium() {
-  const { api, notify } = useApp();
+  const { api, go, notify } = useApp();
   const stadium = useLoad('/stadium', 15000);
   const finance = useLoad('/finance');
   const now = useNow();
@@ -132,7 +132,8 @@ export default function Stadium() {
           </View>
         </Row>
         <Muted>{division.name} · {num(division.ticketPriceCr)} CR per ticket</Muted>
-        <Muted>At current fill: {num(ticketing.expectedAttendance)} attendance · about {num(ticketing.estimatedRevenueCr)} CR per home match</Muted>
+        <Muted>Reputation {stadium.data.reputation} · {stadium.data.rank}. Expect about {num(ticketing.expectedAttendance)} people ({Math.round(ticketing.fillRate * 100)}% full) and {num(ticketing.estimatedRevenueCr)} CR from tickets at home.</Muted>
+        <Button label="HOW TO FILL IT" kind="quiet" onPress={() => go('reputation')} />
       </Card>
       <Title>Stands</Title>
       {stands.map((stand) => (

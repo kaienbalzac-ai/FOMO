@@ -70,6 +70,7 @@ const ERRORS = {
   REPLAY_GONE: 'This replay is no longer available. Full replays last until the next season, and only finals are kept.',
   MATCH_NOT_FINISHED: 'This match is not over yet.',
   MATCH_NOT_FOUND: 'This match cannot be watched.',
+  REPUTATION_TOO_LOW: 'Your club is not well known enough yet. Raise your reputation first.',
   BAD_SKIN: 'Choose a stadium look from the list.',
   BAD_NUMBER: 'Choose a number from 1 to 99.',
   BAD_FILTER: 'Choose a competition from the list.',
