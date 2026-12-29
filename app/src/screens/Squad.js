@@ -5,6 +5,7 @@ import { errorText, num } from '../format';
 import { CELLS, FIT_COLOR, fitTag, movePlayer, nearestCell, placeOf, rankReplacements, shapeWarnings, toGrid } from '../lineupHelp';
 import { C } from '../theme';
 import { Button, Card, Muted, Row, Screen, T, Tabs, Title, Waiting } from '../ui';
+import Face from './Face';
 import { autoPickDualLineup, formation, normalizeInstructions, playerInstructions, readyShapes, teamInstructionCount } from '../../../shared/tactics';
 import { taskImpact } from '../../../shared/playerTasks';
 import PlayerProfile, { flag, positionName } from './PlayerProfile';
@@ -84,7 +85,7 @@ function List({ players, onSaved }) {
       {shown.map((p) => (
         <Pressable key={p.id} accessibilityRole="button" onPress={() => setOpenPlayerId(p.id)}>
           <Card style={s.squadPlayerCard}>
-            <View style={s.squadPlayerAvatar}><T style={s.avatarText}>{p.name.split(' ').map((part) => part[0]).slice(0, 2).join('')}</T></View>
+            <Face id={p.id} size={46} />
             <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
               <T numberOfLines={1} style={s.playerName}>{p.name}</T>
               <Muted>{p.age} · {flag(p.countryCode)} · {positionName(p.position)}</Muted>
@@ -177,6 +178,7 @@ function TaskModal({ visible, players, onClose, onStart }) {
               return (
                 <Pressable key={player.id} accessibilityRole="checkbox" accessibilityState={{ checked: active, disabled: unavailable }}
                   disabled={unavailable} onPress={() => toggle(player.id)} style={[s.taskPlayerRow, active && s.taskPlayerSelected]}>
+                  <Face id={player.id} size={34} style={{ marginRight: 8 }} />
                   <View style={{ flex: 1 }}>
                     <T>{player.name}</T>
                     <Muted>{positionName(player.position)} · ⚡ {Math.round(player.energy)}%</Muted>
@@ -1108,8 +1110,6 @@ const s = StyleSheet.create({
   meterTrack: { height: 7, borderRadius: 4, overflow: 'hidden', backgroundColor: C.border },
   meterFill: { height: '100%', borderRadius: 4, backgroundColor: C.lime },
   squadPlayerCard: { minHeight: 68, flexDirection: 'row', alignItems: 'center', padding: 9, gap: 8 },
-  squadPlayerAvatar: { width: 38, height: 38, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: C.black, borderWidth: 1, borderColor: C.violet },
-  avatarText: { color: C.lime, fontSize: 12, fontWeight: '700' },
   playerName: { color: C.white, fontSize: 14, fontWeight: '700' },
   statusBadge: { borderRadius: 999, borderWidth: 1, borderColor: C.border, backgroundColor: C.black, paddingHorizontal: 7, paddingVertical: 4 },
   statusFirst: { borderColor: C.lime },

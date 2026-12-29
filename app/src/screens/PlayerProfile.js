@@ -8,13 +8,13 @@ import { ratingColor } from '../matchReport';
 import { C } from '../theme';
 import { Button, Card, Muted, Row, T, Tabs, Waiting } from '../ui';
 import { RenewalContract } from './ContractSheet';
+import Face from './Face';
 
 const POSITION_NAMES = { GK: 'Goalkeeper', CB: 'Centre Back', FB: 'Full Back', DM: 'Defensive Midfielder', CM: 'Midfielder', AM: 'Attacking Midfielder', W: 'Winger', ST: 'Striker' };
 export const positionName = (position) => POSITION_NAMES[position] ?? position;
 export const flag = (code) => (code
   ? String.fromCodePoint(...[...code.trim()].map((letter) => 127397 + letter.charCodeAt(0))) : '⚑');
 const words = (key) => key.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase());
-const initials = (name) => name.split(' ').map((part) => part[0]).slice(0, 2).join('');
 const SECTIONS = ['Season', 'History', 'Chemistry', 'Traits'];
 
 // Training lifts every attribute together until the overall rating reaches the player's potential
@@ -136,7 +136,7 @@ function Overview({ player, onSection, onContract }) {
   return (
     <>
       <Row style={{ gap: 12 }}>
-        <View style={s.avatar}><T style={{ color: C.lime, fontSize: 18, fontWeight: '700' }}>{initials(player.name)}</T></View>
+        <Face id={player.id} size={68} ring={C.violet} />
         <View style={{ flex: 1, gap: 3 }}>
           <T style={{ fontSize: 17, fontWeight: '700' }} numberOfLines={1}>{player.name}</T>
           <Muted>{flag(player.countryCode)} {player.age} years · {positionName(player.position)}</Muted>
@@ -247,7 +247,6 @@ export default function PlayerProfile({ playerId, onClose, onRelease, onChanged 
 const s = StyleSheet.create({
   page: { flex: 1, backgroundColor: C.black },
   content: { flex: 1, width: '100%', maxWidth: 480, alignSelf: 'center', paddingHorizontal: 14, paddingBottom: 12, gap: 8 },
-  avatar: { width: 60, height: 60, borderRadius: 30, borderWidth: 2, borderColor: C.violet, backgroundColor: C.charcoal, alignItems: 'center', justifyContent: 'center' },
   badge: { fontSize: 10, fontWeight: '700', color: C.violetSoft },
   panel: { flex: 1, borderWidth: 1, borderColor: C.border, borderRadius: 14, backgroundColor: C.charcoal, padding: 10, gap: 8 },
   track: { flex: 1, height: 6, borderRadius: 3, backgroundColor: C.border, overflow: 'hidden' },

@@ -34,6 +34,7 @@ const LINES = {
   SUBSTITUTION: (x) => [`${x.club} make a change: ${x.who} on, ${x.other} off.`],
   SHOOTOUT_GOAL: (x) => [`${x.who} scores his penalty.`],
   SHOOTOUT_MISS: (x) => [`${x.who} misses his penalty!`],
+  PLAN_WAITING: (x) => [`You get a new plan ready: ${words(x.value)}. It starts when the ball is next out of play.`],
   TWEAK: (x) => [`You change the plan: ${words(x.value)}.`],
   MENTALITY: (x) => [`You change the mentality: ${words(x.value)}.`],
   STRATEGY: (x) => [`You change the strategy: ${words(x.value)}.`],
@@ -41,7 +42,7 @@ const LINES = {
   PLAYER_ORDER: (x) => [`You tell ${x.who} to ${ORDER[x.value]}.`],
 };
 const BIG = new Set(['GOAL', 'RED_CARD', 'PENALTY_AWARDED', 'FULL_TIME']);
-const YOURS = new Set(['TWEAK', 'SHOUT', 'MENTALITY', 'STRATEGY', 'PLAYER_ORDER']);
+const YOURS = new Set(['PLAN_WAITING', 'TWEAK', 'SHOUT', 'MENTALITY', 'STRATEGY', 'PLAYER_ORDER']);
 
 // Newest first
 export function commentary(state) {

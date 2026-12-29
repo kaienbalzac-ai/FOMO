@@ -4,12 +4,15 @@ import { useApp, useLoad } from '../context';
 import { commentary } from '../commentary';
 import { errorText, num } from '../format';
 import {
-  MAX_SUBS, activeOrder, clockText, cooldownLeft, currentMentality, currentStrategy, focusWord, shoutLeft, teamSheet, varText,
+  MAX_SUBS, activeOrder, clockText, cooldownLeft, currentMentality, currentStrategy, focusWord, shoutLeft, teamSheet, varText, waitingPlan,
 } from '../liveState';
 import { FIT_COLOR, rankReplacements } from '../lineupHelp';
 import { isStruggling, ratingColor } from '../matchReport';
 import { C } from '../theme';
 import { useLiveMatch } from '../useLiveMatch';
+import { useMatchSounds } from '../useMatchSounds';
+import { songNow, walkout } from '../walkout';
+import Face from './Face';
 import { Button, Card, Muted, Row, Screen, T, Tabs, Title, Waiting } from '../ui';
 import { MatchReport } from './MatchReport';
 import MatchPitch from './MatchPitch';
@@ -68,6 +71,7 @@ function PlayerSheet({ state, playerId, send, canSub, onReplace, onClose }) {
       <View style={{ flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,0.6)' }}>
         <View style={s.sheet}>
           <Row>
+            <Face id={player.id} size={44} />
             <T style={{ fontWeight: '700' }}>{player.position}</T>
             <T style={{ flex: 1, fontWeight: '700', fontSize: 16 }} numberOfLines={1}>{player.name}</T>
             {typeof d?.rating === 'number' ? <T style={{ fontWeight: '800', fontSize: 22, color: ratingColor(d.rating) }}>{d.rating.toFixed(1)}</T> : null}
@@ -112,6 +116,7 @@ function Subs({ state, send, firstOut, onClose }) {
   const vitals = (p) => (p.energy === undefined ? '' : `⚡ ${Math.round(p.energy)}%  ♥ ${Math.round(p.morale)}%`);
   const row = (p, selected, onPress, right) => (
     <Pressable key={p.id} accessibilityRole="button" accessibilityState={{ selected }} onPress={onPress} style={[s.sheetRow, selected && s.sheetRowOn]}>
+      <Face id={p.id} size={34} />
       <T style={{ width: 28, fontSize: 12, fontWeight: '700' }}>{p.position}</T>
       <View style={{ flex: 1, gap: 2 }}><T numberOfLines={1}>{p.name}</T><Muted>{vitals(p)}</Muted></View>
       {right}
@@ -183,13 +188,20 @@ function Controls({ state, send, onSubs }) {
   const strategy = currentStrategy(state);
   const mentality = currentMentality(state);
   const used = teamSheet(state, state.side).subs;
+  const waiting = { strategy: waitingPlan(state, 'STRATEGY'), mentality: waitingPlan(state, 'MENTALITY'), tweak: waitingPlan(state, 'TWEAK') };
   return (
     <>
+      <View style={s.plan} accessibilityLiveRegion="polite">
+        <T style={{ fontWeight: '700', fontSize: 13, color: Object.values(waiting).some(Boolean) ? YELLOW : C.white }}>
+          {Object.values(waiting).some(Boolean) ? `NEXT: ${Object.values(waiting).filter(Boolean).map((x) => x.replaceAll('_', ' ')).join(' · ')}` : 'Change your plan at any time'}
+        </T>
+        <Muted>{Object.values(waiting).some(Boolean) ? 'Starts when the ball is next out of play.' : 'It starts at the next stoppage: a foul, a goal, or the ball going out.'}</Muted>
+      </View>
       <Muted>STRATEGY</Muted>
       <Row style={{ gap: 4 }}>
         {STRATEGIES.map((x) => (
           <Pressable key={x} accessibilityRole="button" accessibilityState={{ selected: strategy === x }} onPress={() => send({ type: 'STRATEGY', value: x })}
-            style={[s.control, strategy === x && s.controlOn]}>
+            style={[s.control, strategy === x && s.controlOn, waiting.strategy === x && s.controlNext]}>
             <T style={s.controlText}>{x}</T>
           </Pressable>
         ))}
@@ -199,7 +211,7 @@ function Controls({ state, send, onSubs }) {
         {MENTALITIES.map((value) => (
           <Pressable key={value} accessibilityRole="button" accessibilityState={{ selected: mentality === value }}
             onPress={() => send({ type: 'MENTALITY', value })}
-            style={[s.control, s.mentality, mentality === value && s.controlOn]}>
+            style={[s.control, s.mentality, mentality === value && s.controlOn, waiting.mentality === value && s.controlNext]}>
             <T style={s.controlText}>{value.replaceAll('_', ' ')}</T>
           </Pressable>
         ))}
@@ -213,7 +225,7 @@ function Controls({ state, send, onSubs }) {
             return (
               <Pressable key={value} accessibilityRole="button" accessibilityState={{ disabled: left > 0 }}
                 disabled={left > 0} onPress={() => send({ type: 'TWEAK', value })}
-                style={[s.touchlineControl, s.tweak, left > 0 && { borderColor: C.border }]}>
+                style={[s.touchlineControl, s.tweak, left > 0 && { borderColor: C.border }, waiting.tweak === value && s.controlNext]}>
                 <T style={[s.controlText, left > 0 && { color: C.muted }]}>
                   {value.replaceAll('_', ' ')}{left > 0 ? ` ${left}s` : ''}
                 </T>
@@ -229,7 +241,7 @@ function Controls({ state, send, onSubs }) {
           return (
             <Pressable key={value} accessibilityRole="button" accessibilityState={{ disabled: left > 0 }}
               disabled={left > 0} onPress={() => send({ type: 'TWEAK', value })}
-              style={[s.touchlineControl, s.tweak, left > 0 && { borderColor: C.border }]}>
+              style={[s.touchlineControl, s.tweak, left > 0 && { borderColor: C.border }, waiting.tweak === value && s.controlNext]}>
               <T style={[s.controlText, left > 0 && { color: C.muted }]}>{label}{left > 0 ? ` ${left}s` : ''}</T>
             </Pressable>
           );
@@ -369,8 +381,9 @@ function DataHub({ state }) {
 }
 
 export default function Live({ fixtureId }) {
-  const { token, go } = useApp();
+  const { token, api } = useApp();
   const { state, send, dispatch } = useLiveMatch(token, fixtureId);
+  const sound = useMatchSounds(state, api);
   const [picked, setPicked] = useState(null); // the player whose sheet is open
   const [subs, setSubs] = useState(null); // { out } while the substitution sheet is open
 
@@ -388,6 +401,7 @@ export default function Live({ fixtureId }) {
     );
   }
   const review = varText(state);
+  const entering = songNow({ ...state.frame, phase: state.phase });
   const used = state.side ? teamSheet(state, state.side).subs : 0;
   const canSub = !!state.side && !state.over && used < MAX_SUBS;
   const playing = !!state.side && !state.over;
@@ -397,6 +411,7 @@ export default function Live({ fixtureId }) {
     <Screen>
       <Row style={{ justifyContent: 'center' }}>
         <View style={s.badge}><T style={{ fontSize: 12, fontWeight: '600' }}>{state.over ? 'FINISHED' : 'LIVE SIMULATION'}</T></View>
+        {sound ? <Pressable accessibilityRole="button" accessibilityLabel={sound[0] ? 'Turn match sound off' : 'Turn match sound on'} onPress={sound[1]} style={s.sound}><T style={{ fontSize: 20 }}>{sound[0] ? '🔊' : '🔇'}</T></Pressable> : null}
       </Row>
       <Row>
         <T style={[s.club, { textAlign: 'left' }]} numberOfLines={2}>{state.clubs.home}</T>
@@ -405,8 +420,10 @@ export default function Live({ fixtureId }) {
       </Row>
       <T style={{ textAlign: 'center', color: C.muted }}>{clockText(state.phase, state.minute)}</T>
       {state.connection === 'LOST' ? <T style={s.banner}>Connection lost. Rejoining; your tactics stay.</T> : null}
+      {entering ? <T style={{ textAlign: 'center', fontWeight: '700', color: entering.side === (state.side ?? 'home') ? C.lime : C.violetSoft }} accessibilityLiveRegion="polite">♪ {state.clubs[entering.side]} walk out</T>
+        : state.phase === 'PRE_MATCH' ? <T style={{ textAlign: 'center', fontWeight: '700' }}>Get ready</T> : null}
       {review ? <T style={s.banner} accessibilityLiveRegion="assertive">{review}</T> : null}
-      <MatchPitch frame={state.frame} mine={state.side ?? 'home'} live={live} ordered={(id) => activeOrder(state, id)} onPick={playing ? setPicked : null} />
+      <MatchPitch frame={walkout(state.frame)} mine={state.side ?? 'home'} live={live} ordered={(id) => activeOrder(state, id)} onPick={playing ? setPicked : null} />
       {state.side && !state.over ? (
         <Row style={{ justifyContent: 'center' }}>
           {Array.from({ length: MAX_SUBS }, (_, i) => <T key={i} style={{ color: i < MAX_SUBS - used ? C.lime : C.line, fontWeight: '700' }}>⇄</T>)}
@@ -433,6 +450,9 @@ const s = StyleSheet.create({
   banner: { borderWidth: 1, borderColor: C.red, borderRadius: 10, backgroundColor: C.charcoal, padding: 10, textAlign: 'center', fontWeight: '600', color: C.redSoft },
   line: { minHeight: 30, alignItems: 'flex-start', paddingVertical: 5 },
   control: { flex: 1, minHeight: 48, borderRadius: 8, borderWidth: 2, borderColor: C.border, backgroundColor: C.charcoal, alignItems: 'center', justifyContent: 'center' },
+  controlNext: { borderColor: YELLOW, borderStyle: 'dashed' },
+  plan: { borderRadius: 10, borderWidth: 1, borderColor: C.border, backgroundColor: C.charcoal, padding: 10, gap: 2 },
+  sound: { position: 'absolute', right: 0, width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   controlOn: { backgroundColor: C.violet, borderColor: C.lime },
   tweak: { borderRadius: 999, borderColor: C.violet },
   mentality: { minWidth: 90, minHeight: 42 },

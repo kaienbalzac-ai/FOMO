@@ -7,6 +7,8 @@ import { DEFAULTS, placeById, readShortcuts } from './shortcuts';
 import { loadChoice, loadToken, saveChoice, saveToken } from './storage';
 import { C } from './theme';
 import { T } from './ui';
+import Loading from './screens/Loading';
+import Manual from './screens/Manual';
 import Login from './screens/Login';
 import Register from './screens/Register';
 import Home from './screens/Home';
@@ -42,12 +44,15 @@ const SCREEN_TITLES = {
   board: 'The Board',
   finance: 'Finance',
   sponsorship: 'Sponsorship',
+  manual: 'Manual',
 };
+const LOADING_MS = 1500; // long enough to read the tip
 
 const SHORTCUTS_KEY = 'fomo.shortcuts';
 
 export default function App() {
   const [token, setToken] = useState(undefined); // undefined = still reading storage
+  const [opening, setOpening] = useState(true);
   const [route, setRoute] = useState({ name: 'login' });
   const [toast, setToast] = useState(null);
   const toastTimer = useRef(null);
@@ -87,6 +92,8 @@ export default function App() {
     });
   }, []);
 
+  useEffect(() => { const timer = setTimeout(() => setOpening(false), LOADING_MS); return () => clearTimeout(timer); }, []);
+
   // A match opened from Matches goes back there, to the same tab; everything else goes back to the Club Hub
   const fromMatches = (route.name === 'live' || route.name === 'prep') && route.from === 'matches';
   const back = useCallback(() => (fromMatches ? go('matches', { tab: route.tab }) : go('home')), [fromMatches, go, route.tab]);
@@ -105,7 +112,7 @@ export default function App() {
   const value = useMemo(() => ({ token, api, go, notify, signIn, route, shortcuts, setShortcuts }), [token, api, go, notify, signIn, route, shortcuts, setShortcuts]);
 
   let screen = null;
-  if (token === undefined) screen = <View style={s.splash}><T style={s.logo}>FOMO</T></View>;
+  if (token === undefined || opening) screen = <Loading ms={LOADING_MS} />;
   else if (!token) screen = route.name === 'register' ? <Register /> : <Login />;
   else if (route.name === 'squad') screen = <Squad />;
   else if (route.name === 'talent') screen = <Talent />;
@@ -122,9 +129,10 @@ export default function App() {
   else if (route.name === 'sponsorship') screen = <Sponsorship />;
   else if (route.name === 'inbox') screen = <Inbox />;
   else if (route.name === 'board') screen = <Board />;
+  else if (route.name === 'manual') screen = <Manual />;
   else screen = <Home />;
 
-  const showBack = !!token && route.name !== 'home';
+  const showBack = !!token && !opening && route.name !== 'home';
   return (
     <SafeAreaProvider>
       <SafeAreaView style={s.root}>
@@ -155,8 +163,6 @@ export default function App() {
 const s = StyleSheet.create({
   root: { flex: 1, backgroundColor: C.black },
   body: { flex: 1, width: '100%', maxWidth: 480, alignSelf: 'center' },
-  splash: { flex: 1, alignItems: 'center', justifyContent: 'center' },
-  logo: { color: C.lime, fontSize: 48, fontWeight: '700' },
   header: { height: 52, maxWidth: 480, width: '100%', alignSelf: 'center', flexDirection: 'row', alignItems: 'center', borderBottomWidth: 1, borderBottomColor: C.border, backgroundColor: C.black },
   back: { minWidth: 112, height: 52, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 8 },
   backArrow: { color: C.lime, fontSize: 14, lineHeight: 18, fontWeight: '700' },

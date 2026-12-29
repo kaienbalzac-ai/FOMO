@@ -6,13 +6,13 @@ import { errorText, num } from '../format';
 import { STAMP } from '../market';
 import { C } from '../theme';
 import { Button, Row, T } from '../ui';
+import Face from './Face';
 import { RULES, quoteRenewal, recommendRenewal, wantedRaise } from '../../../shared/contracts';
 
 // The paper is the one light surface in the app, so it reads as a real document
 const PAPER = { page: '#F3EFE4', ink: '#17171C', soft: '#6B675E', rule: '#D8D0BC' };
 const cr = (value) => `${num(value)} CR`;
 const years = (n) => `${n} ${n === 1 ? 'year' : 'years'}`;
-const initials = (name) => name.split(' ').map((part) => part[0]).slice(0, 2).join('');
 const reference = (id) => String(parseInt(id.replace(/-/g, '').slice(0, 6), 16) % 10000).padStart(4, '0');
 
 function Choice({ label, options, value, onChange }) {
@@ -63,7 +63,7 @@ function Paper({ heading, player, detail, says, terms, controls, action, refused
               </Row>
               <View style={{ height: 2, backgroundColor: C.violet }} />
               <Row style={{ gap: 12 }}>
-                <View style={s.portrait}><T style={{ color: C.lime, fontSize: 17, fontWeight: '800' }}>{initials(player.name)}</T></View>
+                <Face id={player.id} size={56} />
                 <View style={{ flex: 1, gap: 2 }}>
                   <T style={[s.ink, { fontSize: 16, fontWeight: '700' }]} numberOfLines={1}>{player.name}</T>
                   <T style={s.soft}>{detail}</T>
@@ -195,7 +195,6 @@ const s = StyleSheet.create({
   tab: { position: 'absolute', top: 0, left: 0, right: 0, height: 5, backgroundColor: C.violet },
   ink: { color: PAPER.ink },
   soft: { color: PAPER.soft, fontSize: 12 },
-  portrait: { width: 52, height: 52, borderRadius: 26, backgroundColor: PAPER.ink, alignItems: 'center', justifyContent: 'center' },
   speech: { alignSelf: 'flex-start', backgroundColor: C.white, borderRadius: 12, paddingVertical: 10, paddingHorizontal: 14 },
   speechPoint: { position: 'absolute', top: -5, left: 20, width: 12, height: 12, backgroundColor: C.white, transform: [{ rotateZ: '45deg' }] },
   term: { minHeight: 36, borderBottomWidth: 1, borderBottomColor: PAPER.rule },

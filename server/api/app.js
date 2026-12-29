@@ -20,6 +20,8 @@ const friendlies = require('../src/friendlies');
 const views = require('../src/views');
 const { talentPoints, squadCapacity, talentStatus, unlockTalent, resetTalents } = require('../src/progression');
 const { HttpError } = require('../src/db');
+const { songFor, validSong } = require('../../shared/songs');
+const songs = require('../src/songs');
 const countryCodes = new Set(require('../../shared/countryCodes.json'));
 const countryDisplayNames = new Intl.DisplayNames(['en'], { type: 'region' });
 const MAX_BODY_SIZE = 10000;
@@ -27,7 +29,7 @@ const CLUB_SETTINGS_BODY_SIZE = 800000;
 
 function bodySizeLimit(req) {
   const pathname = new URL(req.url, 'http://localhost').pathname;
-  return req.method === 'PUT' && pathname === '/settings/club'
+  return req.method === 'PUT' && (pathname === '/settings/club' || pathname === '/settings/song')
     ? CLUB_SETTINGS_BODY_SIZE
     : MAX_BODY_SIZE;
 }
@@ -240,11 +242,16 @@ function createApp({ pool, now = () => new Date(), discordSecret = process.env.D
     }
     if (path === 'GET /settings/club') {
       const result = await pool.query(
-        `SELECT name AS "clubName", country_code AS "countryCode", logo_data AS "logoData"
+        `SELECT id, name AS "clubName", country_code AS "countryCode", logo_data AS "logoData", song,
+                EXISTS (SELECT 1 FROM club_song_clips s WHERE s.club_id=clubs.id) AS "ownSong"
            FROM clubs WHERE user_id=$1`, [me.userId]);
       if (!result.rows[0]) throw new HttpError(404, 'CLUB_NOT_FOUND');
-      return { status: 200, body: result.rows[0] };
+      const { id, song, ...club } = result.rows[0];
+      return { status: 200, body: { clubId: id, ...club, song: song ?? songFor(id) } };
     }
+    if (path === 'PUT /settings/song') return { status: 200, body: await songs.saveClip(pool, me.userId, parse(raw).clip ?? null) };
+    const clip = /^GET \/clubs\/([0-9a-f-]{36})\/song$/i.exec(path);
+    if (clip) return { status: 200, body: await songs.getClip(pool, clip[1]) };
     if (path === 'GET /settings/countries') {
       return {
         status: 200,
@@ -258,7 +265,9 @@ function createApp({ pool, now = () => new Date(), discordSecret = process.env.D
       const hasName = Object.hasOwn(body, 'clubName');
       const hasCountry = Object.hasOwn(body, 'countryCode');
       const hasLogo = Object.hasOwn(body, 'logoData');
-      if (!hasName && !hasCountry && !hasLogo) throw new HttpError(400, 'EMPTY_SETTINGS');
+      const hasSong = Object.hasOwn(body, 'song');
+      if (hasSong && !validSong(body.song)) throw new HttpError(400, 'BAD_SONG');
+      if (!hasName && !hasCountry && !hasLogo && !hasSong) throw new HttpError(400, 'EMPTY_SETTINGS');
       if (hasName && (typeof body.clubName !== 'string' || body.clubName.trim().length < 3 || body.clubName.trim().length > 48)) {
         throw new HttpError(400, 'BAD_CLUB_NAME');
       }
@@ -277,13 +286,16 @@ function createApp({ pool, now = () => new Date(), discordSecret = process.env.D
       }
       const result = await pool.query(
         `UPDATE clubs SET name=COALESCE($2,name), country_code=COALESCE($3,country_code),
-                logo_data=CASE WHEN $4 THEN $5 ELSE logo_data END
+                logo_data=CASE WHEN $4 THEN $5 ELSE logo_data END,
+                song=COALESCE($6,song)
           WHERE user_id=$1
-          RETURNING name AS "clubName", country_code AS "countryCode", logo_data AS "logoData"`,
+          RETURNING name AS "clubName", country_code AS "countryCode", logo_data AS "logoData", id, song,
+                    EXISTS (SELECT 1 FROM club_song_clips s WHERE s.club_id=clubs.id) AS "ownSong"`,
         [me.userId, hasName ? body.clubName.trim() : null, hasCountry ? body.countryCode : null, hasLogo,
-          hasLogo ? body.logoData : null]);
+          hasLogo ? body.logoData : null, hasSong ? body.song : null]);
       if (!result.rows[0]) throw new HttpError(404, 'CLUB_NOT_FOUND');
-      return { status: 200, body: result.rows[0] };
+      const { id, song, ...club } = result.rows[0];
+      return { status: 200, body: { clubId: id, ...club, song: song ?? songFor(id) } };
     }
     const dataHub = /^GET \/matches\/(\d+)\/data-hub$/.exec(path);
     if (dataHub) {

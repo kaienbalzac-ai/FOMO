@@ -46,12 +46,39 @@ test('a live match with tactic inputs replays exactly from its log', () => {
   assert.notDeepStrictEqual(replay(s, []).events, live.events);
 });
 
+test('a plan chosen in open play waits for the next stoppage, and only the last one of its kind counts', () => {
+  const s = setup(4242);
+  const m = createMatch(s);
+  const stops = new Set(['FOUL', 'MISS', 'SAVE', 'GOAL', 'WALL_BLOCK', 'HALF_TIME', 'SECOND_HALF', 'CORNER_AWARDED', 'GOAL_DISALLOWED', 'PENALTY_OVERTURNED', 'VAR_CHECK']);
+  let sent = 0;
+  for (let tick = 700; tick < 5000; tick += 430) {
+    runUntil(m, tick);
+    m.submit('home', { type: 'STRATEGY', value: 'DEFENSIVE' });
+    m.submit('home', { type: 'STRATEGY', value: sent++ % 2 ? 'ATTACKING' : 'OVERLOAD' });
+    m.submit('away', { type: 'MENTALITY', value: 'ATTACKING' });
+  }
+  const r = m.run();
+  const waiting = r.events.filter((e) => e.type === 'PLAN_WAITING' && e.side === 'home');
+  assert.ok(waiting.length >= 6, `only ${waiting.length} waited`);
+  for (const w of waiting) {
+    const start = r.events.find((e) => e.type === 'STRATEGY' && e.side === 'home' && e.seq > w.seq);
+    if (!start) continue; // the match ended first
+    assert.notStrictEqual(start.detail.value, 'DEFENSIVE'); // replaced before it could start
+    assert.ok(r.events.some((e) => stops.has(e.type) && e.tick >= w.tick && e.tick <= start.tick), `no stoppage before ${start.tick}`);
+  }
+  assert.deepStrictEqual(replay(s, r.inputs), r);
+  // Before kick-off nothing has to wait
+  const early = createMatch(s);
+  early.submit('home', { type: 'STRATEGY', value: 'ATTACKING' });
+  early.step();
+  assert.ok(early.eventsFrom(0).some((e) => e.type === 'STRATEGY') && !early.eventsFrom(0).some((e) => e.type === 'PLAN_WAITING'));
+});
+
 test('input rules: bad commands rejected, 5 subs max, tweak cooldown', () => {
   const s = setup(3);
   const m = createMatch(s);
   assert.throws(() => m.submit('home', { type: 'PAUSE' }));
   assert.throws(() => m.submit('home', { type: 'STRATEGY', value: 'toString' }));
-  runUntil(m, 500);
   for (let i = 0; i < 6; i++) m.submit('home', { type: 'SUB', out: s.home.starters[i + 1].id, in: s.home.bench[i + 1].id });
   m.submit('home', { type: 'TWEAK', value: 'ALL_OUT' });
   m.submit('home', { type: 'TWEAK', value: 'ALL_OUT' });

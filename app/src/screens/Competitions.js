@@ -18,7 +18,7 @@ function Table({ data }) {
     return (
       <Row style={{ gap: 4, paddingVertical: 8, paddingHorizontal: 6, backgroundColor: you ? '#3B1D75' : 'transparent', borderBottomWidth: 1, borderBottomColor: C.border }}>
         <Text style={{ width: 18, fontSize: 12, color: zone ? zone[1] : C.muted }}>{cells[0]}</Text>
-        <Text style={{ flex: 1, fontSize: 12 }} numberOfLines={1}>{cells[1]}</Text>
+        <Text style={{ flex: 1, fontSize: 12 }} numberOfLines={2}>{cells[1]}</Text>
         <Text style={{ width: 28, fontSize: 10, color: zone ? zone[1] : C.muted }}>{zone ? zone[0] : head ? 'ZONE' : ''}</Text>
         {cells.slice(2).map((v, i) => <Text key={i} style={[num, i === 5 && { width: 28, fontWeight: '700' }, i === 4 && { width: 30 }]}>{v}</Text>)}
       </Row>
@@ -58,7 +58,7 @@ function Tie({ tie, showDivision, onOpenLive }) {
       <Card style={(tie.home.isYou || tie.away.isYou) && { borderColor: C.lime }}>
         <Row>
           <View style={{ flex: 1, gap: 4 }}>
-            {[tie.home, tie.away].map((side) => <T key={side.clubId} numberOfLines={1} style={side.isYou && { fontWeight: '700' }}>{name(side)}</T>)}
+            {[tie.home, tie.away].map((side) => <T key={side.clubId} numberOfLines={2} style={side.isYou && { fontWeight: '700' }}>{name(side)}</T>)}
           </View>
           <View style={{ alignItems: 'flex-end', gap: 4 }}>
             <T style={{ fontWeight: '700' }}>{result}</T>
@@ -104,7 +104,7 @@ function Ulc({ data }) {
           <T style={{ fontWeight: '700', color: C.violetSoft }}>GROUP {g.group}</T>
           {g.table.map((r) => (
             <Row key={r.clubId}>
-              <T style={[{ flex: 1 }, r.isYou && { fontWeight: '700', color: C.lime }]} numberOfLines={1}>{r.rank}. {r.name}</T>
+              <T style={[{ flex: 1 }, r.isYou && { fontWeight: '700', color: C.lime }]} numberOfLines={2}>{r.rank}. {r.name}</T>
               <Muted>{r.played} played · GD {r.goalDifference}</Muted>
               <T style={{ width: 46, textAlign: 'right', fontWeight: '700' }}>{r.points} pts</T>
             </Row>
@@ -138,7 +138,7 @@ function DivisionMatches() {
           <Card>
             <Row>
               <View style={{ flex: 1 }}>
-                <T style={{ fontWeight: '700' }} numberOfLines={1}>{fixture.home} v {fixture.away}</T>
+                <T style={{ fontWeight: '700' }} numberOfLines={2}>{fixture.home} v {fixture.away}</T>
                 <Muted>{fixture.competition.replace(/_/g, ' ')} · {fixture.status === 'LIVE' ? 'Live now' : when(fixture.kickoff_utc)}</Muted>
               </View>
               <T style={{ color: fixture.status === 'LIVE' ? C.redSoft : C.lime }}>{fixture.status === 'LIVE' ? 'LIVE' : '›'}</T>
@@ -152,7 +152,7 @@ function DivisionMatches() {
         <Card>
           <Row>
             <View style={{ flex: 1 }}>
-              <T numberOfLines={1}>{result.home.name} v {result.away.name}</T>
+              <T numberOfLines={2}>{result.home.name} v {result.away.name}</T>
               <Muted>{result.competition.replace(/_/g, ' ')} · {new Date(result.kickoffUtc).toLocaleDateString()}</Muted>
             </View>
             <T style={{ color: result.outcome === 'W' ? C.lime : result.outcome === 'L' ? C.redSoft : C.muted, fontWeight: '700' }}>

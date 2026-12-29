@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="%LANG_ISO_CODE%">
+  <head>
+    <meta charset="utf-8" />
+    <meta http-equiv="X-UA-Compatible" content="IE=edge" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no" />
+    <meta name="theme-color" content="#000000" />
+    <title>%WEB_TITLE%</title>
+    <style id="expo-reset">
+      html, body { height: 100%; background: #000; }
+      body { overflow: hidden; margin: 0; }
+      #root { display: flex; height: 100%; flex: 1; }
+    </style>
+    <style>
+      /* Seen while the game itself downloads; the app replaces it when it starts */
+      #fomo-loading { margin: auto; text-align: center; color: #fff; font-family: system-ui, sans-serif; }
+      #fomo-loading b { display: block; color: #C6FF34; font-size: 60px; line-height: 66px; letter-spacing: 2px; }
+      #fomo-loading small { font-weight: 600; letter-spacing: 2px; }
+      #fomo-loading i { display: block; width: 190px; height: 4px; margin: 28px auto; border-radius: 2px; overflow: hidden; background: #2A3441; }
+      #fomo-loading i::after { content: ''; display: block; width: 40%; height: 100%; background: #7F3AED; animation: run 1.1s ease-in-out infinite alternate; }
+      @keyframes run { to { transform: translateX(150%); } }
+    </style>
+  </head>
+  <body>
+    <noscript>FOMO needs JavaScript to run.</noscript>
+    <div id="root"><div id="fomo-loading"><b>FOMO</b><small>FOOTBALL MANAGER ONLINE</small><i></i></div></div>
+  </body>
+</html>

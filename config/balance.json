@@ -1498,7 +1498,7 @@
         "KEEP_SIMPLE": { "tackleRange": 1, "tackle": 1, "foul": 1, "fatigue": 0.95, "shot": 0.7, "dribble": 0.95, "forward": -0.15, "passing": 0.05 }
       }
     },
-    "engineVersion": "0.12.0",
+    "engineVersion": "0.13.0",
     "tuning": {
       "abilityWeight": 0.7,
       "mentalities": {

@@ -4,7 +4,7 @@
   "main": "index.js",
   "scripts": {
     "setup": "npm install && npx expo install react-native-web react-dom @expo/metro-runtime expo-secure-store react-native-safe-area-context",
-    "web": "expo export --platform web",
+    "web": "expo export --platform web && grep -q fomo-loading dist/index.html && grep -q _expo/static dist/index.html",
     "start": "expo start"
   },
   "dependencies": {

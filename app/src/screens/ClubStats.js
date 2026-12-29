@@ -4,6 +4,7 @@ import { useLoad } from '../context';
 import { METRIC, MIN_MATCHES, RADAR, findings, leaders, radarPoints, standing } from '../clubStats';
 import { C } from '../theme';
 import { Card, Empty, Muted, Row, Screen, T, Tabs, Title, Waiting } from '../ui';
+import Face from './Face';
 
 const YELLOW = '#FACC15';
 const heading = { fontWeight: '700', fontSize: 14 };
@@ -102,7 +103,7 @@ export default function ClubStats() {
           <T style={heading}>{name}</T>
           {top.length ? top.map(([p, value], i) => (
             <Row key={p.id} style={{ minHeight: 36 }}>
-              <T style={{ width: 20, color: C.muted }}>{i + 1}</T><T style={{ width: 30, fontWeight: '700', fontSize: 12 }}>{p.position}</T>
+              <T style={{ width: 20, color: C.muted }}>{i + 1}</T><Face id={p.id} size={30} /><T style={{ width: 26, fontWeight: '700', fontSize: 12 }}>{p.position}</T>
               <T style={{ flex: 1 }} numberOfLines={1}>{p.name}</T><Muted>{p.apps} {p.apps === 1 ? 'match' : 'matches'}</Muted>
               <T style={{ width: 40, textAlign: 'right', fontWeight: '800', color: C.lime }}>{value}</T>
             </Row>

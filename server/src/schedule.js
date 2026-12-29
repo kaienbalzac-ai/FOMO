@@ -1,5 +1,6 @@
 'use strict';
 const crypto = require('node:crypto');
+const { botClubName } = require('../../shared/clubNames');
 const { config } = require('../../shared/rules');
 const { transaction } = require('./db');
 const { seedClub } = require('./squad');
@@ -53,8 +54,11 @@ async function insertFixture(db, f) {
 const lockSlots = (db, continentId) => db.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`slots:${continentId}`]);
 
 async function createBot(db, continentId, divisionId) {
+  let name;
+  do name = botClubName((n) => crypto.randomInt(n));
+  while ((await db.query('SELECT 1 FROM clubs WHERE name=$1 LIMIT 1', [name])).rows.length);
   const id = (await db.query('INSERT INTO clubs(name, continent, current_division) VALUES ($1,$2,$3) RETURNING id',
-    [`Bot ${crypto.randomBytes(3).toString('hex').toUpperCase()}`, continentId, divisionId])).rows[0].id;
+    [name, continentId, divisionId])).rows[0].id;
   await seedClub(db, id);
   return id;
 }

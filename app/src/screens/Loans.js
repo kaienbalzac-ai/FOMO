@@ -5,6 +5,7 @@ import { errorText, num } from '../format';
 import { ROLE_TEXT, YOUNG } from '../market';
 import { C } from '../theme';
 import { Button, Card, Muted, Row, T, Tabs, Waiting } from '../ui';
+import Face from './Face';
 import { LoanContract } from './ContractSheet';
 
 const ROLE_COLOR = { STAR: C.lime, IMPORTANT: '#FACC15', SQUAD: C.muted };
@@ -12,7 +13,8 @@ const ROLE_COLOR = { STAR: C.lime, IMPORTANT: '#FACC15', SQUAD: C.muted };
 function Player({ p, detail, right }) {
   return (
     <Row style={{ minHeight: 48 }}>
-      <T style={{ width: 30, fontWeight: '800' }}>{p.position}</T>
+      <Face id={p.id} size={38} />
+      <T style={{ width: 26, fontSize: 12, fontWeight: '800' }}>{p.position}</T>
       <View style={{ flex: 1, gap: 2 }}><T style={{ fontWeight: '700' }} numberOfLines={1}>{p.name}</T><Muted>{detail}</Muted></View>
       {right}
     </Row>

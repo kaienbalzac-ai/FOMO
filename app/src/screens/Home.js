@@ -19,6 +19,7 @@ const MENU = [
   { id: 'stats', title: 'Club Stats', icon: '▤' },
   { id: 'board', title: 'The Board', icon: '◈' },
   { id: 'stadium', title: 'Stadium', icon: '⌂' },
+  { id: 'manual', title: 'Manual', icon: '?' },
 ];
 
 function MenuCard({ item, onPress, detail, alert }) {
@@ -76,7 +77,7 @@ export default function Home() {
             <Row>
               <View style={{ flex: 1, gap: 2 }}>
                 <Muted>Next match · {when(next.kickoffUtc)}</Muted>
-                <T style={{ fontWeight: '700' }} numberOfLines={1}>{next.home ? 'Home' : 'Away'} v {next.opponent}</T>
+                <T style={{ fontWeight: '700' }} numberOfLines={2}>{next.home ? 'Home' : 'Away'} v {next.opponent}</T>
               </View>
               <T style={{ color: C.lime, fontWeight: '800', fontSize: 18 }}>{prep.data.readiness.score}%</T>
               <T style={s.chevron}>›</T>

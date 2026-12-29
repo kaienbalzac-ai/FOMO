@@ -104,7 +104,7 @@ function createMatch(setup) {
         inPossession: { ...instructions.inPossession, finalThird: [...instructions.inPossession.finalThird] },
         outOfPossession: { ...instructions.outOfPossession },
       },
-      tweak: null, tweakReady: {}, shoutReady: 0, calmUntil: 0, subsUsed: 0,
+      tweak: null, tweakReady: {}, waiting: {}, shoutReady: 0, calmUntil: 0, subsUsed: 0,
       pitch: t.starters.map(make), bench: t.bench.map((p, i) => make(p, 11 + i)),
     };
   }
@@ -970,8 +970,27 @@ function createMatch(setup) {
   }
 
   // --- live inputs ----------------------------------------------------------
+  // Strategy, mentality and quick changes can be chosen at any time, but the team only takes them on when
+  // the ball is out of play: a goal, foul, corner, goal kick, VAR check or break. One of each kind waits.
+  const PLANS = ['STRATEGY', 'MENTALITY', 'TWEAK'];
+  const stopped = () => !!S.dead || !playing();
+  function takeOnPlans() {
+    if (!stopped()) return;
+    for (const side of SIDES) for (const kind of PLANS) {
+      const command = teams[side].waiting[kind];
+      if (!command) continue;
+      delete teams[side].waiting[kind];
+      apply({ side, command });
+    }
+  }
+
   function apply({ side, command }) {
     const t = teams[side], reject = (reason) => emit('INPUT_REJECTED', side, null, { reason });
+    if (PLANS.includes(command.type) && !stopped()) {
+      if (command.type === 'TWEAK' && S.tick < (t.tweakReady[command.value] ?? 0)) return reject('COOLDOWN');
+      t.waiting[command.type] = command;
+      return emit('PLAN_WAITING', side, null, { kind: command.type, value: command.value });
+    }
     if (command.type === 'MENTALITY') {
       t.mentality = command.value;
       return emit('MENTALITY', side, null, { value: command.value });
@@ -1075,6 +1094,7 @@ function createMatch(setup) {
     if (S.phase === 'FULL_TIME') return false;
     rng = stream(seed, matchId, S.tick);
     while (applied < inputs.length && inputs[applied].tick <= S.tick) apply(inputs[applied++]);
+    takeOnPlans();
 
     if (S.phase === 'VAR_CHECK') {
       if (--S.varTicks <= 0) { S.phase = S.resume; S.resume = null; }

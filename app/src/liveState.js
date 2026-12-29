@@ -4,7 +4,7 @@ export const MAX_SUBS = 5;
 export const TWEAK_COOLDOWN_SECONDS = 60;
 
 export const initialLive = {
-  joined: false, over: null, side: null, clubs: null, lineups: null, frame: null, phase: null, minute: 0,
+  joined: false, over: null, side: null, clubs: null, songs: null, lineups: null, frame: null, phase: null, minute: 0,
   score: { home: 0, away: 0 }, events: [], dataHub: null, notice: null, connection: 'CONNECTING',
 };
 
@@ -17,7 +17,7 @@ export function liveReducer(state, msg) {
   switch (msg.type) {
     case 'CONNECTION': return { ...state, connection: msg.value };
     case 'JOINED': return addEvents({
-      ...state, joined: true, connection: 'OPEN', side: msg.yourSide, clubs: msg.clubs, lineups: msg.lineups,
+      ...state, joined: true, connection: 'OPEN', side: msg.yourSide, clubs: msg.clubs, songs: msg.songs ?? null, lineups: msg.lineups,
       score: msg.score, frame: msg.frame ?? state.frame, dataHub: msg.dataHub ?? state.dataHub, events: [], notice: null,
     }, msg.events);
     case 'FRAME': return { ...state, frame: msg, dataHub: msg.dataHub ?? state.dataHub, phase: msg.phase, minute: msg.minute, score: msg.score };
@@ -57,6 +57,14 @@ export function currentStrategy(state) {
 
 export function currentMentality(state) {
   return state.events.filter((e) => e.type === 'MENTALITY' && e.side === state.side).at(-1)?.detail.value ?? 'BALANCED';
+}
+
+// A plan the manager has chosen that the team will take on at the next stoppage
+export function waitingPlan(state, kind) {
+  const mine = state.events.filter((e) => e.side === state.side);
+  const last = mine.filter((e) => e.type === 'PLAN_WAITING' && e.detail.kind === kind).at(-1);
+  if (!last || mine.some((e) => e.type === kind && e.seq > last.seq)) return null;
+  return last.detail.value;
 }
 
 export function cooldownLeft(state, tweak) {

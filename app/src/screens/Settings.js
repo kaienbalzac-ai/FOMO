@@ -5,6 +5,7 @@ import { countryFlag } from '../../../shared/countries';
 import { useApp, useLoad } from '../context';
 import { errorText } from '../format';
 import { C } from '../theme';
+import ClubSong from './ClubSong';
 import { Button, Card, Field, Muted, Row, Screen, T, Waiting } from '../ui';
 
 function CountryPicker({ visible, countries, selected, onClose, onSelect }) {
@@ -138,6 +139,7 @@ export default function Settings() {
         <Button label={busy ? 'SAVING…' : 'SAVE SETTINGS'} onPress={save}
           disabled={busy || !changed || name.trim().length < 3} />
       </Card>
+      <ClubSong clubId={settings.data.clubId} saved={settings.data} onSaved={settings.reload} />
       <CountryPicker visible={countryPicker} countries={countryList.data} selected={countryCode}
         onClose={() => setCountryPicker(false)} onSelect={(country) => {
           setCountryCode(country.code);

@@ -96,7 +96,7 @@ function Challenge({ delay, onDone }) {
       {!found.data ? <Waiting {...found} /> : found.data.opponents.length ? found.data.opponents.map((o) => (
         <Pressable key={o.clubId} accessibilityRole="button" onPress={() => setClub(o)}
           style={{ minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 8, borderBottomWidth: 1, borderBottomColor: C.border }}>
-          <T style={{ flex: 1 }} numberOfLines={1}>{o.name}</T>
+          <T style={{ flex: 1 }} numberOfLines={2}>{o.name}</T>
           <Muted>{o.isBot ? 'Bot' : 'Manager'} · {o.division.replace('DIV_', '')}</Muted>
         </Pressable>
       )) : <Muted>No club matches that name.</Muted>}
@@ -130,7 +130,7 @@ function Friendly({ f, delay, reload }) {
   return (
     <Card style={f.awaitingYou && { borderColor: C.lime }}>
       <Row>
-        <T style={[label, { flex: 1 }]} numberOfLines={1}>{f.side === 'home' ? 'Home' : 'Away'} v {f.opponent.name}</T>
+        <T style={[label, { flex: 1 }]} numberOfLines={2}>{f.side === 'home' ? 'Home' : 'Away'} v {f.opponent.name}</T>
         {f.score ? <T style={{ fontWeight: '700' }}>{f.score.home} - {f.score.away}</T> : null}
         <T style={{ color, fontSize: 11, fontWeight: '700' }}>{badge}</T>
       </Row>

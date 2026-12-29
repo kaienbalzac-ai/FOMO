@@ -10,12 +10,13 @@ const { advanceUlc } = require('../src/ulc');
 const { rollover } = require('../src/season');
 const { recoverEnergy } = require('../src/energy');
 const runner = require('../src/runner');
+const { clubSongs } = require('../src/songs');
 const ws = require('./ws');
 
 const HZ = config.match.tickHz;
 const FRAME_EVERY = Math.round(HZ / config.live.framesPerSecond);
 const DATA_HUB_EVERY = HZ * 5;
-const PRIVATE = new Set(['STRATEGY', 'MENTALITY', 'TWEAK', 'SHOUT', 'PLAYER_ORDER', 'INPUT_REJECTED']); // only the owner sees these
+const PRIVATE = new Set(['PLAN_WAITING', 'STRATEGY', 'MENTALITY', 'TWEAK', 'SHOUT', 'PLAYER_ORDER', 'INPUT_REJECTED']); // only the owner sees these
 const round = (v) => Math.round(v * 10) / 10;
 
 function createLive({ pool, now = () => new Date(), owner = crypto.randomUUID(), log = console.error }) {
@@ -244,9 +245,11 @@ function createLive({ pool, now = () => new Date(), owner = crypto.randomUUID(),
         { id: p.id, name: p.name, position: p.position, starter: i < team.starters.length }));
       const clubs = (await pool.query('SELECT id, name FROM clubs WHERE id IN ($1,$2)', [m.fixture.home_club_id, m.fixture.away_club_id])).rows;
       const clubName = (id) => clubs.find((c) => c.id === id).name;
+      const [homeSong, awaySong] = await clubSongs(pool, [m.fixture.home_club_id, m.fixture.away_club_id]);
       return conn.send({
         type: 'JOINED', fixtureId: String(m.fixture.id), yourSide: side,
-        clubs: { home: clubName(m.fixture.home_club_id), away: clubName(m.fixture.away_club_id) }, lineups: { home: names(m.setup.home), away: names(m.setup.away) },
+        clubs: { home: clubName(m.fixture.home_club_id), away: clubName(m.fixture.away_club_id) }, songs: { home: homeSong, away: awaySong },
+        lineups: { home: names(m.setup.home), away: names(m.setup.away) },
         score: m.score, frame: m.frame, dataHub: m.dataHub ?? m.engine.dataHub(),
         events: m.public.filter((e) => visibleTo(e, side)),
       });

@@ -5,6 +5,7 @@ import { errorText, num } from '../format';
 import { ROLES, ROLE_HELP, ROLE_TEXT, YOUNG, agentFeed, inRole, roleCounts } from '../market';
 import { C } from '../theme';
 import { Button, Card, Muted, Row, T } from '../ui';
+import Face from './Face';
 import { SigningContract } from './ContractSheet';
 import Loans from './Loans';
 import { Segments } from './TacticVisuals';
@@ -61,7 +62,7 @@ function PlayerCard({ player, onPress }) {
   return (
     <Pressable accessibilityRole="button" onPress={onPress}>
       <Card style={s.playerCard}>
-        <T style={{ width: 28, fontWeight: '800' }}>{player.position}</T>
+        <View style={{ alignItems: 'center', gap: 2 }}><Face id={player.id} size={42} /><T style={{ fontSize: 11, fontWeight: '800' }}>{player.position}</T></View>
         <View style={s.playerMain}>
           <Row style={{ gap: 6 }}><T style={[s.playerName, { flexShrink: 1 }]} numberOfLines={1}>{player.name}</T><Flag code={player.countryCode} /></Row>
           <Price player={player} />
@@ -88,7 +89,7 @@ function AgentFeed({ players, onPick }) {
         <Row style={{ alignItems: 'stretch' }}>
           {feed.map((p) => (
             <Pressable key={p.id} accessibilityRole="button" onPress={() => onPick(p)} style={s.agent}>
-              <T style={{ fontSize: 13 }}>“{p.name} wants a new club. Special price, only today.”</T>
+              <Row style={{ alignItems: 'flex-start' }}><Face id={p.id} size={38} /><T style={{ fontSize: 13, flex: 1 }}>“{p.name} wants a new club. Special price, only today.”</T></Row>
               <T style={{ fontSize: 12, fontWeight: '700' }}>{p.position} · <T style={{ fontSize: 12, fontWeight: '800', color: ROLE_COLOR[p.squadRole] }}>{ROLE_TEXT[p.squadRole]}</T></T>
               <Price player={p} />
             </Pressable>
@@ -180,6 +181,7 @@ function PlayerProfile({ player, listingType, onClose, onScout, onContract }) {
         <View style={s.modal}>
           <ScrollView contentContainerStyle={{ gap: 10 }} keyboardShouldPersistTaps="handled">
             <Row style={{ justifyContent: 'space-between' }}>
+              <Face id={player.id} size={56} />
               <View style={{ flex: 1 }}>
                 <T style={s.modalTitle}>{player.name}</T>
                 <Muted>{player.age} · {flag(player.countryCode)} · {POSITION[player.position] ?? player.position}</Muted>
