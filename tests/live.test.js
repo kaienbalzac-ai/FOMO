@@ -56,7 +56,7 @@ let leagueId;
 test.before(async () => {
   pool = createTestPool();
   server = createApp({ pool, now: () => new Date('2028-01-01T00:00:00Z') });
-  live = createLive({ pool, now: () => clock, log: () => {} });
+  live = createLive({ pool, lobbySeconds: 0, now: () => clock, log: () => {} });
   live.attach(server);
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   base = `http://127.0.0.1:${server.address().port}`;
@@ -126,7 +126,7 @@ test('restart mid-match: the match is rebuilt from the log, finishes once and pa
   const before = live.matches.get(id).engine.snapshot();
   await live.heartbeat();
   live.matches.clear(); // the process "dies"
-  const second = createLive({ pool, now: () => clock, log: () => {} });
+  const second = createLive({ pool, lobbySeconds: 0, now: () => clock, log: () => {} });
   assert.strictEqual(await second.recover(), 0, 'lease still held');
   at(62 + config.live.leaseSeconds + 1);
   assert.strictEqual(await second.recover(), 1);
@@ -201,7 +201,7 @@ test('during a VAR check the verdict is not sent to viewers', async () => {
 test('real timers: the server clock drives the match at 20 ticks a second', async () => {
   const offset = new Date('2028-02-01T20:30:00Z').getTime() - Date.now();
   const f = await fixture('QUICK', home.clubId, away.clubId, 1, new Date('2028-02-01T20:30:00Z'));
-  const timed = createLive({ pool, now: () => new Date(Date.now() + offset), log: () => {} });
+  const timed = createLive({ pool, lobbySeconds: 0, now: () => new Date(Date.now() + offset), log: () => {} });
   await timed.start();
   await new Promise((r) => setTimeout(r, 2600));
   const tick = timed.matches.get(f)?.engine.snapshot().tick;

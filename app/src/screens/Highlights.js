@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLoad } from '../context';
-import { caption, clipFrame } from '../highlights';
+import { caption, clipFrame, decided } from '../highlights';
 import { C } from '../theme';
 import { Button, Card, Muted, Row, T, Waiting } from '../ui';
 import MatchPitch from './MatchPitch';
@@ -17,6 +17,7 @@ function Player({ data }) {
   const clip = clips[at.clip];
   const ms = 1000 / framesPerSecond / (fast ? 2 : 1);
   const ended = at.frame >= clip.frames.length - 1;
+  const known = decided(clip, at.frame);
   const finished = ended && at.clip === clips.length - 1;
   useEffect(() => {
     if (!playing || finished) return undefined;
@@ -27,7 +28,7 @@ function Player({ data }) {
   const name = (id) => people.get(id) ?? 'A player';
   const text = caption(clip, name, clubs[clip.side]);
   // The goal itself is a surprise until the ball is in
-  const before = clip.result === 'GOAL' && !ended ? { ...clip.score, [clip.side]: clip.score[clip.side] - 1 } : clip.score;
+  const before = clip.result === 'GOAL' && !known ? { ...clip.score, [clip.side]: clip.score[clip.side] - 1 } : clip.score;
   const open = (i) => { setAt({ clip: i, frame: 0 }); setPlaying(true); };
   return (
     <>
@@ -36,10 +37,10 @@ function Player({ data }) {
         <T style={{ fontSize: 34, fontWeight: '700' }}>{before.home} - {before.away}</T>
         <T style={[s.club, { textAlign: 'right' }]} numberOfLines={2}>{clubs.away}</T>
       </Row>
-      <MatchPitch key={at.clip} frame={clipFrame(clip, at.frame)} mine={yourSide} ms={ms} star={clip.playerId} />
+      <MatchPitch key={at.clip} frame={clipFrame(clip, at.frame)} mine={yourSide} ms={ms} star={clip.playerId} ground={data.ground} mood={known && clip.result === 'GOAL' ? 2 : 1} goals={known && clip.result === 'GOAL' ? 1 : 0} />
       <View style={{ minHeight: 46, alignItems: 'center', justifyContent: 'center' }} accessibilityLiveRegion="polite">
-        <T style={{ fontSize: 17, fontWeight: '800', color: ended && clip.result === 'GOAL' ? '#FACC15' : C.white }}>{ended ? text.title : `${clip.minute}'  ${name(clip.playerId)}`}</T>
-        <Muted>{ended ? text.detail : clubs[clip.side]}</Muted>
+        <T style={{ fontSize: 17, fontWeight: '800', color: known && clip.result === 'GOAL' ? '#FACC15' : C.white }}>{known ? text.title : `${clip.minute}'  ${name(clip.playerId)}`}</T>
+        <Muted>{known ? text.detail : clubs[clip.side]}</Muted>
       </View>
       <Row>
         <View style={{ flex: 1 }}><Button label={finished ? 'WATCH AGAIN' : playing ? 'PAUSE' : 'PLAY'} onPress={() => (finished ? open(0) : setPlaying(!playing))} /></View>

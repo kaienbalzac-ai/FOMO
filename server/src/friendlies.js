@@ -35,14 +35,14 @@ const expire = (db, clubId, now) => db.query(
     WHERE status='PENDING' AND proposed_kickoff_utc <= $2 AND (challenger_club_id=$1 OR opponent_club_id=$1)`,
   [clubId, now.toISOString()]);
 
-async function checkClash(db, a, b, kickoff) {
+async function checkClash(db, a, b, kickoff, except = 0) {
   const near = await rows(db,
     `SELECT f.competition FROM fixtures f
-      WHERE f.status IN ('SCHEDULED','LIVE')
+      WHERE f.status IN ('SCHEDULED','LIVE') AND f.id <> $6
         AND (f.home_club_id IN ($1,$2) OR f.away_club_id IN ($1,$2))
         AND abs(extract(epoch FROM f.kickoff_utc - $3::timestamptz))
             < 60 * CASE WHEN f.competition='FRIENDLY' THEN $4::int ELSE $5::int END`,
-    [a, b, kickoff.toISOString(), RULES.friendlyGapMinutes, RULES.officialMatchGapMinutes]);
+    [a, b, kickoff.toISOString(), RULES.friendlyGapMinutes, RULES.officialMatchGapMinutes, except]);
   if (near.some((f) => f.competition !== 'FRIENDLY')) throw new HttpError(409, 'FRIENDLY_CLASHES_OFFICIAL');
   if (near.length) throw new HttpError(409, 'FRIENDLY_CLASHES_FRIENDLY');
 }
@@ -226,6 +226,41 @@ async function instant(pool, userId, id, now) {
   return summary(pool, id, club.id);
 }
 
+// Kick-off now, to be watched and managed live. Only against a bot: a real manager needs time to get ready.
+async function start(pool, userId, id, now) {
+  return transaction(pool, async (db) => {
+    const club = await myClub(db, userId);
+    const [seen] = await list(db, club.id, 'c.id=$2', [id]);
+    if (!seen) throw new HttpError(404, 'FRIENDLY_NOT_FOUND');
+    if (!seen.opponent.isBot) throw new HttpError(409, 'INSTANT_BOTS_ONLY');
+    await lockClubs(db, club.id, seen.opponent.clubId);
+    const [f] = await rows(db, "SELECT id FROM fixtures WHERE id=$1 AND status='SCHEDULED' FOR UPDATE", [seen.fixtureId]);
+    if (!f) throw new HttpError(409, 'FRIENDLY_CLOSED');
+    await checkClash(db, club.id, seen.opponent.clubId, now, f.id);
+    await db.query('UPDATE fixtures SET kickoff_utc=$2 WHERE id=$1', [f.id, now.toISOString()]);
+    await db.query('UPDATE friendly_challenges SET proposed_kickoff_utc=$2, updated_at_utc=$2 WHERE id=$1', [id, now.toISOString()]);
+    return summary(db, id, club.id);
+  });
+}
+
+// An opponent at once: a bot from your own division if there is one
+async function quick(pool, userId, now) {
+  const club = await myClub(pool, userId);
+  // A quick match you have not played yet is offered again
+  const [waiting] = (await list(pool, club.id, "c.status='SCHEDULED' AND f.status='SCHEDULED' AND c.challenger_club_id=$1 ORDER BY f.kickoff_utc")).filter((f) => f.opponent.isBot);
+  if (waiting) return waiting;
+  const [bot] = await rows(pool,
+    `SELECT o.id FROM clubs o JOIN clubs me ON me.id=$1
+      WHERE o.user_id IS NULL AND (SELECT count(*) FROM players p WHERE p.club_id=o.id) >= 11
+        AND NOT EXISTS (SELECT 1 FROM fixtures f WHERE f.status IN ('SCHEDULED','LIVE') AND o.id IN (f.home_club_id, f.away_club_id)
+              AND f.kickoff_utc BETWEEN $2::timestamptz - make_interval(mins => $3::int) AND $2::timestamptz + make_interval(mins => $3::int))
+      ORDER BY (o.current_division = me.current_division) DESC, (o.continent = me.continent) DESC, random() LIMIT 1`,
+    [club.id, now.toISOString(), RULES.officialMatchGapMinutes + RULES.quickMinutes]);
+  if (!bot) throw new HttpError(404, 'OPPONENT_NOT_FOUND');
+  // Time to look at your tactics first; START MATCH kicks off sooner
+  return createChallenge(pool, userId, { opponentClubId: bot.id, kickoffUtc: new Date(now.getTime() + RULES.quickMinutes * MINUTE).toISOString() }, now);
+}
+
 // When a new manager takes over a bot, the bot's agreements do not bind them. Call with the club locked.
 async function releaseBotFriendlies(db, clubId, now) {
   const open = await rows(db,
@@ -234,4 +269,4 @@ async function releaseBotFriendlies(db, clubId, now) {
   for (const c of open) await dropFixture(db, c, 'CANCELLED', now);
 }
 
-module.exports = { getFriendlies, findOpponents, createChallenge, accept, decline, cancel, schedule, instant, releaseBotFriendlies };
+module.exports = { getFriendlies, findOpponents, createChallenge, accept, decline, cancel, schedule, instant, start, quick, releaseBotFriendlies };

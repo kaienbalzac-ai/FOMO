@@ -8,6 +8,9 @@ export function clipFrame(clip, index) {
   };
 }
 
+// The clip runs on after a goal; from this frame on we know how it ended
+export const decided = (clip, index) => index >= (clip.decidedAt ?? clip.frames.length - 1);
+
 export function caption(clip, name, club) {
   const who = name(clip.playerId);
   if (clip.result === 'GOAL') return { title: `GOAL! ${who}`, detail: clip.assistId ? `Assist: ${name(clip.assistId)}` : club };

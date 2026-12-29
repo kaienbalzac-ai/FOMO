@@ -83,6 +83,9 @@ const EFFECTS = {
     roar.frequency.linearRampToValueAtTime(1100, at + 0.6);
     hiss(at + 0.05, 'bandpass', 1700, 0.8, [0.2, 1.4, 2.2, 0.35]);
   },
+  net: () => { hiss(ctx.currentTime + 0.02, 'highpass', 3200, 0.7, [0.01, 0.05, 0.3, 0.5]); hiss(ctx.currentTime + 0.12, 'bandpass', 5200, 1, [0.02, 0.03, 0.25, 0.3]); },
+  ready: () => {},
+  coin: () => { for (const [f, d] of [[2100, 0], [3150, 0.03], [4200, 0.05]]) tone(ctx.currentTime + d, 0.5, f, 'sine', 0.06); },
   gasp: () => { const f = hiss(ctx.currentTime, 'bandpass', 500, 1.2, [0.12, 0.25, 0.7, 0.5]); f.frequency.linearRampToValueAtTime(1000, ctx.currentTime + 0.4); },
   groan: () => { const f = hiss(ctx.currentTime, 'bandpass', 800, 1.2, [0.12, 0.3, 0.9, 0.45]); f.frequency.linearRampToValueAtTime(330, ctx.currentTime + 0.9); },
 };

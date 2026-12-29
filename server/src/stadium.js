@@ -1,6 +1,7 @@
 'use strict';
 const crypto = require('node:crypto');
 const { config } = require('../../shared/rules');
+const { SKINS } = require('../../shared/stadiumSkins');
 const { transaction, HttpError } = require('./db');
 
 const SIDES = ['NORTH', 'SOUTH', 'EAST', 'WEST'];
@@ -44,7 +45,7 @@ function upgradeCost(baseCr, discount) {
 async function stadiumStatus(db, userId, now) {
   await completeFinishedUpgrades(db, userId, now);
   const club = (await db.query(
-    `SELECT id, fans, current_division, club_balance_cash AS cr
+    `SELECT id, fans, current_division, stadium_skin, club_balance_cash AS cr
        FROM clubs WHERE user_id=$1`, [userId])).rows[0];
   if (!club) throw new HttpError(404, 'USER_NOT_FOUND');
   const { rows } = await db.query(
@@ -106,7 +107,7 @@ async function stadiumStatus(db, userId, now) {
       expectedAttendance,
       estimatedRevenueCr: expectedAttendance * ticketPrice(club.current_division),
     },
-    stands,
+    stands, skin: club.stadium_skin, skins: SKINS,
   };
 }
 

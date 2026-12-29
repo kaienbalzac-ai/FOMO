@@ -29,21 +29,25 @@ const LINES = {
   YELLOW_CARD: (x) => [`Yellow card for ${x.who}. He must be careful now.`, `${x.who} goes into the book.`],
   RED_CARD: (x) => [`RED CARD! ${x.who} is sent off. ${x.club} are a man down.`],
   VAR_CHECK: (x) => [`VAR is checking ${CHECK[x.kind] ?? 'the decision'}…`],
+  VAR_DECISION: (x) => [x.heard.overturned ? 'VAR changes the decision.' : 'VAR agrees with the referee.'],
+  COIN_TOSS: (x) => [`${x.heard.face === 'HEADS' ? 'Heads' : 'Tails'}! ${x.club} win the toss and choose ${x.heard.choice === 'BALL' ? 'the ball' : 'their side of the pitch'}.`],
   PENALTY_AWARDED: (x) => [`PENALTY to ${x.club}! ${x.who} was fouled in the box.`],
   PENALTY_READY: (x) => [`${x.who} puts the ball on the spot.`],
   PENALTY_OVERTURNED: () => ['No penalty. VAR changes the decision.'],
   SUBSTITUTION: (x) => [`${x.club} make a change: ${x.who} on, ${x.other} off.`],
   SHOOTOUT_GOAL: (x) => [`${x.who} scores his penalty.`],
   SHOOTOUT_MISS: (x) => [`${x.who} misses his penalty!`],
-  PLAN_WAITING: (x) => [`You get a new plan ready: ${words(x.value)}. It starts when the ball is next out of play.`],
+  PLAN_WAITING: (x) => [`You get a new plan ready: ${x.value.startsWith('grid:') ? 'a new shape' : words(x.value)}. It starts when the ball is next out of play.`],
   TWEAK: (x) => [`You change the plan: ${words(x.value)}.`],
   MENTALITY: (x) => [`You change the mentality: ${words(x.value)}.`],
   STRATEGY: (x) => [`You change the strategy: ${words(x.value)}.`],
+  FORMATION: (x) => [`You change the shape to ${x.heard.name}.`],
+  SWAP: (x) => [`${x.who} and ${x.swapped} swap places.`],
   SHOUT: (x) => [`You shout: “${SHOUT[x.value]}” ${x.heard.up ? `${x.heard.up} ${x.heard.up === 1 ? 'player lifts' : 'players lift'} their game.` : 'It changes little.'}${x.heard.down ? ` ${x.heard.down} did not like it.` : ''}`],
   PLAYER_ORDER: (x) => [`You tell ${x.who} to ${ORDER[x.value]}.`],
 };
 const BIG = new Set(['GOAL', 'RED_CARD', 'PENALTY_AWARDED', 'FULL_TIME']);
-const YOURS = new Set(['PLAN_WAITING', 'TWEAK', 'SHOUT', 'MENTALITY', 'STRATEGY', 'PLAYER_ORDER']);
+const YOURS = new Set(['PLAN_WAITING', 'TWEAK', 'SHOUT', 'MENTALITY', 'STRATEGY', 'PLAYER_ORDER', 'FORMATION', 'SWAP']);
 
 // Newest first
 export function commentary(state) {
@@ -55,7 +59,7 @@ export function commentary(state) {
     if (e.type === 'GOAL_DISALLOWED') score[e.side] -= 1;
     if (!LINES[e.type]) continue;
     const text = pick(LINES[e.type]({
-      who: people.get(e.playerId) ?? 'the player', other: people.get(e.detail?.out) ?? 'a team-mate', club: state.clubs[e.side],
+      who: people.get(e.playerId) ?? 'the player', other: people.get(e.detail?.out) ?? 'a team-mate', swapped: people.get(e.detail?.with) ?? 'a team-mate', club: state.clubs[e.side],
       kind: e.detail?.kind, heard: e.detail ?? {}, value: e.detail?.value, scoreline: `${state.clubs.home} ${score.home}, ${state.clubs.away} ${score.away}`,
     }), e.seq);
     lines.push({ key: `e${e.seq}`, minute: e.minute, order: e.seq, text, big: BIG.has(e.type), yours: YOURS.has(e.type), side: e.side });

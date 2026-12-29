@@ -24,7 +24,9 @@ function chooseClips(result) {
     .sort((a, b) => a.shot.tick - b.shot.tick)
     .map((x) => {
       const reset = events.filter((e) => RESETS.has(e.type) && e.tick < x.shot.tick).at(-1)?.tick ?? 0;
-      return { ...x, from: Math.max(reset + 1, x.shot.tick - RULES.secondsBefore * HZ), to: x.end.tick };
+      return { ...x, from: Math.max(reset + 1, x.shot.tick - RULES.secondsBefore * HZ), end: x.end.tick,
+        // long enough to see the ball in the net
+        to: x.end.tick + (x.shot.result === 'GOAL' ? RULES.secondsAfterGoal * HZ : 0) };
     });
 }
 
@@ -32,7 +34,7 @@ function chooseClips(result) {
 function buildHighlights(setup, result) {
   const chosen = chooseClips(result);
   const every = HZ / RULES.framesPerSecond;
-  const match = createMatch(setup);
+  const match = createMatch(setup, { view: true });
   const taken = chosen.map(() => []);
   const last = Math.max(0, ...chosen.map((c) => c.to));
   let i = 0;
@@ -42,7 +44,7 @@ function buildHighlights(setup, result) {
     if (!match.step()) break;
   }
   const dm = (v) => Math.round(v * 10);
-  return chosen.map(({ shot, end, assistId }, n) => {
+  return chosen.map(({ shot, end, assistId, to }, n) => {
     const ids = [...new Map(taken[n].flatMap((f) => f.players).map((p) => [p.id, p.side]))].map(([id, side]) => ({ id, side }));
     const score = { home: 0, away: 0 };
     for (const e of result.events) {
@@ -52,6 +54,7 @@ function buildHighlights(setup, result) {
     }
     return {
       minute: end.minute, side: shot.side, playerId: shot.playerId, assistId, result: shot.result, score, players: ids,
+      decidedAt: Math.max(0, taken[n].length - 1 - Math.floor((to - end.tick) / every)), // the frame where we know how it ended
       frames: taken[n].map((f) => {
         const at = new Map(f.players.map((p) => [p.id, p]));
         return [dm(f.ball.x), dm(f.ball.y), dm(f.ball.z), ...ids.flatMap(({ id }) => (at.has(id) ? [dm(at.get(id).x), dm(at.get(id).y)] : [null, null]))];

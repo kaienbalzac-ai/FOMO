@@ -20,6 +20,9 @@ const { matchModifier } = require('../../shared/understanding');
 const { buildHighlights } = require('../../engine/highlights');
 const { saveMatchStats } = require('./stats');
 const { loadReadiness } = require('./preparation');
+const { fillNumbers } = require('./numbers');
+const { keepFinal } = require('./watch');
+const { weatherOf } = require('../../shared/weather');
 
 // Cup, playoff and ULC knockout ties must produce a winner; ULC group matches may be drawn
 const isKnockout = (f) => f.competition === 'LOC_CUP' || f.competition === 'PLAYOFF' || (f.competition === 'ULC' && f.stage !== 'GROUP');
@@ -128,6 +131,7 @@ async function prepareFixture(db, f, startedAt, lease = null) {
     lineups[side] = pickDualLineup(squad,
       { formationId: formationIpId, slots: saved.slots.get(`${slotIndex}:IP`) ?? null },
       { formationId: formationOopId, slots: saved.slots.get(`${slotIndex}:OOP`) ?? null });
+    await fillNumbers(db, clubId, lineups[side].starters.map((p) => p.id));
     const partnerships = await loadPartnerships(db, clubId, lineups[side].starters);
     const ready = await loadReadiness(db, clubId, f.id, partnerships, staffContext, startedAt);
     const styleId = profile?.styleId ?? tacticsConfig.defaultStyle;
@@ -189,7 +193,7 @@ async function prepareFixture(db, f, startedAt, lease = null) {
   }
   const seed = crypto.randomBytes(32).toString('hex');
   const setup = {
-    matchId: String(f.id), seed, competition: f.competition, knockout: isKnockout(f),
+    matchId: String(f.id), seed, competition: f.competition, knockout: isKnockout(f), weather: weatherOf(f.id),
     home: { divisionTier: tiers.home, ...lineups.home, tactics: tactics.home },
     away: { divisionTier: tiers.away, ...lineups.away, tactics: tactics.away },
   };
@@ -286,6 +290,7 @@ async function finishFixture(db, f, setup, result) {
     await db.query('INSERT INTO match_highlights(fixture_id, clips) VALUES ($1,$2) ON CONFLICT (fixture_id) DO UPDATE SET clips=EXCLUDED.clips',
       [f.id, JSON.stringify(buildHighlights(setup, result))]);
   }
+  await keepFinal(db, f);
   if (friendly) {
     await postResult(db, f, clubs, managers, setup, result, started);
     await db.query("UPDATE friendly_challenges SET status='COMPLETED', updated_at_utc=$2 WHERE fixture_id=$1", [f.id, f.kickoff_utc.toISOString()]);

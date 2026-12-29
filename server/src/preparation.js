@@ -6,6 +6,7 @@ const { RULES, chemistryScore, hintsShown, opponentHints, readiness, reportQuali
 const { loadClubTactics, loadTacticalContext } = require('./tactics');
 const { RULES: ENERGY } = require('../../shared/energy');
 const { talentTotals } = require('./talents');
+const { WEATHER, weatherOf } = require('../../shared/weather');
 
 const tierOf = (staffContext) => staffContext.staffContributions.performanceAnalystScout.tier;
 
@@ -54,7 +55,8 @@ async function likelyTeam(db, clubId, kickoff) {
 async function nextFixture(db, userId, fixtureId) {
   if (fixtureId !== null && !/^\d{1,15}$/.test(String(fixtureId))) throw new HttpError(400, 'BAD_FIXTURE');
   return (await db.query(
-    `SELECT f.id, f.competition, f.kickoff_utc, me.id AS club_id, op.id AS opponent_id, op.name AS opponent_name,
+    `SELECT f.id, f.competition, f.kickoff_utc, me.id AS club_id, op.id AS opponent_id, op.name AS opponent_name, op.user_id IS NULL AS bot,
+            (SELECT c.id FROM friendly_challenges c WHERE c.fixture_id=f.id) AS friendly_id,
             f.home_club_id = me.id AS home
        FROM clubs me JOIN fixtures f ON me.id IN (f.home_club_id, f.away_club_id)
        JOIN clubs op ON op.id = CASE WHEN f.home_club_id = me.id THEN f.away_club_id ELSE f.home_club_id END
@@ -76,7 +78,8 @@ async function preparationView(db, userId, now, fixtureId = null) {
   const found = theirs ? opponentHints(theirs) : null;
   const shown = found ? hintsShown(tier, (await talentTotals(db, f.club_id)).extraHints, found.hints.length) : 0;
   return {
-    fixture: { id: String(f.id), competition: f.competition, kickoffUtc: f.kickoff_utc.toISOString(), home: f.home, opponent: f.opponent_name },
+    fixture: { id: String(f.id), competition: f.competition, kickoffUtc: f.kickoff_utc.toISOString(), home: f.home, opponent: f.opponent_name, isBot: f.bot, friendlyId: f.friendly_id === null ? null : String(f.friendly_id) },
+    weather: (({ name, icon, text }) => ({ name, icon, text }))(WEATHER[weatherOf(f.id)]),
     readiness: ready,
     lineupReady: !!mine,
     tired: (mine?.ids ?? []).filter((p) => Number(p.energy) < ENERGY.tiredBelow)

@@ -1,0 +1,24 @@
+// The referee and his two assistants. They only follow the play; the decisions are the engine's. No React.
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+const go = (from, to, most) => { const dx = to.x - from.x, dy = to.y - from.y, d = Math.hypot(dx, dy); return d <= most ? to : { x: from.x + dx / d * most, y: from.y + dy / d * most }; };
+
+// Where the offside line is in one half: the last man but one, or the ball if it is nearer the goal
+function lastLine(players, side, ballX) {
+  const xs = players.filter((p) => p.side === side).map((p) => p.x).sort((a, b) => (side === 'home' ? a - b : b - a));
+  const second = xs[1] ?? (side === 'home' ? 20 : 85);
+  return side === 'home' ? clamp(Math.min(second, ballX), 1, 52.5) : clamp(Math.max(second, ballX), 52.5, 104);
+}
+
+const REST = { referee: { x: 52.5, y: 39 }, near: { x: 30, y: 69.4 }, far: { x: 75, y: -1.4 } };
+export function moveOfficials(before, frame) {
+  if (!frame) return REST;
+  if (frame.phase === 'PRE_MATCH') return { ...REST, tick: frame.tick };
+  const { ball, players, tick } = frame;
+  const past = before?.tick === undefined || tick < before.tick || tick - before.tick > 60 ? null : before;
+  // He keeps to a diagonal, about ten metres from the ball, and out of the way
+  const want = { x: clamp(ball.x + (ball.x > 52.5 ? -9 : 9), 14, 91), y: clamp(ball.y + (ball.y > 34 ? -6 : 6), 8, 60) };
+  const lines = { near: { x: lastLine(players, 'home', ball.x), y: 69.4 }, far: { x: lastLine(players, 'away', ball.x), y: -1.4 } };
+  if (!past) return { tick, referee: want, ...lines };
+  const most = (tick - past.tick) / 20;
+  return { tick, referee: go(past.referee, want, most * 6.5), near: go(past.near, lines.near, most * 7), far: go(past.far, lines.far, most * 7) };
+}

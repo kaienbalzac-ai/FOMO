@@ -4,21 +4,26 @@ import { useApp, useLoad } from '../context';
 import { commentary } from '../commentary';
 import { errorText, num } from '../format';
 import {
-  MAX_SUBS, activeOrder, clockText, cooldownLeft, currentMentality, currentStrategy, focusWord, shoutLeft, teamSheet, varText, waitingPlan,
+  MAX_SUBS, activeOrder, clockText, cooldownLeft, currentMentality, currentStrategy, focusWord, shoutLeft, teamSheet, waitingPlan,
 } from '../liveState';
 import { FIT_COLOR, rankReplacements } from '../lineupHelp';
 import { isStruggling, ratingColor } from '../matchReport';
 import { C } from '../theme';
 import { useLiveMatch } from '../useLiveMatch';
 import { useMatchSounds } from '../useMatchSounds';
+import { crowdMood, stadiumLevel } from '../ground';
 import { songNow, walkout } from '../walkout';
+import CoinToss from './CoinToss';
+import Lobby from './Lobby';
+import TeamBoard from './TeamBoard';
+import VarScreen from './VarScreen';
 import Face from './Face';
 import { Button, Card, Muted, Row, Screen, T, Tabs, Title, Waiting } from '../ui';
 import { MatchReport } from './MatchReport';
 import MatchPitch from './MatchPitch';
 import Highlights from './Highlights';
 import { Room } from './DressingRoom';
-import { MatchIntro, PenaltyCard } from './MatchIntro';
+import { PenaltyCard } from './MatchIntro';
 import { penaltyNow } from '../story';
 
 const STRATEGIES = ['DEFENSIVE', 'BALANCED', 'ATTACKING', 'OVERLOAD'];
@@ -33,7 +38,7 @@ const BOX_FOCUS = [
 ];
 const YELLOW = '#FACC15';
 // What is happening, in words. Newest first.
-function Commentary({ state }) {
+export function Commentary({ state }) {
   const [all, setAll] = useState(false);
   const lines = commentary(state);
   if (!lines.length) return null;
@@ -187,13 +192,14 @@ function Shouts({ state, send }) {
   );
 }
 
-function Controls({ state, send, onSubs }) {
+function Controls({ state, send, onSubs, onTeam }) {
   const strategy = currentStrategy(state);
   const mentality = currentMentality(state);
   const used = teamSheet(state, state.side).subs;
-  const waiting = { strategy: waitingPlan(state, 'STRATEGY'), mentality: waitingPlan(state, 'MENTALITY'), tweak: waitingPlan(state, 'TWEAK') };
+  const waiting = { strategy: waitingPlan(state, 'STRATEGY'), mentality: waitingPlan(state, 'MENTALITY'), tweak: waitingPlan(state, 'TWEAK'), shape: waitingPlan(state, 'FORMATION') && 'new shape'.toUpperCase() };
   return (
     <>
+      <Button label="TEAM · FORMATION" kind="quiet" onPress={onTeam} />
       <View style={s.plan} accessibilityLiveRegion="polite">
         <T style={{ fontWeight: '700', fontSize: 13, color: Object.values(waiting).some(Boolean) ? YELLOW : C.white }}>
           {Object.values(waiting).some(Boolean) ? `NEXT: ${Object.values(waiting).filter(Boolean).map((x) => x.replaceAll('_', ' ')).join(' · ')}` : 'Change your plan at any time'}
@@ -268,6 +274,7 @@ function FullTime({ state, fixtureId }) {
       {r && Number(r.ticket_cr) > 0 ? <Muted>Tickets {num(r.ticket_cr)} CR from {num(r.attendance)} fans</Muted> : null}
       {state.side ? <Button label="WATCH HIGHLIGHTS" onPress={() => setWatching(true)} /> : null}
       {watching ? <Highlights fixtureId={fixtureId} onClose={() => setWatching(false)} /> : null}
+      <Button label="WATCH FULL MATCH" kind="quiet" onPress={() => go('replay', { fixtureId: String(fixtureId), back: 'matches', tab: 'live' })} />
       <Button label="BACK TO CLUB HUB" kind="quiet" onPress={() => go('home')} />
     </View>
   );
@@ -384,29 +391,33 @@ function DataHub({ state }) {
 }
 
 // Half time: your team in the dressing room, with how each player is doing
-function HalfTime({ state, logo, onPick }) {
+function HalfTime({ state, logo, onPick, onTeam }) {
+  const stadium = useLoad('/stadium');
+  const level = stadium.data ? stadiumLevel(Object.fromEntries(stadium.data.stands.map((x) => [x.side, x.level]))) : 1;
   const { pitch, bench } = teamSheet(state, state.side);
   const numbers = new Map((state.dataHub?.players ?? []).map((p) => [p.playerId, p]));
   const seat = (p, starter) => {
     const d = numbers.get(p.id), rated = starter && typeof d?.rating === 'number';
-    return { id: p.id, name: p.name, starter, line: rated ? `${d.rating.toFixed(1)}${d.energy === null ? '' : ` ⚡${d.energy}`}` : p.position, warn: rated && (isStruggling(d.rating) || d.energy < 35) };
+    return { id: p.id, name: p.name, number: p.number, starter, line: rated ? `${d.rating.toFixed(1)}${d.energy === null ? '' : ` ⚡${d.energy}`}` : p.position, warn: rated && (isStruggling(d.rating) || d.energy < 35) };
   };
   return (
-    <Room club={state.clubs[state.side]} logo={logo} players={[...pitch.map((p) => seat(p, true)), ...bench.map((p) => seat(p, false))]}
+    <Room level={level} club={state.clubs[state.side]} logo={logo} players={[...pitch.map((p) => seat(p, true)), ...bench.map((p) => seat(p, false))]}
       onPick={(id) => (pitch.some((p) => p.id === id) ? onPick(id) : null)}>
       <T style={{ fontWeight: '800', fontSize: 15 }}>{state.phase === 'HALF_TIME' ? 'HALF TIME' : 'BREAK'}</T>
       <T style={{ fontSize: 26, fontWeight: '900' }}>{state.score.home} - {state.score.away}</T>
-      <Muted style={{ textAlign: 'center' }}>Talk to the team or change your plan below.</Muted>
+      <View style={{ width: 120 }}><Button label="TEAM" onPress={onTeam} /></View>
+      <Muted style={{ textAlign: 'center' }}>Set your shape and players, or talk to them below.</Muted>
     </Room>
   );
 }
 
 export default function Live({ fixtureId }) {
   const { token, api } = useApp();
-  const { state, send, dispatch } = useLiveMatch(token, fixtureId);
+  const { state, send, ready, dispatch } = useLiveMatch(token, fixtureId);
   const club = useLoad('/settings/club');
   const sound = useMatchSounds(state, api);
   const [picked, setPicked] = useState(null); // the player whose sheet is open
+  const [team, setTeam] = useState(false);
   const [subs, setSubs] = useState(null); // { out } while the substitution sheet is open
 
   useEffect(() => {
@@ -418,11 +429,12 @@ export default function Live({ fixtureId }) {
   if (!state.joined) {
     return (
       <Screen>
-        {state.notice ? <T>{errorText(state.notice)}</T> : <Waiting />}
+        {state.notice ? <T>{errorText(state.notice)}</T> : <><T style={{ textAlign: 'center', fontWeight: '700' }}>The teams are in the tunnel…</T><Waiting /></>}
       </Screen>
     );
   }
-  const review = varText(state);
+  if (state.lobby && !state.frame) return <Lobby state={state} send={send} ready={ready} />;
+  const numbers = new Map([...state.lineups.home, ...state.lineups.away].map((p) => [p.id, p.number]));
   const entering = songNow({ ...state.frame, phase: state.phase });
   const used = state.side ? teamSheet(state, state.side).subs : 0;
   const canSub = !!state.side && !state.over && used < MAX_SUBS;
@@ -444,12 +456,10 @@ export default function Live({ fixtureId }) {
       </Row>
       <T style={{ textAlign: 'center', color: C.muted }}>{clockText(state.phase, state.minute)}</T>
       {state.connection === 'LOST' ? <T style={s.banner}>Connection lost. Rejoining; your tactics stay.</T> : null}
-      {entering ? <T style={{ textAlign: 'center', fontWeight: '700', color: entering.side === (state.side ?? 'home') ? C.lime : C.violetSoft }} accessibilityLiveRegion="polite">♪ {state.clubs[entering.side]} walk out</T>
+      {entering ? <T style={{ textAlign: 'center', fontWeight: '700', color: entering.side === (state.side ?? 'home') ? C.lime : C.violetSoft }} accessibilityLiveRegion="polite">♪ {state.clubs[entering.side]}</T>
         : state.phase === 'PRE_MATCH' ? <T style={{ textAlign: 'center', fontWeight: '700' }}>Get ready</T> : null}
-      {review ? <T style={s.banner} accessibilityLiveRegion="assertive">{review}</T> : null}
       {penalty ? <PenaltyCard key={penalty.seq} penalty={penalty} /> : null}
-      {resting ? <HalfTime state={state} logo={club.data?.logoData} onPick={setPicked} /> : <MatchPitch frame={walkout(state.frame)} mine={state.side ?? 'home'} live={live} ordered={(id) => activeOrder(state, id)} onPick={playing ? setPicked : null} />}
-      {state.phase === 'PRE_MATCH' && state.songs ? <MatchIntro songs={state.songs} active={entering?.side} /> : null}
+      {resting ? <HalfTime state={state} logo={club.data?.logoData} onPick={setPicked} onTeam={() => setTeam(true)} /> : <MatchPitch ground={state.ground} mood={crowdMood(state.frame, state.events)} numbers={numbers} goals={state.score.home + state.score.away} frame={walkout(state.frame)} mine={state.side ?? 'home'} live={live} ordered={(id) => activeOrder(state, id)} onPick={playing ? setPicked : null} weather={state.weather}><CoinToss frame={state.frame} events={state.events} clubs={state.clubs} /><VarScreen state={state} /></MatchPitch>}
       {state.side && !state.over ? (
         <Row style={{ justifyContent: 'center' }}>
           {Array.from({ length: MAX_SUBS }, (_, i) => <T key={i} style={{ color: i < MAX_SUBS - used ? C.lime : C.line, fontWeight: '700' }}>⇄</T>)}
@@ -460,10 +470,11 @@ export default function Live({ fixtureId }) {
         <PlayerSheet state={state} playerId={picked} send={send} canSub={canSub} onClose={() => setPicked(null)}
           onReplace={() => { setSubs({ out: picked }); setPicked(null); }} />
       ) : null}
+      {team && playing && state.shape ? <TeamBoard state={state} send={send} onClose={() => setTeam(false)} /> : null}
       {subs && canSub ? <Subs state={state} send={send} firstOut={subs.out} onClose={() => setSubs(null)} /> : null}
       <Commentary state={state} />
       {state.notice ? <T style={{ textAlign: 'center', color: C.redSoft }}>{errorText(state.notice)}</T> : null}
-      {state.over ? <><FullTime state={state} fixtureId={fixtureId} /><MatchReport hub={state.dataHub} lineups={state.lineups} clubs={state.clubs} score={state.score} yourSide={state.side} /></> : state.side ? <Controls state={state} send={send} onSubs={() => setSubs({ out: null })} /> : <Muted>You are watching. Only the two managers can change tactics.</Muted>}
+      {state.over ? <><FullTime state={state} fixtureId={fixtureId} /><MatchReport hub={state.dataHub} lineups={state.lineups} clubs={state.clubs} score={state.score} yourSide={state.side} /></> : state.side ? <Controls state={state} send={send} onSubs={() => setSubs({ out: null })} onTeam={() => setTeam(true)} /> : <Muted>You are watching. Only the two managers can change tactics.</Muted>}
       <DataHub state={state} />
     </Screen>
   );

@@ -23,6 +23,7 @@ import Stadium from './screens/Stadium';
 import Competitions from './screens/Competitions';
 import Live from './screens/Live';
 import MatchPrep from './screens/MatchPrep';
+import Replay from './screens/Replay';
 import ClubStats from './screens/ClubStats';
 import Inbox from './screens/Inbox';
 import Board from './screens/Board';
@@ -40,6 +41,7 @@ const SCREEN_TITLES = {
   competitions: 'Competitions',
   matches: 'Matches',
   live: 'Live Match',
+  replay: 'Replay',
   prep: 'Match Prep',
   stats: 'Club Stats',
   recruitment: 'Recruitment',
@@ -103,9 +105,9 @@ export default function App() {
 
   useEffect(() => { const timer = setTimeout(() => setOpening(false), LOADING_MS); return () => clearTimeout(timer); }, []);
 
-  // A match opened from Matches goes back there, to the same tab; everything else goes back to the Club Hub
-  const fromMatches = (route.name === 'live' || route.name === 'prep') && route.from === 'matches';
-  const back = useCallback(() => (fromMatches ? go('matches', { tab: route.tab }) : go('home')), [fromMatches, go, route.tab]);
+  // A match opened from Matches or Competitions goes back there, to the same tab; everything else goes back to the Club Hub
+  const origin = route.name === 'live' || route.name === 'prep' || route.name === 'replay' ? route.back ?? (route.from === 'matches' ? 'matches' : null) : null;
+  const back = useCallback(() => (origin ? go(origin, { tab: route.tab }) : go('home')), [origin, go, route.tab]);
 
   // Android back button: up to Home (or Login) before leaving the app
   useEffect(() => {
@@ -130,6 +132,7 @@ export default function App() {
   else if (route.name === 'competitions') screen = <Competitions initial={route.tab} />;
   else if (route.name === 'matches') screen = <Matches initial={route.tab} />;
   else if (route.name === 'live') screen = <Live key={route.fixtureId} fixtureId={route.fixtureId} />;
+  else if (route.name === 'replay') screen = <Replay key={route.fixtureId} fixtureId={route.fixtureId} />;
   else if (route.name === 'prep') screen = <MatchPrep fixtureId={route.fixtureId} />;
   else if (route.name === 'recruitment') screen = <Recruitment position={route.position} section={route.section} />;
   else if (route.name === 'stats') screen = <ClubStats />;
@@ -154,9 +157,9 @@ export default function App() {
           {showBack ? (
             <View style={s.header}>
               <Pressable accessibilityRole="button"
-                accessibilityLabel={fromMatches ? 'Back to Matches' : 'Back to Club Hub'}
+                accessibilityLabel={origin ? `Back to ${SCREEN_TITLES[origin]}` : 'Back to Club Hub'}
                 onPress={back} style={s.back}>
-                <T style={s.backArrow}>{fromMatches ? '‹ Matches' : '‹ Club Hub'}</T>
+                <T style={s.backArrow}>{origin ? `‹ ${SCREEN_TITLES[origin]}` : '‹ Club Hub'}</T>
               </Pressable>
               <T style={s.headerTitle}>
                 {route.name === 'squad' && route.tab === 'tactics' ? 'Formation' : SCREEN_TITLES[route.name] ?? ''}

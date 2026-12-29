@@ -1,5 +1,6 @@
 'use strict';
 const http = require('node:http');
+const zlib = require('node:zlib');
 const auth = require('../src/auth');
 const admin = require('../src/admin');
 const { claimDaily } = require('../src/claims');
@@ -17,7 +18,10 @@ const stadium = require('../src/stadium');
 const finance = require('../src/finance');
 const sponsorship = require('../src/sponsorship');
 const friendlies = require('../src/friendlies');
+const { chooseSkin } = require('../src/skins');
 const views = require('../src/views');
+const numbers = require('../src/numbers');
+const watch = require('../src/watch');
 const { talentPoints, squadCapacity, talentStatus, unlockTalent, resetTalents } = require('../src/progression');
 const { HttpError } = require('../src/db');
 const { songFor, validSong } = require('../../shared/songs');
@@ -150,6 +154,7 @@ function createApp({ pool, now = () => new Date(), discordSecret = process.env.D
     if (path === 'GET /stadium') {
       return { status: 200, body: await stadium.getStadium(pool, me.userId, at) };
     }
+    if (path === 'PUT /stadium/skin') return { status: 200, body: await chooseSkin(pool, me.userId, parse(raw)) };
     if (path === 'GET /finance') {
       return { status: 200, body: await finance.getFinance(pool, me.userId, at) };
     }
@@ -174,10 +179,11 @@ function createApp({ pool, now = () => new Date(), discordSecret = process.env.D
       const search = new URL(req.url, 'http://localhost').searchParams.get('search') ?? '';
       return { status: 200, body: await friendlies.findOpponents(pool, me.userId, search) };
     }
+    if (path === 'POST /friendlies/quick') return { status: 201, body: await friendlies.quick(pool, me.userId, at) };
     if (path === 'POST /friendlies/challenges') {
       return { status: 201, body: await friendlies.createChallenge(pool, me.userId, parse(raw), at) };
     }
-    const friendly = /^POST \/friendlies\/(\d{1,18})\/(accept|decline|cancel|schedule|instant)$/.exec(path);
+    const friendly = /^POST \/friendlies\/(\d{1,18})\/(accept|decline|cancel|schedule|instant|start)$/.exec(path);
     if (friendly) {
       const [, id, action] = friendly;
       const args = action === 'schedule' ? [parse(raw), at] : [at];
@@ -203,6 +209,15 @@ function createApp({ pool, now = () => new Date(), discordSecret = process.env.D
         },
       };
     }
+    if (path === 'GET /squad/numbers') return { status: 200, body: await numbers.getNumbers(pool, me.userId) };
+    if (path === 'POST /squad/numbers') return { status: 200, body: await numbers.setNumber(pool, me.userId, parse(raw)) };
+    if (path === 'POST /squad/numbers/auto') {
+      const starters = (await views.squadView(pool, me.userId, at)).filter((p) => p.squadStatus === 'FIRST_ELEVEN').map((p) => p.id);
+      return { status: 200, body: await numbers.autoNumbers(pool, me.userId, { starters }) };
+    }
+    if (path === 'GET /world/matches') return { status: 200, body: await watch.worldView(pool, me.userId, new URL(req.url, 'http://localhost').searchParams, at) };
+    const replay = /^GET \/matches\/(\d{1,18})\/replay$/.exec(path);
+    if (replay) return { status: 200, body: await watch.replayView(pool, me.userId, replay[1], at) };
     if (path === 'POST /squad/tasks') {
       return assignTask(pool, me.userId, parse(raw), at);
     }
@@ -330,7 +345,7 @@ function createApp({ pool, now = () => new Date(), discordSecret = process.env.D
     }
     if (path === 'POST /preparation/scout') return preparation.scoutOpponent(pool, me.userId, parse(raw), at);
     const report = /^GET \/matches\/(\d+)\/report$/.exec(path);
-    if (report) return { status: 200, body: await views.matchReportView(pool, me.userId, report[1]) };
+    if (report) return { status: 200, body: await views.matchReportView(pool, me.userId, report[1], at) };
     if (path === 'GET /tactics') {
       const slot = new URL(req.url, 'http://localhost').searchParams.get('slot');
       const slotIndex = slot === null ? null : Number(slot);
@@ -380,8 +395,17 @@ function createApp({ pool, now = () => new Date(), discordSecret = process.env.D
         ? { status: err.status, body: { error: err.code } }
         : { status: 500, body: { error: 'INTERNAL' } };
     }
+    const text = JSON.stringify(out.body);
+    // Long answers, such as a whole match, travel compressed
+    if (text.length > 20000 && /\bgzip\b/.test(req.headers['accept-encoding'] ?? '')) {
+      zlib.gzip(text, (err, packed) => {
+        res.writeHead(out.status, { 'content-type': 'application/json', ...(!err && { 'content-encoding': 'gzip' }) });
+        res.end(err ? text : packed);
+      });
+      return;
+    }
     res.writeHead(out.status, { 'content-type': 'application/json' });
-    res.end(JSON.stringify(out.body));
+    res.end(text);
   });
 }
 

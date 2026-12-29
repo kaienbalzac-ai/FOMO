@@ -66,4 +66,4 @@ async function payRewards(db, f, result) {
   }
 }
 
-module.exports = { payRewards };
+module.exports = { payRewards, cupStage, gate };

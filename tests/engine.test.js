@@ -79,13 +79,14 @@ test('input rules: bad commands rejected, 5 subs max, tweak cooldown', () => {
   const m = createMatch(s);
   assert.throws(() => m.submit('home', { type: 'PAUSE' }));
   assert.throws(() => m.submit('home', { type: 'STRATEGY', value: 'toString' }));
+  m.submit('home', { type: 'TWEAK', value: 'ALL_OUT' });
+  m.submit('home', { type: 'TWEAK', value: 'ALL_OUT' });
+  runUntil(m, 500); // before kick-off a change is free
   for (let i = 0; i < 6; i++) m.submit('home', { type: 'SUB', out: s.home.starters[i + 1].id, in: s.home.bench[i + 1].id });
-  m.submit('home', { type: 'TWEAK', value: 'ALL_OUT' });
-  m.submit('home', { type: 'TWEAK', value: 'ALL_OUT' });
   const r = m.run();
   const count = (type) => r.events.filter((e) => e.type === type).length;
   assert.strictEqual(count('SUBSTITUTION'), 5);
-  assert.deepStrictEqual(r.events.filter((e) => e.type === 'INPUT_REJECTED').map((e) => e.detail.reason), ['NO_SUBS_LEFT', 'COOLDOWN']);
+  assert.deepStrictEqual(r.events.filter((e) => e.type === 'INPUT_REJECTED').map((e) => e.detail.reason), ['COOLDOWN', 'NO_SUBS_LEFT']);
 });
 
 test('length stays within 300-346s and VAR never exceeds 2', () => {
@@ -96,7 +97,7 @@ test('length stays within 300-346s and VAR never exceeds 2', () => {
       if (forced) for (const t of Object.values(config.var.triggers)) t.review = 1;
       for (let i = 0; i < 40; i++) {
         const r = createMatch(setup(100 + i)).run();
-        assert.ok(r.ticks >= min * HZ && r.ticks <= max * HZ, `ticks ${r.ticks}`);
+        assert.ok(r.ticks >= min * HZ && r.ticks <= (max + (r.score.home + r.score.away) * config.match.goalPauseSeconds) * HZ, `ticks ${r.ticks}`);
         assert.ok(r.reviews <= 2);
         assert.strictEqual(r.events.filter((e) => e.type === 'VAR_CHECK').length, r.reviews);
         const goals = (side) => r.events.filter((e) => e.side === side && e.type === 'GOAL').length
@@ -512,9 +513,13 @@ test('inside-forward, tracking-winger, and Stay Wider behaviors change player mo
   const [wide, inside] = run(8801, 'home', insideWinger.id, 'ip', 'INSIDE_FORWARD', null, 30);
   assert.ok(Math.abs(inside.y - 34) < Math.abs(wide.y - 34));
 
-  const trackingBase = setup(8802);
+  // He tracks back only when the other side has the ball, so take a match that they kick off
+  const homeStarts = (n) => { const { side, detail } = createMatch(setup(n)).run().events.find((e) => e.type === 'COIN_TOSS'); return (side === 'home') === (detail.choice === 'BALL'); };
+  let n = 8802;
+  while (!homeStarts(n)) n += 10;
+  const trackingBase = setup(n);
   const trackingWinger = trackingBase.away.starters.find((player) => player.position === 'W');
-  const [higher, tracking] = run(8802, 'away', trackingWinger.id, 'oop', 'TRACKING_WINGER', null, 30);
+  const [higher, tracking] = run(n, 'away', trackingWinger.id, 'oop', 'TRACKING_WINGER', null, 30);
   assert.ok(105 - tracking.x < 105 - higher.x);
 
   const instructionBase = setup(8803);

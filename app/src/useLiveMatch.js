@@ -8,7 +8,7 @@ export function useLiveMatch(token, fixtureId) {
   const socket = useRef(null);
 
   useEffect(() => {
-    let closed = false, over = false, retry = null;
+    let closed = false, over = false, joined = false, tries = 0, retry = null;
     const open = () => {
       const ws = new WebSocket(`${API_URL.replace(/^http/, 'ws')}/live`);
       socket.current = ws;
@@ -17,6 +17,12 @@ export function useLiveMatch(token, fixtureId) {
         const msg = JSON.parse(data);
         if (msg.type === 'AUTHED') return ws.send(JSON.stringify({ type: 'SUBSCRIBE', fixtureId }));
         if (msg.type === 'FULL_TIME') over = true;
+        if (msg.type === 'JOINED') joined = true;
+        // A match started a moment ago: the teams are still in the tunnel, so ask again
+        if (msg.type === 'ERROR' && msg.code === 'NOT_LIVE' && !joined && tries++ < 15) {
+          retry = setTimeout(() => ws.readyState === 1 && ws.send(JSON.stringify({ type: 'SUBSCRIBE', fixtureId })), 1000);
+          return undefined;
+        }
         return dispatch(msg);
       };
       ws.onclose = () => {
@@ -33,5 +39,9 @@ export function useLiveMatch(token, fixtureId) {
     if (socket.current?.readyState === 1) socket.current.send(JSON.stringify({ type: 'COMMAND', fixtureId, command }));
   }, [fixtureId]);
 
-  return { state, send, dispatch };
+  const ready = useCallback(() => {
+    if (socket.current?.readyState === 1) socket.current.send(JSON.stringify({ type: 'READY', fixtureId }));
+  }, [fixtureId]);
+
+  return { state, send, ready, dispatch };
 }

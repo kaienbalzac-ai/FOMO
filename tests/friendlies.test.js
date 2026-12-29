@@ -176,7 +176,7 @@ test('friendly: bots accept at once; both sides are kept clear of real matches',
 
 test('friendly: runs on the live server, pays nothing, and never holds up a real match', async () => {
   const sent = (await challenge(a, bot)).body;
-  const live = createLive({ pool, now: () => clock, log: () => {} });
+  const live = createLive({ pool, lobbySeconds: 0, now: () => clock, log: () => {} });
   clock = new Date(sent.kickoffUtc);
   assert.strictEqual(await live.startDue(), 1);
   assert.strictEqual((await inbox(a)).scheduled[0].score, null, 'no score is leaked while live');

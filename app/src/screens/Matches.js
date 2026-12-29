@@ -58,7 +58,7 @@ function KickoffForm({ submitLabel, delay, busy, onSubmit, onClose }) {
 }
 
 function Challenge({ delay, onDone }) {
-  const { api, notify } = useApp();
+  const { api, go, notify } = useApp();
   const [text, setText] = useState('');
   const [search, setSearch] = useState('');
   const [club, setClub] = useState(null);
@@ -74,11 +74,12 @@ function Challenge({ delay, onDone }) {
     setBusy(true);
     try {
       const r = await api('/friendlies/challenges', { body: { opponentClubId: club.clubId, kickoffUtc } });
+      if (r.status === 'SCHEDULED' && !kickoffUtc) return go('prep', { fixtureId: r.fixtureId, back: 'matches', tab: 'friendly' });
       notify(r.status === 'SCHEDULED' ? `${club.name} accepted.` : `Challenge sent to ${club.name}.`);
-      onDone();
+      return onDone();
     } catch (e) {
       notify(errorText(e.code));
-      setBusy(false);
+      return setBusy(false);
     }
   };
 
@@ -144,7 +145,12 @@ function Friendly({ f, delay, reload }) {
       ) : null}
       {open && !editing ? (
         <>
-          {f.status === 'SCHEDULED' && f.opponent.isBot ? <Button label={busy ? 'PLAYING…' : 'PLAY NOW · INSTANT RESULT'} disabled={busy} onPress={() => act('instant', undefined, 'Full time! The match report is ready.')} /> : null}
+          {f.status === 'SCHEDULED' && f.opponent.isBot ? (
+            <>
+              <Button label="PLAY" disabled={busy} onPress={() => go('prep', { fixtureId: f.fixtureId, back: 'matches', tab: 'friendly' })} />
+              <Button label={busy ? 'PLAYING…' : 'SKIP TO THE RESULT'} kind="quiet" disabled={busy} onPress={() => act('instant', undefined, 'Full time! The match report is ready.')} />
+            </>
+          ) : f.status === 'SCHEDULED' ? <Button label="PREPARE" onPress={() => go('prep', { fixtureId: f.fixtureId, back: 'matches', tab: 'friendly' })} /> : null}
           {f.awaitingYou ? (
             <Row>
               <View style={{ flex: 1 }}><Button label="ACCEPT" disabled={busy} onPress={() => act('accept', undefined, 'Friendly accepted.')} /></View>
@@ -163,7 +169,16 @@ function Friendly({ f, delay, reload }) {
 
 function Friendlies() {
   const state = useLoad('/friendlies', 10000);
+  const { api, go, notify } = useApp();
   const [adding, setAdding] = useState(false);
+  const [finding, setFinding] = useState(false);
+  const quick = async () => {
+    setFinding(true);
+    try {
+      const f = await api('/friendlies/quick', { method: 'POST' });
+      go('prep', { fixtureId: f.fixtureId, back: 'matches', tab: 'friendly' });
+    } catch (e) { notify(errorText(e.code)); setFinding(false); }
+  };
   if (!state.data) return <Waiting {...state} />;
   const { incoming, outgoing, scheduled, recent, rules } = state.data;
   const delay = rules.instantDelayMinutes;
@@ -177,7 +192,12 @@ function Friendlies() {
     <>
       <Muted>Friendlies pay no CR or XP and never affect your league, morale or missions.</Muted>
       {adding ? <Challenge delay={delay} onDone={() => { setAdding(false); state.reload(); }} />
-        : <Button label="NEW CHALLENGE" onPress={() => setAdding(true)} />}
+        : (
+          <>
+            <Button label={finding ? 'FINDING AN OPPONENT…' : 'QUICK MATCH v BOT'} disabled={finding} onPress={quick} />
+            <Button label="CHALLENGE A CLUB" kind="quiet" onPress={() => setAdding(true)} />
+          </>
+        )}
       {section('CHALLENGES TO YOU', incoming)}
       {section('SENT BY YOU', outgoing)}
       {section('SCHEDULED', scheduled)}

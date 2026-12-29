@@ -30,6 +30,8 @@ export function useMatchSounds(state, api) {
   }, [on]);
 
   useEffect(() => {
+    const newest = state.events.reduce((n, e) => Math.max(n, e.seq), -1);
+    if (newest < last.current.seq) last.current.seq = newest; // a replay was wound back
     const { sounds, lastSeq } = newSounds(state.events, last.current.seq, frame?.tick ?? 0);
     last.current.seq = lastSeq;
     if (on) sounds.forEach(effect);

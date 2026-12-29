@@ -4,7 +4,8 @@ import { useApp, useLoad } from '../context';
 import { short, when } from '../format';
 import { C } from '../theme';
 import { SavedReport } from './MatchReport';
-import { Card, Empty, Muted, Row, Screen, T, Tabs, Title, Waiting } from '../ui';
+import WorldMatches from './WorldMatches';
+import { Button, Card, Empty, Muted, Row, Screen, T, Tabs, Title, Waiting } from '../ui';
 
 const ZONE = { PROMOTION: ['UP', C.lime], PLAYOFF: ['PO', C.violetSoft], RELEGATION: ['DN', C.redSoft], ULC: ['ULC', C.lime] };
 const num = { width: 22, textAlign: 'right', fontSize: 12 };
@@ -50,7 +51,7 @@ function Tie({ tie, showDivision, onOpenLive }) {
     if (tie.status === 'FINISHED') setOpen((value) => !value);
     else {
       if (onOpenLive) onOpenLive(tie.fixtureId);
-      else go('live', { fixtureId: tie.fixtureId });
+      else go('live', { fixtureId: tie.fixtureId, back: 'competitions', tab: 'watch' });
     }
   };
   return (
@@ -65,7 +66,7 @@ function Tie({ tie, showDivision, onOpenLive }) {
             <Muted style={tie.status === 'LIVE' && { color: C.redSoft }}>{state}</Muted>
           </View>
         </Row>
-        {open ? <Muted>{tie.status === 'FINISHED' ? `Finished · ${new Date(tie.kickoffUtc).toLocaleDateString()}` : state}</Muted> : null}
+        {open ? <Button label="WATCH FULL MATCH" kind="quiet" onPress={() => go('replay', { fixtureId: tie.fixtureId, back: 'competitions', tab: 'watch' })} /> : null}
       </Card>
     </Pressable>
   );
@@ -189,8 +190,8 @@ export default function Competitions({ initial = 'league' }) {
   return (
     <Screen>
       <Title>Competitions</Title>
-      <Tabs value={tab} onChange={setTab} items={[['league', 'DIVISION'], ['cup', 'LOC'], ['ulc', 'ULC']]} />
-      <Panel key={tab} tab={tab} />
+      <Tabs value={tab} onChange={setTab} items={[['league', 'DIVISION'], ['cup', 'LOC'], ['ulc', 'ULC'], ['watch', 'WATCH']]} />
+      {tab === 'watch' ? <WorldMatches /> : <Panel key={tab} tab={tab} />}
     </Screen>
   );
 }

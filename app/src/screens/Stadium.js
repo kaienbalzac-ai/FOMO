@@ -1,9 +1,11 @@
 import { useRef, useState } from 'react';
-import { View } from 'react-native';
+import { Pressable, View } from 'react-native';
 import { useApp, useLoad, useNow } from '../context';
 import { countdown, errorText, num } from '../format';
+import { PALETTES } from '../ground';
 import { C } from '../theme';
 import { Button, Card, Muted, Row, Screen, T, Title, Waiting } from '../ui';
+import MatchPitch from './MatchPitch';
 
 const SIDE_NAME = { NORTH: 'North', SOUTH: 'South', EAST: 'East', WEST: 'West' };
 const EFFECT_NAME = { MORALE: 'Morale', FAN_GAIN: 'Fan gain', TV_REVENUE: 'TV revenue', SPONSOR: 'Sponsor' };
@@ -67,6 +69,14 @@ export default function Stadium() {
   const [busy, setBusy] = useState(false);
   const key = useRef(null);
 
+  const [skin, setSkin] = useState(null); // the look being tried on
+  const [future, setFuture] = useState(false); // show it at the highest level
+  const wear = async () => {
+    setBusy(true);
+    try { await api('/stadium/skin', { method: 'PUT', body: { skin } }); await stadium.reload(); notify('Your stadium has a new look.'); setSkin(null); } catch (e) { notify(errorText(e.code)); }
+    setBusy(false);
+  };
+
   const upgrade = async (side) => {
     setBusy(true);
     if (key.current?.side !== side) {
@@ -90,12 +100,25 @@ export default function Stadium() {
 
   if (!stadium.data) return <Screen><Title>Stadium</Title><Waiting {...stadium} /></Screen>;
   const { fans, cr, capacity, division, ticketing, stands } = stadium.data;
+  const shown = skin ?? stadium.data.skin;
 
   return (
     <Screen>
       <Row style={{ justifyContent: 'space-between' }}>
         <Title>Stadium</Title>
         <T style={{ color: C.lime, fontWeight: '700' }}>{num(cr)} CR</T>
+      </Row>
+      <MatchPitch frame={null} ground={{ levels: Object.fromEntries(stands.map((x) => [x.side, future ? 5 : x.level])), capacity, attendance: ticketing.expectedAttendance, skin: shown }} />
+      <Row style={{ flexWrap: 'wrap', gap: 6 }}>
+        {stadium.data.skins.map((x) => (
+          <Pressable key={x.id} accessibilityRole="button" accessibilityState={{ selected: x.id === shown }} onPress={() => setSkin(x.id)} style={{ minHeight: 44, flexGrow: 1, flexBasis: '30%', borderRadius: 10, borderWidth: 2, borderColor: x.id === shown ? C.lime : C.border, paddingHorizontal: 8, flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+            <View style={{ width: 14, height: 14, borderRadius: 7, backgroundColor: PALETTES[x.id].glow, borderWidth: 2, borderColor: PALETTES[x.id].best }} /><T style={{ fontSize: 12, fontWeight: '600' }}>{x.name}</T>
+          </Pressable>
+        ))}
+      </Row>
+      <Row>
+        <View style={{ flex: 1 }}><Button label={future ? 'SHOW MY LEVEL' : 'SEE IT AT LEVEL 5'} kind="quiet" onPress={() => setFuture(!future)} /></View>
+        <View style={{ flex: 1 }}><Button label={shown === stadium.data.skin ? 'IN USE' : 'USE THIS LOOK'} disabled={busy || shown === stadium.data.skin} onPress={wear} /></View>
       </Row>
       <Card style={{ borderColor: C.violet }}>
         <Row style={{ justifyContent: 'space-between' }}>

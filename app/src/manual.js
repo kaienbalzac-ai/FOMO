@@ -10,6 +10,9 @@ export const MANUAL = [
     'League matches start by themselves at a fixed time every day. Your team plays even when you are away.',
     'Both teams walk out first, five seconds each, with their club songs. Use that time to check your plan.',
     'A match lasts about five and a half minutes.',
+    'QUICK MATCH finds a bot at once. Check your plan, tap NEXT and the match starts.',
+    'Tap TEAM · FORMATION in a match to change your shape, swap two players or bring one on. At half time you do it in the dressing room.',
+    'The stands around the pitch are the home club’s own. They grow with every stadium upgrade.',
     'Lime dots are your players. Yellow means he is struggling. The small bar under him is his energy.',
     'Tap one of your players to give him an order or take him off. You have five changes.',
     'Tap 🔊 at the top to turn the sound on or off.',
@@ -31,6 +34,7 @@ export const MANUAL = [
     'Matches cost energy and it comes back with time. Rest tired players or use your bench.',
     'Your academy finds three young players from your country each season. Look under Academy in the market.',
     'Every country is equally strong. Only names and flags are different.',
+    'Choose shirt numbers in the Dressing Room, or tap AUTO.',
     'Training lifts a player until he reaches his potential.',
   ] },
   { icon: '⌕', title: 'Buying and borrowing', lines: [
@@ -53,6 +57,8 @@ export const MANUAL = [
     'A season lasts 28 days. A win is three points and a draw is one.',
     'The top of the table goes up and the bottom goes down. Some places play a playoff on day 27.',
     'Your continent has its own cup: lose and you are out.',
+    'Under WATCH you can follow any league, cup or ULC match live, or see it again in full.',
+    'Full replays last until the next season starts. Finals are kept for ever.',
     'Clubs with (Bot) in the name have no manager. A new manager can take one over.',
   ] },
   { icon: '♛', title: 'Trophies and awards', lines: [

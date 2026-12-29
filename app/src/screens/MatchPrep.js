@@ -73,16 +73,32 @@ function Report({ fixture, report, reload }) {
 }
 
 export default function MatchPrep({ fixtureId }) {
+  const { api, go, notify } = useApp();
+  const [starting, setStarting] = useState(false);
   const state = useLoad(fixtureId ? `/preparation?fixture=${fixtureId}` : '/preparation', 30000);
   const now = useNow();
   if (!state.data) return <Screen><Waiting {...state} /></Screen>;
   const { fixture, readiness, report, lineupReady, tired = [] } = state.data;
   if (!fixture) return <Screen><Empty>No match to prepare for. Send a challenge under Matches to play now.</Empty></Screen>;
   const left = new Date(fixture.kickoffUtc) - now;
+  const begin = async () => {
+    setStarting(true);
+    try {
+      await api(`/friendlies/${fixture.friendlyId}/start`, { method: 'POST' });
+      go('live', { fixtureId: fixture.id, back: 'matches', tab: 'friendly' });
+    } catch (e) { notify(errorText(e.code)); setStarting(false); }
+  };
   return (
     <Screen>
       <Title>{fixture.home ? 'Home' : 'Away'} v {fixture.opponent}</Title>
       <Muted>{fixture.competition.replace(/_/g, ' ')} · {when(fixture.kickoffUtc, now)}{left > 0 ? ` · starts in ${countdown(left)}` : ''}</Muted>
+      {fixture.isBot && fixture.friendlyId ? (
+        <>
+          <Button label={starting ? 'STARTING…' : 'NEXT · START MATCH'} disabled={starting || !lineupReady} onPress={begin} />
+          <Button label="CHANGE TACTICS" kind="quiet" onPress={() => go('squad', { tab: 'tactics' })} />
+        </>
+      ) : !fixture.isBot && left > 0 ? <Muted>Your opponent is a real manager. Use this time to set your tactics: the match starts by itself.</Muted> : null}
+      {state.data.weather ? <Card><Row><T style={{ fontSize: 24 }}>{state.data.weather.icon}</T><View style={{ flex: 1, gap: 2 }}><T style={{ fontWeight: '700' }}>{state.data.weather.name}</T><Muted>{state.data.weather.text}</Muted></View></Row></Card> : null}
       <Card style={{ gap: 14 }}>
         <Row>
           <View style={{ flex: 1, gap: 2 }}><T style={{ fontWeight: '700', fontSize: 16 }}>Match readiness</T><Muted>Your players get +{readiness.bonusPct}% in this match, out of +{readiness.maxBonusPct}%.</Muted></View>

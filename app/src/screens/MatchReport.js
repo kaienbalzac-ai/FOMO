@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Modal, ScrollView, StyleSheet, Pressable, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useLoad } from '../context';
+import { useApp, useLoad } from '../context';
 import { headline, momentumBars, playerOfTheMatch, ratingColor, ratingsList, statLines, storyLines } from '../matchReport';
 import { C } from '../theme';
 import { Button, Card, Muted, Row, T, Tabs, Waiting } from '../ui';
@@ -144,6 +144,7 @@ export function MatchReport({ hub, lineups, clubs, score, yourSide }) {
 }
 
 export function SavedReport({ fixtureId, onClose, backLabel = '‹ Results' }) {
+  const { go } = useApp();
   const [watching, setWatching] = useState(false);
   const state = useLoad(`/matches/${fixtureId}/report`);
   const r = state.data;
@@ -161,6 +162,7 @@ export function SavedReport({ fixtureId, onClose, backLabel = '‹ Results' }) {
               </Row>
               {r.penalties ? <Muted style={{ textAlign: 'center' }}>Penalties {r.penalties.home} - {r.penalties.away}</Muted> : null}
               {r.hasHighlights ? <Button label="WATCH HIGHLIGHTS" onPress={() => setWatching(true)} /> : null}
+              {r.replay ? <Button label="WATCH FULL MATCH" kind="quiet" onPress={() => { onClose(); go('replay', { fixtureId: String(fixtureId), back: 'matches', tab: 'friendly' }); }} /> : null}
               {watching ? <Highlights fixtureId={fixtureId} onClose={() => setWatching(false)} /> : null}
               <MatchReport hub={r.dataHub} lineups={r.lineups} clubs={r.clubs} score={r.score} yourSide={r.yourSide} />
             </>

@@ -1456,6 +1456,7 @@
   "match": {
     "tickHz": 20,
     "halfSeconds": 135,
+    "goalPauseSeconds": 3,
     "maxStoppageSeconds": 12,
     "maxSubs": 5,
     "magnusKm": [
@@ -1464,11 +1465,11 @@
     ],
     "knuckleballMaxRpm": 15,
     "lengthSeconds": [
-      300,
+      308,
       346
     ],
     "preMatchSeconds": [
-      10,
+      18,
       20
     ],
     "halfTimeSeconds": [
@@ -1498,7 +1499,7 @@
         "KEEP_SIMPLE": { "tackleRange": 1, "tackle": 1, "foul": 1, "fatigue": 0.95, "shot": 0.7, "dribble": 0.95, "forward": -0.15, "passing": 0.05 }
       }
     },
-    "engineVersion": "0.15.0",
+    "engineVersion": "0.16.0",
     "tuning": {
       "abilityWeight": 0.7,
       "mentalities": {
@@ -1713,11 +1714,14 @@
   },
   "live": {
     "framesPerSecond": 10,
+    "lobbySeconds": 20,
+    "introSeconds": 6,
     "maxCommandsPerSide": 100,
     "leaseSeconds": 30
   },
   "friendlies": {
     "instantDelayMinutes": 5,
+    "quickMinutes": 15,
     "lockMinutes": 1,
     "officialMatchGapMinutes": 30,
     "friendlyGapMinutes": 10,
@@ -1747,7 +1751,8 @@
     "nominees": 20, "minAppsShare": 0.5, "goal": 1, "assist": 0.6, "perDivision": 1.5, "youngAge": 21, "nightsShown": 6, "shotsShown": 120
   },
   "inbox": { "keepDays": 60, "shown": 60 },
-  "highlights": { "clips": 6, "maxClips": 12, "minChances": 1, "secondsBefore": 7, "framesPerSecond": 5 },
+  "highlights": { "clips": 6, "maxClips": 12, "minChances": 1, "secondsBefore": 7,
+    "secondsAfterGoal": 2.5, "framesPerSecond": 5 },
   "board": {
     "minMatchesLeft": 13,
     "topDivisionTarget": 4,

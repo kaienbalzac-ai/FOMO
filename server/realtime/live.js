@@ -13,23 +13,27 @@ const { payWages } = require('../src/wages');
 const { recoverEnergy } = require('../src/energy');
 const runner = require('../src/runner');
 const { clubSongs } = require('../src/songs');
+const { numbersOf } = require('../src/numbers');
+const { groundOf } = require('../src/ground');
+const { PRIVATE } = require('../src/watch');
 const ws = require('./ws');
 
 const HZ = config.match.tickHz;
 const FRAME_EVERY = Math.round(HZ / config.live.framesPerSecond);
 const DATA_HUB_EVERY = HZ * 5;
-const PRIVATE = new Set(['PLAN_WAITING', 'STRATEGY', 'MENTALITY', 'TWEAK', 'SHOUT', 'PLAYER_ORDER', 'INPUT_REJECTED']); // only the owner sees these
+const RESHAPED = new Set(['FORMATION', 'SWAP', 'SUBSTITUTION', 'RED_CARD', 'LINEUP_CHANGE']); // where your players stand has changed
 const round = (v) => Math.round(v * 10) / 10;
 
-function createLive({ pool, now = () => new Date(), owner = crypto.randomUUID(), log = console.error }) {
+function createLive({ pool, lobbySeconds = config.live.lobbySeconds, introSeconds = config.live.introSeconds, now = () => new Date(), owner = crypto.randomUUID(), log = console.error }) {
   const matches = new Map(); // fixture id -> live state
   const retryAfter = new Map(); // fixture id -> time, for fixtures that failed to start
   const lease = () => ({ owner, until: new Date(now().getTime() + config.live.leaseSeconds * 1000) });
 
   function host(fixture, setup, startedAt) {
     const m = {
-      fixture, setup, startedAt, engine: createMatch(setup), seen: 0, public: [], viewers: new Map(),
+      fixture, setup, startedAt, engine: createMatch(setup, { view: true }), seen: 0, public: [], viewers: new Map(),
       frame: null, dataHub: null, sent: { STRATEGY: { home: 0, away: 0 } }, commands: { home: 0, away: 0 },
+      ready: { home: false, away: false }, bots: { home: true, away: true }, lobbyEnds: null,
       score: { home: 0, away: 0 }, done: false, saving: null, known: 0,
     };
     matches.set(String(fixture.id), m);
@@ -57,6 +61,7 @@ function createLive({ pool, now = () => new Date(), owner = crypto.randomUUID(),
       if (e.type === 'GOAL_DISALLOWED') m.score[e.side] -= 1;
       m.public.push(e);
       for (const [conn, side] of m.viewers) if (visibleTo(e, side)) conn.send({ type: 'EVENT', fixtureId: String(m.fixture.id), event: e });
+      if (RESHAPED.has(e.type)) for (const [conn, side] of m.viewers) if (side === e.side) conn.send({ type: 'SHAPE', fixtureId: String(m.fixture.id), shape: m.engine.shape(side) });
     }
     if (!reviewing) {
       m.frame = {
@@ -72,6 +77,26 @@ function createLive({ pool, now = () => new Date(), owner = crypto.randomUUID(),
       ...(dataHubUpdated && { dataHub: m.dataHub }),
     };
     for (const conn of m.viewers.keys()) conn.send(msg);
+  }
+
+  // Before kick-off each manager has a few seconds to set his team. When everyone is ready, or the time is up,
+  // both clubs are presented and then the clock starts.
+  const lobbyOf = (m) => {
+    const left = (at) => Math.max(0, at - now());
+    return m.lobbyEnds === null || m.engine.snapshot().tick > 0 || left(m.startedAt) === 0 ? null
+      : { setMs: left(m.lobbyEnds), startMs: left(m.startedAt), ready: m.ready, bots: m.bots };
+  };
+  const tellLobby = (m) => { const lobby = lobbyOf(m); for (const conn of m.viewers.keys()) conn.send({ type: 'LOBBY', fixtureId: String(m.fixture.id), lobby }); };
+  function setReady(m, side) {
+    if (!side || !lobbyOf(m)) return;
+    m.ready[side] = true;
+    if (['home', 'away'].every((s) => m.ready[s] || m.bots[s]) && m.lobbyEnds > now()) {
+      m.lobbyEnds = now();
+      m.startedAt = new Date(now().getTime() + introSeconds * 1000);
+      pool.query('UPDATE matches SET started_at_utc=$2 WHERE fixture_id=$1', [m.fixture.id, m.startedAt.toISOString()])
+        .catch((err) => log(`kick-off time not saved: ${err.message}`));
+    }
+    tellLobby(m);
   }
 
   // Steps the engine up to where the wall clock says it should be.
@@ -135,13 +160,18 @@ function createLive({ pool, now = () => new Date(), owner = crypto.randomUUID(),
         const next = await transaction(pool, async (db) => {
           fixture = await runner.claimFixture(db, now(), skip());
           if (!fixture) return null;
-          const startedAt = now();
+          const people = (await db.query('SELECT id FROM clubs WHERE id IN ($1,$2) AND user_id IS NOT NULL', [fixture.home_club_id, fixture.away_club_id])).rows.map((r) => r.id);
+          // A match between two bots needs no time to get ready
+          const wait = people.length ? lobbySeconds : 0, intro = people.length && lobbySeconds ? introSeconds : 0;
+          const lobbyEnds = new Date(now().getTime() + wait * 1000), startedAt = new Date(lobbyEnds.getTime() + intro * 1000);
           const setup = await runner.prepareFixture(db, fixture, startedAt, lease());
           await db.query("UPDATE fixtures SET status='LIVE' WHERE id=$1", [fixture.id]);
-          return { setup, startedAt };
+          return { setup, startedAt, lobbyEnds: wait ? lobbyEnds : null, people };
         });
         if (!next) return started;
-        host(fixture, next.setup, next.startedAt);
+        const m = host(fixture, next.setup, next.startedAt);
+        m.lobbyEnds = next.lobbyEnds;
+        m.bots = { home: !next.people.includes(fixture.home_club_id), away: !next.people.includes(fixture.away_club_id) };
         started += 1;
       } catch (err) {
         if (!fixture) throw err;
@@ -208,13 +238,14 @@ function createLive({ pool, now = () => new Date(), owner = crypto.randomUUID(),
     let entry;
     try {
       // Copy only known fields into the log
-      const clean = cmd?.type === 'SUB' ? { type: 'SUB', out: String(cmd.out), in: String(cmd.in) }
+      const clean = cmd?.type === 'SUB' || cmd?.type === 'SWAP' ? { type: cmd.type, out: String(cmd.out), in: String(cmd.in) }
         : cmd?.type === 'PLAYER_ORDER' ? { type: 'PLAYER_ORDER', player: String(cmd.player), value: cmd.value } : { type: cmd?.type, value: cmd?.value };
       entry = m.engine.submit(side, clean);
     } catch {
       return { type: 'ERROR', code: 'BAD_COMMAND' };
     }
     m.commands[side] += 1;
+    if (lobbyOf(m)) { m.engine.settle(); for (const [conn, s] of m.viewers) if (s === side) conn.send({ type: 'SHAPE', fixtureId: String(m.fixture.id), shape: m.engine.shape(side) }); }
     const clubId = side === 'home' ? m.fixture.home_club_id : m.fixture.away_club_id;
     pool.query(
       `INSERT INTO match_inputs(fixture_id, seq, tick, club_id, command) VALUES ($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING`,
@@ -238,19 +269,22 @@ function createLive({ pool, now = () => new Date(), owner = crypto.randomUUID(),
       const m = matches.get(String(msg.fixtureId));
       if (!m) return conn.send({ type: 'ERROR', code: 'NOT_LIVE' });
       const side = await sideOf(m, userId);
+      if (msg.type === 'READY') return setReady(m, side);
       if (msg.type === 'COMMAND') return conn.send(command(m, side, msg.command));
       if (msg.type !== 'SUBSCRIBE') return conn.send({ type: 'ERROR', code: 'BAD_MESSAGE' });
       advance(m);
       m.viewers.set(conn, side);
       watching.add(m);
+      const numbers = await numbersOf(pool, [m.fixture.home_club_id, m.fixture.away_club_id]);
       const names = (team) => [...team.starters, ...team.bench].map((p, i) => (
-        { id: p.id, name: p.name, position: p.position, starter: i < team.starters.length }));
+        { id: p.id, name: p.name, position: p.position, starter: i < team.starters.length, number: numbers.get(p.id) ?? null }));
       const clubs = (await pool.query('SELECT id, name FROM clubs WHERE id IN ($1,$2)', [m.fixture.home_club_id, m.fixture.away_club_id])).rows;
       const clubName = (id) => clubs.find((c) => c.id === id).name;
       const [homeSong, awaySong] = await clubSongs(pool, [m.fixture.home_club_id, m.fixture.away_club_id]);
       return conn.send({
-        type: 'JOINED', fixtureId: String(m.fixture.id), yourSide: side,
+        type: 'JOINED', lobby: lobbyOf(m), fixtureId: String(m.fixture.id), yourSide: side,
         clubs: { home: clubName(m.fixture.home_club_id), away: clubName(m.fixture.away_club_id) }, songs: { home: homeSong, away: awaySong },
+        ground: await groundOf(pool, m.fixture.home_club_id), weather: m.setup.weather ?? 'CLEAR', shape: side ? m.engine.shape(side) : null,
         lineups: { home: names(m.setup.home), away: names(m.setup.away) },
         score: m.score, frame: m.frame, dataHub: m.dataHub ?? m.engine.dataHub(),
         events: m.public.filter((e) => visibleTo(e, side)),

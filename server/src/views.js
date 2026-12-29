@@ -19,6 +19,8 @@ const { groupTables } = require('./ulc');
 const { playerHistory } = require('./stats');
 const { renewalDiscount } = require('./squad');
 const { talentTotals } = require('./talents');
+const { canReplay, seasonNow } = require('./watch');
+const { groundOf } = require('./ground');
 const { canDrill, understandingOf } = require('./understanding');
 
 const DIVISIONS = config.pyramid.divisions; // Apex first
@@ -664,9 +666,10 @@ async function matchDataHubView(db, userId, fixtureId) {
 }
 
 // Everything the report page draws, for a manager who played in the match
-async function matchReportView(db, userId, fixtureId) {
+async function matchReportView(db, userId, fixtureId, now = new Date()) {
   const [match] = await rows(db,
-    `SELECT ${TIE_COLUMNS}, f.competition, m.data_hub, h.user_id AS home_user
+    `SELECT ${TIE_COLUMNS}, f.competition, f.season_id, m.data_hub, m.engine_version, m.config_version, h.user_id AS home_user,
+            EXISTS (SELECT 1 FROM match_replays r WHERE r.fixture_id=f.id) AS kept
        FROM fixtures f ${TIE_JOINS}
       WHERE f.id=$1 AND (h.user_id=$2 OR a.user_id=$2)`,
     [fixtureId, userId]);
@@ -684,6 +687,7 @@ async function matchReportView(db, userId, fixtureId) {
     clubs: { home: match.home_name, away: match.away_name },
     lineups: { home: lineup(match.home_club_id), away: lineup(match.away_club_id) },
     dataHub: match.data_hub,
+    replay: canReplay(match, await seasonNow(db, now)),
     hasHighlights: (await rows(db, 'SELECT 1 FROM match_highlights WHERE fixture_id=$1', [fixtureId])).length > 0,
   };
 }
@@ -693,7 +697,8 @@ async function highlightsView(db, userId, fixtureId) {
   const [saved] = await rows(db, 'SELECT clips FROM match_highlights WHERE fixture_id=$1', [fixtureId]);
   if (!saved) throw new HttpError(404, 'NO_HIGHLIGHTS');
   const { dataHub, ...match } = report;
-  return { ...match, framesPerSecond: config.highlights.framesPerSecond, clips: saved.clips };
+  const [home] = await rows(db, 'SELECT home_club_id FROM fixtures WHERE id=$1', [fixtureId]);
+  return { ...match, ground: await groundOf(db, home.home_club_id), framesPerSecond: config.highlights.framesPerSecond, clips: saved.clips };
 }
 
 // The three lines on the Home competitions card

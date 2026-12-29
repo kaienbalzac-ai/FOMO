@@ -94,19 +94,22 @@ test('app: every kick, whistle and roar comes from the match, and old events sta
   assert.deepStrictEqual(newSounds([{ seq: 1, tick: 10, type: 'GOAL' }], -1, 5000).sounds, []);
 });
 
-test('app: the teams walk out one after the other and end in their places', async () => {
-  const { walkout, songNow } = await load('walkout.js');
+test('app: both teams walk out and line up, each song plays, and everyone ends in his place', async () => {
+  const { walkout, songNow, TOSS_FROM, TOSS_SECONDS, SETTLE } = await load('walkout.js');
   const m = createMatch(setup(78));
   const at = (tick) => { while (m.snapshot().tick < tick) m.step(); return m.snapshot(); };
   const side = (frame, s) => walkout(frame).players.filter((p) => p.side === s);
-  const early = at(80);
+  const early = at(90);
   assert.strictEqual(songNow(early).side, 'home');
-  assert.ok(side(early, 'home').length === 11 && side(early, 'away').length === 0);
+  assert.ok(side(early, 'home').length === 11 && side(early, 'away').length === 11);
   const later = at(150);
   assert.deepStrictEqual(songNow(later), { side: 'away', offset: 2.5 });
-  assert.strictEqual(side(later, 'away').length, 11);
+  assert.strictEqual(new Set(walkout(later).players.map((p) => p.y)).size, 1, 'one straight row');
   for (const p of walkout(later).players) assert.ok(p.x >= 0 && p.x <= 105 && p.y >= 0 && p.y <= 68);
-  const done = at(200);
+  const captains = walkout(at((TOSS_FROM + 2) * 20)).players.filter((p) => Math.abs(p.y - 34) < 0.1);
+  assert.ok(captains.length === 2 && captains[0].side !== captains[1].side);
+  const done = at((TOSS_FROM + TOSS_SECONDS + SETTLE) * 20);
+  assert.strictEqual(done.phase, 'PRE_MATCH', 'all of it fits before the whistle');
   assert.strictEqual(walkout(done), done);
   assert.strictEqual(walkout(null), null);
 });
