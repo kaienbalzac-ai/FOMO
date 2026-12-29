@@ -6,7 +6,7 @@ import { C } from '../theme';
 import { SavedReport } from './MatchReport';
 import WorldCup from './WorldCup';
 import WorldMatches from './WorldMatches';
-import { Button, Card, Empty, Muted, Row, Screen, T, Tabs, Title, Waiting } from '../ui';
+import { Button, Card, Empty, Muted, Row, Screen, T, Tabs, Waiting } from '../ui';
 
 const ZONE = { PROMOTION: ['UP', C.lime], PLAYOFF: ['PO', C.violetSoft], RELEGATION: ['DN', C.redSoft], ULC: ['ULC', C.lime] };
 const num = { width: 22, textAlign: 'right', fontSize: 12 };
@@ -190,7 +190,6 @@ export default function Competitions({ initial = 'league' }) {
   const [tab, setTab] = useState(initial);
   return (
     <Screen>
-      <Title>Competitions</Title>
       <Tabs value={tab} onChange={setTab} items={[['league', 'DIVISION'], ['cup', 'LOC'], ['ulc', 'ULC'], ['world', 'WORLD'], ['watch', 'WATCH']]} />
       {tab === 'watch' ? <WorldMatches /> : tab === 'world' ? <WorldCup /> : <Panel key={tab} tab={tab} />}
     </Screen>

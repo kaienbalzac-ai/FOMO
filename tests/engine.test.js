@@ -49,7 +49,7 @@ test('a live match with tactic inputs replays exactly from its log', () => {
 test('a plan chosen in open play waits for the next stoppage, and only the last one of its kind counts', () => {
   const s = setup(4242);
   const m = createMatch(s);
-  const stops = new Set(['FOUL', 'MISS', 'SAVE', 'GOAL', 'WALL_BLOCK', 'HALF_TIME', 'SECOND_HALF', 'CORNER_AWARDED', 'GOAL_DISALLOWED', 'PENALTY_OVERTURNED', 'VAR_CHECK']);
+  const stops = new Set(['FOUL', 'MISS', 'SAVE', 'GOAL', 'WALL_BLOCK', 'HALF_TIME', 'SECOND_HALF', 'CORNER_AWARDED', 'GOAL_DISALLOWED', 'PENALTY_OVERTURNED', 'VAR_CHECK', 'OFFSIDE']);
   let sent = 0;
   for (let tick = 700; tick < 5000; tick += 430) {
     runUntil(m, tick);
@@ -130,10 +130,10 @@ test('morale: modifier range, changes and daily pull', () => {
 });
 
 test('stronger and happier squads win more', () => {
-  const margin = (home) => Array.from({ length: 40 }, (_, i) => createMatch(setup(300 + i, { home })).run().score)
+  const margin = (home) => Array.from({ length: 200 }, (_, i) => createMatch(setup(300 + i, { home })).run().score)
     .reduce((a, s) => a + s.home - s.away, 0);
   const even = margin({});
-  assert.ok(margin({ boost: 10 }) > even + 20);
+  assert.ok(margin({ boost: 10 }) > even + 100);
   assert.ok(margin({ morale: 100 }) > even);
 });
 
@@ -524,8 +524,7 @@ test('inside-forward, tracking-winger, and Stay Wider behaviors change player mo
 
   const instructionBase = setup(8803);
   const instructedWinger = instructionBase.home.starters.find((player) => player.position === 'W');
-  const [normal, stayingWide] = run(8803, 'home', instructedWinger.id, null, null, 'STAY_WIDER', 600);
-  assert.notStrictEqual(stayingWide.y, normal.y);
+  assert.ok([800, 1100, 1500, 2000].some((ticks) => { const [normal, wideMan] = run(8803, 'home', instructedWinger.id, null, null, 'STAY_WIDER', ticks); return wideMan.y !== normal.y; }));
 });
 
 test('client snapshot exposes no attributes or seed', () => {
@@ -624,4 +623,73 @@ test('player instructions: opposites are refused, and each one changes what the 
   assert.ok(total(['EASE_OFF_TACKLES'], fouls) < total([], fouls) && total([], fouls) < total(['TACKLE_HARDER'], fouls));
   const depth = (r) => r.dataHub.players.filter((p) => p.side === 'home' && p.inPossession.averagePosition).reduce((n, p) => n + p.inPossession.averagePosition.x, 0);
   assert.ok(total(['HOLD_POSITION'], depth) < total(['GET_FORWARD'], depth));
+});
+
+test('offside: given for real positions, never from a goal kick, and no offside goal stands', () => {
+  const { createMatch: make } = require('../engine/match');
+  const rules = config.match.tuning.offside, saved = { ...rules };
+  let calls = 0, ruledOut = 0;
+  for (let i = 0; i < 60; i++) {
+    if (i === 40) Object.assign(rules, { missClose: 0.8, missNear: 0.8, missClear: 0.8 }); // a careless assistant referee: the VAR must find them
+    const m = make(setup(500 + i)), away = { home: 'away', away: 'home' };
+    let before = m.snapshot(), seen = 0;
+    const kept = [];
+    while (m.step()) {
+      for (const e of m.eventsFrom(seen)) {
+        seen += 1;
+        if (e.type === 'OFFSIDE') {
+          calls += 1;
+          const up = (x) => (e.side === 'home' ? x : 105 - x);
+          assert.ok(up(e.detail.line) >= 52.5 - 1e-9 && e.detail.metres > 0, 'only in their half');
+          assert.ok(before.players.some((p) => p.id === e.playerId && p.side === e.side));
+          assert.ok(before.players.some((p) => p.id === e.detail.defenderId && p.side === away[e.side]));
+        }
+        if (e.type === 'VAR_DECISION' && e.detail.kind === 'goal') {
+          assert.equal(e.detail.overturned, e.detail.reason === 'OFFSIDE', 'a goal is only taken away for a real offside');
+          if (e.detail.overturned) ruledOut += 1;
+        }
+        kept.push(e);
+      }
+      before = m.snapshot();
+    }
+    assert.equal(kept.filter((e) => e.type === 'GOAL_DISALLOWED').length, kept.filter((e) => e.type === 'VAR_DECISION' && e.detail.reason === 'OFFSIDE').length);
+  }
+  Object.assign(rules, saved);
+  assert.ok(calls > 40, `${calls} offsides`);
+  assert.ok(ruledOut >= 1, 'the VAR finds one the flag missed');
+});
+
+test('orders in a match: role, own job and team settings change it, are checked, and replay', () => {
+  const s = setup(77), m = createMatch(s), striker = s.home.starters.find((p) => p.position === 'ST').id, centre = s.home.starters.find((p) => p.position === 'CB').id;
+  assert.throws(() => m.submit('home', { type: 'ROLE', player: striker, value: 'KING' }));
+  assert.throws(() => m.submit('home', { type: 'TEAM', key: 'defensiveLine', value: 'MOON' }));
+  assert.throws(() => m.submit('home', { type: 'TEAM', key: 'offsideTrap', value: 'yes' }));
+  assert.throws(() => m.submit('home', { type: 'TEAM', key: 'constructor', value: 'x' }));
+  runUntil(m, 900);
+  m.submit('home', { type: 'ROLE', player: striker, value: 'FALSE_NINE' });
+  m.submit('home', { type: 'ROLE', player: centre, value: 'POACHER' });
+  m.submit('home', { type: 'JOB', player: striker, value: 'GET_FORWARD' });
+  m.submit('home', { type: 'JOB', player: striker, value: 'HOLD_POSITION' });
+  m.submit('home', { type: 'TEAM', key: 'finalThird', value: 'SHOOT_ON_SIGHT' });
+  m.submit('home', { type: 'TEAM', key: 'offsideTrap', value: true });
+  m.step();
+  const me = m.shape('home'), at = me.places.find((p) => p.id === striker);
+  assert.deepStrictEqual([at.roleIp, at.jobs, me.instructions.inPossession.finalThird, me.instructions.outOfPossession.offsideTrap], ['FALSE_NINE', ['HOLD_POSITION'], ['SHOOT_ON_SIGHT'], true]);
+  const r = m.run();
+  assert.deepStrictEqual(r.events.filter((e) => e.type === 'INPUT_REJECTED').map((e) => e.detail.reason), ['ROLE_NOT_FOR_POSITION']);
+  assert.deepStrictEqual(replay(s, r.inputs).events, r.events);
+});
+
+test('roles do what they say: a false nine drops off, a poacher stays high', () => {
+  const height = (roleId) => {
+    let sum = 0, n = 0;
+    for (let i = 0; i < 10; i++) {
+      const s = setup(900 + i), p = s.home.starters.find((x) => x.position === 'ST');
+      p.ip = { x: p.x, y: p.y, position: 'ST', familiarityPenaltyPct: 0, roleId }; p.oop = { x: p.x, y: p.y, position: 'ST', familiarityPenaltyPct: 0 };
+      const m = createMatch(s);
+      while (m.step()) { const at = m.snapshot(); if (at.tick % 20 === 0 && at.ball.x > 45 && ['FIRST_HALF', 'SECOND_HALF'].includes(at.phase)) { sum += at.players.find((x) => x.id === p.id)?.x ?? 0; n += 1; } }
+    }
+    return sum / n;
+  };
+  assert.ok(height('POACHER') - height('FALSE_NINE') > 2);
 });

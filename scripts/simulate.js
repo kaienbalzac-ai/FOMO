@@ -16,6 +16,7 @@ for (let i = 0; i < n; i++) {
   add('goals', home + away);
   add('reviews', r.reviews);
   for (const s of Object.values(r.stats)) for (const [k, v] of Object.entries(s)) if (k !== 'possessionTicks') add(k, v);
+  add('varOffsideGoals', r.events.filter((e) => e.type === 'GOAL_DISALLOWED').length);
   add('penalties', r.events.filter((e) => e.type === 'PENALTY_AWARDED').length);
 }
 const per = Object.fromEntries(Object.entries(sum).map(([k, v]) => [k, +(v / n).toFixed(3)]));

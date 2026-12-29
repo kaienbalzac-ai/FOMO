@@ -52,15 +52,25 @@ function tone(at, seconds, frequency, type, level, out) {
   return o;
 }
 
+// A referee's whistle: clean high notes that chirp up, flutter as the pea spins, and drop when he stops,
+// with some breath in it and a short echo from the stands
 function blow(at, seconds) {
-  // A pea whistle: two close high notes, trembling quickly
-  for (const f of [2350, 2490]) {
-    const o = tone(at, seconds, f, 'square', 0.045);
-    const shake = ctx.createOscillator(), depth = ctx.createGain();
-    shake.frequency.value = 38; depth.gain.value = 90;
-    shake.connect(depth); depth.connect(o.frequency); shake.start(at); shake.stop(at + seconds);
+  const out = ctx.createGain(), flutter = ctx.createGain(), pea = ctx.createOscillator(), depth = ctx.createGain(), end = at + seconds;
+  flutter.gain.value = 0.72;
+  pea.type = 'triangle'; pea.frequency.value = 31; depth.gain.setValueAtTime(0, at); depth.gain.linearRampToValueAtTime(0.28, at + 0.07);
+  pea.connect(depth); depth.connect(flutter.gain); pea.start(at); pea.stop(end + 0.2);
+  flutter.connect(out); out.connect(master);
+  for (const [wait, level] of [[0.12, 0.2], [0.26, 0.09]]) {
+    const echo = ctx.createDelay(0.5), quiet = ctx.createGain();
+    echo.delayTime.value = wait; quiet.gain.value = level; out.connect(echo); echo.connect(quiet); quiet.connect(master);
   }
-  hiss(at, 'bandpass', 2600, 4, [0.01, seconds, 0.05, 0.05]);
+  for (const [f, level] of [[2890, 0.13], [3060, 0.09], [5790, 0.018]]) {
+    const o = ctx.createOscillator();
+    o.frequency.setValueAtTime(f * 0.86, at); o.frequency.exponentialRampToValueAtTime(f, at + 0.035);
+    o.frequency.setValueAtTime(f, end - 0.02); o.frequency.exponentialRampToValueAtTime(f * 0.9, end + 0.05);
+    o.connect(envelope(at, 0.012, Math.max(0.02, seconds - 0.02), 0.05, level, flutter)); o.start(at); o.stop(end + 0.15);
+  }
+  hiss(at, 'bandpass', 3000, 7, [0.01, seconds, 0.04, 0.09]);
 }
 
 function thump(level, high) {
@@ -74,9 +84,11 @@ function thump(level, high) {
 const EFFECTS = {
   kick: () => thump(0.22, 170),
   shot: () => thump(0.6, 240),
-  whistle: () => blow(ctx.currentTime, 0.45),
-  whistle2: () => { blow(ctx.currentTime, 0.35); blow(ctx.currentTime + 0.5, 0.8); },
-  whistle3: () => { blow(ctx.currentTime, 0.35); blow(ctx.currentTime + 0.5, 0.35); blow(ctx.currentTime + 1, 1.2); },
+  whistle: () => blow(ctx.currentTime, 0.75), // kick-off
+  foul: () => blow(ctx.currentTime, 0.26),
+  penalty: () => blow(ctx.currentTime, 1.05),
+  whistle2: () => { blow(ctx.currentTime, 0.3); blow(ctx.currentTime + 0.48, 0.95); },
+  whistle3: () => { blow(ctx.currentTime, 0.28); blow(ctx.currentTime + 0.46, 0.28); blow(ctx.currentTime + 0.92, 1.35); },
   goal: () => {
     const at = ctx.currentTime;
     const roar = hiss(at, 'bandpass', 650, 0.6, [0.15, 2.2, 2.6, 0.9]);

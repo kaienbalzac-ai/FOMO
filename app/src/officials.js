@@ -9,6 +9,12 @@ function lastLine(players, side, ballX) {
   return side === 'home' ? clamp(Math.min(second, ballX), 1, 52.5) : clamp(Math.max(second, ballX), 52.5, 104);
 }
 
+// The flag just went up: where the line was, whose attack it was and by how much
+export function offsideNow(events, frame) {
+  const e = events?.findLast((x) => x.type === 'OFFSIDE');
+  return e && frame && frame.tick >= e.tick && frame.tick - e.tick < 46 ? { side: e.side, playerId: e.playerId, line: e.detail.line, metres: e.detail.metres } : null;
+}
+
 const REST = { referee: { x: 52.5, y: 39 }, near: { x: 30, y: 69.4 }, far: { x: 75, y: -1.4 } };
 export function moveOfficials(before, frame) {
   if (!frame) return REST;

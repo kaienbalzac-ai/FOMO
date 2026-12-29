@@ -12,7 +12,7 @@ const { cupStage } = require('./rewards');
 const { groundOf } = require('./ground');
 
 const gzip = promisify(zlib.gzip);
-const PRIVATE = new Set(['PLAN_WAITING', 'STRATEGY', 'MENTALITY', 'TWEAK', 'SHOUT', 'PLAYER_ORDER', 'INPUT_REJECTED', 'FORMATION', 'SWAP', 'LINEUP_CHANGE', 'ASSISTANT']); // only the owner sees these
+const PRIVATE = new Set(['PLAN_WAITING', 'STRATEGY', 'MENTALITY', 'TWEAK', 'SHOUT', 'PLAYER_ORDER', 'INPUT_REJECTED', 'FORMATION', 'SWAP', 'LINEUP_CHANGE', 'ASSISTANT', 'ROLE', 'JOB', 'TEAM']); // only the owner sees these
 const rows = async (db, sql, params) => (await db.query(sql, params)).rows;
 
 const seasonNow = async (db, now) => (await rows(db,

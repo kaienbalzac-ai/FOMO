@@ -9,7 +9,7 @@ const LINE = '#2C5140';
 const YELLOW = '#FACC15';
 
 // A row of choices that always shows every option in full
-export function Segments({ label, options, value, onChange, perRow = options.length }) {
+export function Segments({ label, options, value, onChange, perRow = options.length, dense }) {
   const active = (id) => (Array.isArray(value) ? value.includes(id) : value === id);
   const rows = [];
   for (let i = 0; i < options.length; i += perRow) rows.push(options.slice(i, i + perRow));
@@ -20,7 +20,7 @@ export function Segments({ label, options, value, onChange, perRow = options.len
         <Row key={row[0][0]} style={{ gap: 6 }}>
           {row.map(([id, text]) => (
             <Pressable key={String(id)} accessibilityRole="button" accessibilityState={{ selected: active(id) }} onPress={() => onChange(id)}
-              style={[s.segment, active(id) && s.segmentOn]}>
+              style={[s.segment, dense && { minHeight: 34 }, active(id) && s.segmentOn]}>
               <T style={{ fontSize: 12, fontWeight: '600', textAlign: 'center' }}>{text}</T>
             </Pressable>
           ))}
@@ -112,6 +112,18 @@ export function BoardPage({ section, onSection, orders, capacity, changed, savin
 
 const YES_NO = [[false, 'No'], [true, 'Yes']];
 
+export function DefenceFields({ value, onChange }) {
+  return (
+    <>
+        <Segments label="Defensive line" value={value.defensiveLine} onChange={(v) => onChange('defensiveLine', v)} options={[['DEEP', 'Deep'], ['BALANCED', 'Balanced'], ['HIGH', 'High']]} />
+        <Segments label="Closing down" value={value.lineEngagement} onChange={(v) => onChange('lineEngagement', v)} options={[['SIT_BACK', 'Sit back'], ['OWN_HALF', 'Own half'], ['ALL_OVER', 'All over']]} />
+        <Segments label="Tackling" value={value.tackling} onChange={(v) => onChange('tackling', v)} options={[['CAUTIOUS', 'Cautious'], ['NORMAL', 'Normal'], ['COMMITTED', 'Committed']]} />
+        <Segments label="Offside trap" value={value.offsideTrap} onChange={(v) => onChange('offsideTrap', v)} options={YES_NO} />
+        <Segments label="Time wasting" value={value.timeWasting} onChange={(v) => onChange('timeWasting', v)} options={YES_NO} />
+    </>
+  );
+}
+
 export function DefencePanel({ value, backs, onChange }) {
   const line = { DEEP: 80, BALANCED: 69, HIGH: 57 }[value.defensiveLine];
   const reach = { SIT_BACK: line - 14, OWN_HALF: Math.min(line - 18, 46), ALL_OVER: 12 }[value.lineEngagement];
@@ -133,17 +145,25 @@ export function DefencePanel({ value, backs, onChange }) {
         )}
       </MiniPitch>
     )}>
-        <Segments label="Defensive line" value={value.defensiveLine} onChange={(v) => onChange('defensiveLine', v)} options={[['DEEP', 'Deep'], ['BALANCED', 'Balanced'], ['HIGH', 'High']]} />
-        <Segments label="Closing down" value={value.lineEngagement} onChange={(v) => onChange('lineEngagement', v)} options={[['SIT_BACK', 'Sit back'], ['OWN_HALF', 'Own half'], ['ALL_OVER', 'All over']]} />
-        <Segments label="Tackling" value={value.tackling} onChange={(v) => onChange('tackling', v)} options={[['CAUTIOUS', 'Cautious'], ['NORMAL', 'Normal'], ['COMMITTED', 'Committed']]} />
-        <Segments label="Offside trap" value={value.offsideTrap} onChange={(v) => onChange('offsideTrap', v)} options={YES_NO} />
-        <Segments label="Time wasting" value={value.timeWasting} onChange={(v) => onChange('timeWasting', v)} options={YES_NO} />
+        <DefenceFields value={value} onChange={onChange} />
     </Board>
   );
 }
 
 const FINAL_THIRD = [['WHIPPED_CROSSES', 'Whipped crosses'], ['EARLY_CROSSES', 'Early crosses'], ['LOOK_FOR_OVERLAP', 'Look for overlap'], ['SHOOT_ON_SIGHT', 'Shoot on sight'],
   ['WORK_INTO_BOX', 'Work into box'], ['RUN_AT_DEFENCE', 'Run at defence'], ['THROUGH_BALLS', 'Through balls']];
+
+export function AttackFields({ value, onChange }) {
+  return (
+    <>
+        <Segments label="Passing style" value={value.passingStyle} onChange={(v) => onChange('passingStyle', v)} options={[['SHORT', 'Short'], ['MIXED', 'Mixed'], ['DIRECT', 'Direct'], ['LONG', 'Long']]} />
+        <Segments label="Passing focus" perRow={3} value={value.passingFocus} onChange={(v) => onChange('passingFocus', v)}
+          options={[['LEFT', 'Left'], ['CENTRE', 'Centre'], ['RIGHT', 'Right'], ['BOTH_FLANKS', 'Both flanks'], ['MIXED', 'Mixed']]} />
+        <Segments label="Near their goal · choose any" perRow={2} value={value.finalThird} onChange={(v) => onChange('finalThird', v)} options={FINAL_THIRD} />
+        <Segments label="Goalkeeper distribution" value={value.gkDistribution} onChange={(v) => onChange('gkDistribution', v)} options={[['SHORT', 'Short'], ['MIXED', 'Mixed'], ['LONG', 'Long']]} />
+    </>
+  );
+}
 
 export function AttackPanel({ value, onChange }) {
   const lanes = { LEFT: [18], CENTRE: [50], RIGHT: [82], BOTH_FLANKS: [18, 82], MIXED: [18, 50, 82] }[value.passingFocus];
@@ -170,11 +190,7 @@ export function AttackPanel({ value, onChange }) {
         )}
       </MiniPitch>
     )}>
-        <Segments label="Passing style" value={value.passingStyle} onChange={(v) => onChange('passingStyle', v)} options={[['SHORT', 'Short'], ['MIXED', 'Mixed'], ['DIRECT', 'Direct'], ['LONG', 'Long']]} />
-        <Segments label="Passing focus" perRow={3} value={value.passingFocus} onChange={(v) => onChange('passingFocus', v)}
-          options={[['LEFT', 'Left'], ['CENTRE', 'Centre'], ['RIGHT', 'Right'], ['BOTH_FLANKS', 'Both flanks'], ['MIXED', 'Mixed']]} />
-        <Segments label="Near their goal · choose any" perRow={2} value={value.finalThird} onChange={(v) => onChange('finalThird', v)} options={FINAL_THIRD} />
-        <Segments label="Goalkeeper distribution" value={value.gkDistribution} onChange={(v) => onChange('gkDistribution', v)} options={[['SHORT', 'Short'], ['MIXED', 'Mixed'], ['LONG', 'Long']]} />
+        <AttackFields value={value} onChange={onChange} />
     </Board>
   );
 }

@@ -26,7 +26,7 @@ const ws = require('./ws');
 const HZ = config.match.tickHz;
 const FRAME_EVERY = Math.round(HZ / config.live.framesPerSecond);
 const DATA_HUB_EVERY = HZ * 5;
-const RESHAPED = new Set(['FORMATION', 'SWAP', 'SUBSTITUTION', 'RED_CARD', 'LINEUP_CHANGE']); // where your players stand has changed
+const RESHAPED = new Set(['FORMATION', 'SWAP', 'SUBSTITUTION', 'RED_CARD', 'LINEUP_CHANGE', 'ROLE', 'JOB', 'TEAM']); // where your players stand has changed
 const round = (v) => Math.round(v * 10) / 10;
 
 function createLive({ pool, lobbySeconds = config.live.lobbySeconds, introSeconds = config.live.introSeconds, now = () => new Date(), owner = crypto.randomUUID(), log = console.error }) {
@@ -249,7 +249,8 @@ function createLive({ pool, lobbySeconds = config.live.lobbySeconds, introSecond
     try {
       // Copy only known fields into the log
       const clean = cmd?.type === 'SUB' || cmd?.type === 'SWAP' ? { type: cmd.type, out: String(cmd.out), in: String(cmd.in) }
-        : cmd?.type === 'PLAYER_ORDER' ? { type: 'PLAYER_ORDER', player: String(cmd.player), value: cmd.value } : { type: cmd?.type, value: cmd?.value };
+        : cmd?.type === 'TEAM' ? { type: 'TEAM', key: String(cmd.key), value: cmd.value }
+        : ['PLAYER_ORDER', 'ROLE', 'JOB'].includes(cmd?.type) ? { type: cmd.type, player: String(cmd.player), value: cmd.value } : { type: cmd?.type, value: cmd?.value };
       entry = m.engine.submit(side, clean);
     } catch {
       return { type: 'ERROR', code: 'BAD_COMMAND' };

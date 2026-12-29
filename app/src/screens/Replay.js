@@ -46,7 +46,7 @@ function Player({ data }) {
       </Row>
       <T style={{ textAlign: 'center', color: C.muted }}>{entering ? `♪ ${match.clubs[entering.side]}` : clockText(state.phase, state.minute)}</T>
       {state.over && match.penalties ? <Muted style={{ textAlign: 'center' }}>Penalties {match.penalties.home} - {match.penalties.away}</Muted> : null}
-      <MatchPitch frame={walkout(state.frame)} mine={mine} ms={ms} ground={match.ground} mood={crowdMood(state.frame, state.events)} numbers={numbers} goals={state.score.home + state.score.away} weather={match.weather}><CoinToss frame={state.frame} events={state.events} clubs={match.clubs} /><VarScreen state={state} /></MatchPitch>
+      <MatchPitch events={state.events} frame={walkout(state.frame)} mine={mine} ms={ms} ground={match.ground} mood={crowdMood(state.frame, state.events)} numbers={numbers} goals={state.score.home + state.score.away} weather={match.weather}><CoinToss frame={state.frame} events={state.events} clubs={match.clubs} /><VarScreen state={state} /></MatchPitch>
       <Pressable accessibilityRole="adjustable" accessibilityLabel="Match time" onLayout={(e) => setWide(e.nativeEvent.layout.width)}
         onPress={(e) => jump(Math.round(e.nativeEvent.locationX / wide * last))} style={{ height: 32, justifyContent: 'center' }}>
         <View pointerEvents="none" style={{ height: 8, borderRadius: 4, backgroundColor: C.border, overflow: 'hidden' }}><View style={{ height: 8, width: `${at / last * 100}%`, backgroundColor: C.lime }} /></View>

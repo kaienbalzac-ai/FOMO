@@ -7,9 +7,10 @@ import { Button, Card, Muted, Row, Screen, T, Title, Waiting } from '../ui';
 
 const WHY = {
   NO_ACTION: 'I do not see what the team should do.', NO_CONDITION: 'I do not understand when to do this.', NEGATIVE: 'Tell me what to do, not what to avoid.',
+  ENGLISH_ONLY: 'I only understand English.',
   TOO_MANY: 'I can remember eight orders at most.',
 };
-const EXAMPLES = ['Kalau kalah lepas minit 70, tukar 4-2-4 dan serang habis-habisan', 'Kalau lawan guna 4-3-3, guna 4-5-1 dan press', 'If leading by 2, defend and slow down', 'Lepas minit 60, tukar pemain penat', 'Kalau seri lepas minit 60, striker ambil risiko'];
+const EXAMPLES = ['If losing after minute 70, play 4-2-4 and attack with everyone', 'If they play 4-3-3, play 4-5-1 and press', 'If leading by 2, defend and slow down', 'After minute 60, replace tired players', 'If level after minute 60, strikers take risks'];
 
 // The manager writes what he wants, sees how it was understood, and the assistant does it in every match
 export default function Assistant() {
@@ -34,7 +35,7 @@ export default function Assistant() {
           <T style={{ fontSize: 30 }}>🤖</T>
           <View style={{ flex: 1, gap: 2 }}><T style={{ fontWeight: '800', fontSize: 17 }}>{!d.on ? 'Your assistant is resting' : !d.matches ? 'No matches left' : d.rules.length ? 'Your assistant is ready' : 'Write your first order'}</T><Muted>Helps in {d.matches} more {d.matches === 1 ? 'match' : 'matches'}</Muted></View>
         </Row>
-        <Muted>Write what you want, in Malay or English. One order per line. The assistant follows them in every match, also when you are away.</Muted>
+        <Muted>Write what you want in English. One order per line. The assistant follows them in every match, also when you are away.</Muted>
       </Card>
       <TextInput accessibilityLabel="Your orders" value={text} onChangeText={setText} multiline maxLength={600} placeholder={EXAMPLES[0]} placeholderTextColor={C.muted}
         style={{ minHeight: 130, borderWidth: 1, borderColor: changed ? C.violetSoft : C.border, borderRadius: 12, padding: 12, color: C.white, backgroundColor: C.charcoal, fontSize: 15, lineHeight: 22, textAlignVertical: 'top' }} />

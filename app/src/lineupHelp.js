@@ -23,6 +23,20 @@ export function rankReplacements(players, position) {
       || (b.player.morale ?? 0) - (a.player.morale ?? 0) || a.player.name.localeCompare(b.player.name));
 }
 
+// Who should go off, and for whom: the tired and the ones playing badly, when somebody who fits is waiting
+export function recommendSubs(playing, bench) {
+  const used = new Set();
+  return playing.filter((p) => p.position !== 'GK' && p.rating !== null).map((p) => {
+    const poor = Math.max(0, 6.4 - p.rating) * 2, tired = Math.max(0, 45 - (p.energy ?? 100)) / 12;
+    return { p, need: poor + tired, why: tired > poor ? 'Tired' : 'Playing badly' };
+  }).filter((x) => x.need > 0.3).sort((a, b) => b.need - a.need).flatMap(({ p, why }) => {
+    const best = rankReplacements(bench.filter((x) => !used.has(x.id)), p.place ?? p.position)[0];
+    if (!best || best.tag === 'UNFAMILIAR' || best.rating < (p.ovr ?? 0) * 0.88) return [];
+    used.add(best.player.id);
+    return [{ out: p, in: best.player, why }];
+  });
+}
+
 // The pitch on screen: five rows of five places, strikers at the top, with the goalkeeper below.
 // `top` and `left` are percentages, evenly spaced; the match engine uses its own coordinates.
 const ROW_TOP = [77, 60, 43, 26, 9];

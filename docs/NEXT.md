@@ -2,6 +2,8 @@
 
 Built on 30 December 2026: player talks, daily cups with Discord news, the World Cup, diamonds with stadium looks, passes, and the assistant that follows written orders.
 
+The owner's review of 30 December: real offside with a VAR that measures it, one shirt colour, sheets over the live match, roles with an effect, dragging players, a shorter Club Hub, a new trophy room and whistle. The game is in English only.
+
 Waiting for the owner:
 1. **Passes**: what the Client, Staff and Founder passes give. The types, the badge in the shop and `POST /admin/users/:id/passes/:pass` are ready.
 2. **Discord**: the address of the channel's webhook, set as `DISCORD_WEBHOOK_URL` on the server. Without it nothing is posted.

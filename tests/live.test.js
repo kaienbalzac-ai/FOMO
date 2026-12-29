@@ -162,7 +162,7 @@ test('restart mid-match: the match is rebuilt from the log, finishes once and pa
 });
 
 test('the assistant plays for an absent manager, also across a restart, and the match replays', async () => {
-  await q("UPDATE clubs SET assistant_text=$2 WHERE id=$1", [home.clubId, 'Lepas minit 10, bertahan\nLepas minit 30, serang\nLepas minit 60, guna 4-4-2\nLepas minit 75, press']);
+  await q("UPDATE clubs SET assistant_text=$2 WHERE id=$1", [home.clubId, 'After minute 10, defend\nAfter minute 30, attack\nAfter minute 60, play 4-4-2\nAfter minute 75, press']);
   const kick = new Date('2028-01-20T12:00:00Z');
   const fx = await fixture('LEAGUE', away.clubId, home.clubId, 9, kick, leagueId);
   const go = (s) => { clock = new Date(kick.getTime() + s * 1000); };

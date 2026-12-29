@@ -1,47 +1,19 @@
 import { Image, Pressable, StyleSheet, View } from 'react-native';
 import { useApp, useLoad } from '../context';
-import { cupName } from '../cups';
+import { MENU } from '../places';
 import { num, when } from '../format';
 import { C } from '../theme';
 import { Card, Muted, Row, Screen, T } from '../ui';
 import { Meter } from './MatchPrep';
 import Shortcuts from './Shortcuts';
 
-const MENU = [
-  { id: 'inbox', title: 'Inbox', icon: '✉' },
-  { id: 'competitions', title: 'Competitions', icon: '◆' },
-  { id: 'cups', title: 'Daily Cup', icon: '♕' },
-  { id: 'assistant', title: 'Assistant', icon: '✎' },
-  { id: 'matches', title: 'Matches', icon: '◉' },
-  { id: 'talent', title: 'Talents', icon: '◇' },
-  { id: 'shop', title: 'Shop', icon: '▣' },
-  { id: 'finance', title: 'Finance', icon: '¤' },
-  { id: 'sponsorship', title: 'Sponsorship', icon: '★' },
-  { id: 'squad', title: 'Players', icon: '♟' },
-  { id: 'talks', title: 'Player Talks', icon: '☎' },
-  { id: 'recruitment', title: 'Recruitment', icon: '⌕' },
-  { id: 'stats', title: 'Club Stats', icon: '▤' },
-  { id: 'board', title: 'The Board', icon: '◈' },
-  { id: 'reputation', title: 'Reputation', icon: '✦' },
-  { id: 'stadium', title: 'Stadium', icon: '⌂' },
-  { id: 'room', title: 'Dressing Room', icon: '▥' },
-  { id: 'news', title: 'Transfer News', icon: '⇄' },
-  { id: 'history', title: 'Trophy Room', icon: '♛' },
-  { id: 'awards', title: 'Awards', icon: '✪' },
-  { id: 'manual', title: 'Manual', icon: '?' },
-];
-
-function MenuCard({ item, onPress, detail, alert }) {
+function MenuCard({ item, badge, note, onPress }) {
   return (
-    <Pressable accessibilityRole="button" onPress={onPress} style={s.menuPressable}>
-      <Card style={[s.menuCard, alert && { borderColor: C.lime }]}>
-        <Row style={s.menuTop}>
-          <T style={s.menuIcon}>{item.icon}</T>
-          <T style={s.chevron}>›</T>
-        </Row>
-        <T style={s.menuTitle}>{item.title}</T>
-        {detail ? <Muted numberOfLines={1}>{detail}</Muted> : null}
-      </Card>
+    <Pressable accessibilityRole="button" accessibilityLabel={`${item.title}${badge ? `, ${badge} new` : ''}`} onPress={onPress} style={[s.tile, badge && { borderColor: C.lime }]}>
+      <T style={s.menuIcon}>{item.icon}</T>
+      <T style={s.menuTitle}>{item.title}</T>
+      {note ? <T style={{ fontSize: 10, textAlign: 'center', color: C.muted }}>{note}</T> : null}
+      {badge ? <View style={s.badge}><T style={{ fontSize: 11, lineHeight: 14, fontWeight: '900', color: C.black }}>{badge}</T></View> : null}
     </Pressable>
   );
 }
@@ -53,19 +25,14 @@ export default function Home() {
   const fixtures = useLoad('/fixtures', 60000);
   const clubSettings = useLoad('/settings/club');
   const squad = useLoad('/squad', 60000);
-  const tactics = useLoad('/tactics', 60000);
   const inbox = useLoad('/inbox/unread', 30000);
   const unread = inbox.data?.unread ?? 0;
   const prep = useLoad('/preparation', 60000);
   const next = prep.data?.fixture;
   const talks = useLoad('/talks', 60000);
-  const cups = useLoad('/cups', 60000);
-  const assistant = useLoad('/assistant', 60000);
   const waiting = talks.data?.open ?? [];
   const standing = useLoad('/club/reputation', 60000);
   const players = squad.data?.players ?? [];
-  const selected = tactics.data?.inPossession?.starters?.length ?? 0;
-  const idle = Math.max(0, players.length - selected);
 
   return (
     <Screen>
@@ -110,23 +77,12 @@ export default function Home() {
 
       <View style={s.grid}>
         {MENU.map((item) => {
-          const detail = item.id === 'talks' && talks.data ? (waiting.length ? `${waiting.length} waiting` : 'Nobody is waiting')
-            : item.id === 'cups' && cups.data ? `${cups.data.next.joined ? 'You are in' : 'Join'} · ${cupName(cups.data.next)}`
-            : item.id === 'assistant' && assistant.data ? (assistant.data.rules.length ? `${assistant.data.rules.length} ${assistant.data.rules.length === 1 ? 'order' : 'orders'} · ${assistant.data.matches} matches` : 'Write your orders')
-            : item.id === 'inbox' && inbox.data ? (unread ? `${unread} new ${unread === 1 ? 'message' : 'messages'}` : 'All read')
-            : item.id === 'reputation' && standing.data ? `${standing.data.reputation} of 100 · ${standing.data.rank}`
-            : item.id === 'finance' && me.data
-            ? `${num(me.data.cr)} CR available`
-            : item.id === 'squad' && squad.data && tactics.data
-              ? `${idle} idle player${idle === 1 ? '' : 's'}`
-              : item.id === 'competitions' && competitions.data?.league
-                ? `${competitions.data.league.divisionName} · ${competitions.data.league.rank ? `#${competitions.data.league.rank}` : 'Division'}`
-                : item.id === 'matches'
-                  ? (fixtures.data?.fixtures?.[0]
-                    ? `${fixtures.data.fixtures[0].status === 'LIVE' ? 'Live now' : 'Next'} · ${fixtures.data.fixtures[0].home} v ${fixtures.data.fixtures[0].away}`
-                    : 'No scheduled match')
-              : null;
-          return <MenuCard key={item.id} item={item} detail={detail} alert={(item.id === 'inbox' && unread > 0) || (item.id === 'talks' && waiting.length > 0)} onPress={() => go(item.id)} />;
+          const badge = item.id === 'inbox' ? unread : item.id === 'recruitment' ? waiting.length : 0;
+          const league = competitions.data?.league, live = fixtures.data?.fixtures?.some((f) => f.status === 'LIVE');
+          const note = item.id === 'finance' && me.data ? `${num(me.data.cr)} CR`
+            : item.id === 'squad' && squad.data ? `${players.length} players`
+              : item.id === 'matches' && (live || league) ? (live ? 'Live now' : `${league.divisionName}${league.rank ? ` #${league.rank}` : ''}`) : null;
+          return <MenuCard key={item.id} item={item} badge={badge} note={note} onPress={() => go(item.id)} />;
         })}
       </View>
     </Screen>
@@ -142,11 +98,10 @@ const s = StyleSheet.create({
   clubName: { fontSize: 19, fontWeight: '700' },
   settings: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center', borderRadius: 12, borderColor: C.border, borderWidth: 1, backgroundColor: C.charcoal },
   settingsGlyph: { color: C.violetSoft, fontSize: 21 },
-  grid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', rowGap: 8 },
-  menuPressable: { width: '49%' },
-  menuCard: { minHeight: 78, padding: 10, justifyContent: 'space-between', gap: 4 },
-  menuTop: { justifyContent: 'space-between' },
-  menuIcon: { color: C.violetSoft, fontSize: 17, fontWeight: '700' },
-  menuTitle: { fontSize: 14, fontWeight: '700' },
+  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  tile: { flexGrow: 1, flexBasis: '30%', minHeight: 82, paddingVertical: 8, paddingHorizontal: 4, gap: 2, alignItems: 'center', justifyContent: 'center', borderRadius: 14, borderWidth: 1, borderColor: C.border, backgroundColor: C.charcoal },
+  menuIcon: { color: C.violetSoft, fontSize: 22, lineHeight: 28, fontWeight: '700' },
+  menuTitle: { fontSize: 13, fontWeight: '700', textAlign: 'center' },
+  badge: { position: 'absolute', right: 6, top: 6, minWidth: 20, height: 20, borderRadius: 10, paddingHorizontal: 5, alignItems: 'center', justifyContent: 'center', backgroundColor: C.lime },
   chevron: { color: C.muted, fontSize: 20, lineHeight: 22 },
 });

@@ -23,6 +23,7 @@ const LINES = {
   GOAL_DISALLOWED: (x) => [`No goal! It is ruled out, and ${x.club} cannot believe it.`],
   SAVE: (x) => [`Good save by ${x.who}!`, `${x.who} keeps it out for ${x.club}.`, `${x.who} gets down well and stops the shot.`],
   MISS: (x) => [`${x.who} shoots, but it goes wide.`, `A chance for ${x.who}, and he misses the target.`, `${x.who} tries his luck. Off target.`],
+  OFFSIDE: (x) => [`Offside! ${x.who} was ${x.metres < 1 ? 'just ' : ''}behind the last defender.`, `The flag is up. ${x.who} went too early.`, `${x.who} is caught offside.`],
   WALL_BLOCK: () => ['The free kick hits the wall.'],
   CORNER_AWARDED: (x) => [`Corner to ${x.club}.`, `${x.club} win a corner.`],
   FOUL: (x) => [`Foul by ${x.who}.`, `${x.who} brings his man down. Free kick.`, `The referee stops play for a foul by ${x.who}.`],

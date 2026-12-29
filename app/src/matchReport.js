@@ -25,6 +25,7 @@ export function statLines(hub) {
     ['Expected goals', chances('home'), chances('away')],
     ['Pass accuracy', accuracy('home'), accuracy('away'), '%'],
     ['Tackles won', sum(of('home'), 'tackles'), sum(of('away'), 'tackles')],
+    ['Offsides', stats.home.offsides ?? 0, stats.away.offsides ?? 0],
     ['Fouls', stats.home.fouls, stats.away.fouls],
     ['Yellow cards', stats.home.yellows, stats.away.yellows],
     ['Red cards', stats.home.reds, stats.away.reds],

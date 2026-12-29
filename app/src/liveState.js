@@ -99,7 +99,7 @@ export const clockText = (phase, minute) => PHASES[phase] ?? `${minute}'`;
 
 const LABELS = {
   GOAL: 'GOAL', GOAL_DISALLOWED: 'Goal disallowed', SAVE: 'Save', MISS: 'Shot wide', WALL_BLOCK: 'Blocked by the wall',
-  CORNER_AWARDED: 'Corner',
+  CORNER_AWARDED: 'Corner', OFFSIDE: 'Offside',
   YELLOW_CARD: 'Yellow card', RED_CARD: 'Red card', FOUL: 'Foul', PENALTY_AWARDED: 'Penalty', PENALTY_OVERTURNED: 'Penalty overturned',
   SHOOTOUT_GOAL: 'Penalty scored', SHOOTOUT_MISS: 'Penalty missed', SUBSTITUTION: 'Substitution',
 };
@@ -121,8 +121,8 @@ export function varResult(state) {
   const at = state.events.findLastIndex((e) => e.type === 'VAR_DECISION'), e = state.events[at];
   // Its tick is when the check began, so count from what the match has done since
   if (!e || state.phase === 'VAR_CHECK' || !state.frame || state.frame.tick - e.tick > 14 * HZ) return null;
-  const { kind, overturned, reason, metres } = e.detail;
-  return { title: DECIDED[kind][overturned ? 1 : 0], text: FOUND[reason], overturned, metres: metres ?? null, line: reason === 'OFFSIDE' || reason === 'ONSIDE' };
+  const { kind, overturned, reason, metres, playerId } = e.detail, who = names(state.lineups).get(playerId);
+  return { title: DECIDED[kind][overturned ? 1 : 0], text: `${who ? `${who}: ` : ''}${FOUND[reason]}`, overturned, metres: metres ?? null, line: reason === 'OFFSIDE' || reason === 'ONSIDE' };
 }
 
 export function varText(state) {

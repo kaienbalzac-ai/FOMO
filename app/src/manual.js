@@ -49,6 +49,18 @@ export const MANUAL = [
     'Agents bring players at a special price for one day.',
     'You can borrow up to three players until the season ends, or lend yours out to play.',
   ] },
+  { icon: '🎽', title: 'Roles, jobs and the match buttons', lines: [
+    'In Tactics, hold a player and drag him to another place. Tap him to choose his role, such as Poacher or Target Forward.',
+    'More stars mean the role suits him better. Each role shows what it gives and what it costs.',
+    'During a match the buttons are at the bottom: Subs, Tactics, Talk and Stats. The pitch stays in view.',
+    'Subs shows every rating and recommends changes. What you change in a match counts for that match only.',
+    'A yellow dot over a player means he is struggling.',
+  ] },
+  { icon: '🚩', title: 'Offside and VAR', lines: [
+    'A player is offside when he is past the last defender but one as the ball is played to him.',
+    'The assistant referee can miss a very close one. If it leads to a goal, the VAR finds it and the goal is taken away.',
+    'An offside trap catches more attackers. Players with good movement time their runs better.',
+  ] },
   { icon: '🏆', title: 'Daily Cup and World Cup', lines: [
     'There is a new cup every day for 16 clubs. Join for free before entry closes. The champion is known the same day.',
     'Each day has its own rule: a normal knockout, a youth cup, one shape for all, or only penalties.',
@@ -57,10 +69,10 @@ export const MANUAL = [
     'Countries call up the best players from every club. The best-known manager of a country is its coach.',
   ] },
   { icon: '🤖', title: 'Your assistant', lines: [
-    'Write orders in Malay or English, for example: Kalau kalah lepas minit 70, serang.',
+    'Write orders in English, for example: If losing after minute 70, attack.',
     'The game shows you how it understood each order. If it did not, write it another way.',
     'He follows them in every match, also when you are away. You can still give your own orders.',
-    'Name a line (striker, winger, midfield, bek) or one of your players to give him his own job, or to take him off.',
+    'Name a line (striker, winger, midfield, defenders) or one of your players to give him his own job, or to take him off.',
     'You start with 10 matches. After that, more matches cost diamonds.',
   ] },
   { icon: '💎', title: 'Diamonds', lines: [

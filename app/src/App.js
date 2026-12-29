@@ -37,6 +37,9 @@ import Settings from './screens/Settings';
 import Finance from './screens/Finance';
 import Sponsorship from './screens/Sponsorship';
 
+import { GROUPS, groupOf } from './places';
+import { Tabs } from './ui';
+
 const SCREEN_TITLES = {
   squad: 'Players',
   talent: 'Talents',
@@ -160,6 +163,7 @@ export default function App() {
   else if (route.name === 'manual') screen = <Manual />;
   else screen = <Home />;
 
+  const group = token && !opening ? groupOf(route.name) : null;
   const showBack = !!token && !opening && route.name !== 'home';
   return (
     <SafeAreaProvider>
@@ -174,10 +178,11 @@ export default function App() {
                 <T style={s.backArrow}>{origin ? `‹ ${SCREEN_TITLES[origin]}` : '‹ Club Hub'}</T>
               </Pressable>
               <T style={s.headerTitle}>
-                {route.name === 'squad' && route.tab === 'tactics' ? 'Formation' : SCREEN_TITLES[route.name] ?? ''}
+                {route.name === 'squad' && route.tab === 'tactics' ? 'Formation' : SCREEN_TITLES[group ?? route.name] ?? ''}
               </T>
             </View>
           ) : null}
+          {group ? <View style={s.group}><Tabs small value={route.name} onChange={(name) => setRoute({ name, from: route.from })} items={GROUPS[group]} /></View> : null}
           <View style={s.body}>{screen}</View>
           {toast ? <View style={s.toast} accessibilityLiveRegion="polite"><T>{toast}</T></View> : null}
         </AppContext.Provider>
@@ -190,6 +195,7 @@ const s = StyleSheet.create({
   root: { flex: 1, backgroundColor: C.black },
   body: { flex: 1, width: '100%', maxWidth: 480, alignSelf: 'center' },
   header: { height: 52, maxWidth: 480, width: '100%', alignSelf: 'center', flexDirection: 'row', alignItems: 'center', borderBottomWidth: 1, borderBottomColor: C.border, backgroundColor: C.black },
+  group: { width: '100%', maxWidth: 480, alignSelf: 'center', paddingHorizontal: 12, paddingTop: 8 },
   back: { minWidth: 112, height: 52, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 8 },
   backArrow: { color: C.lime, fontSize: 14, lineHeight: 18, fontWeight: '700' },
   headerTitle: { fontSize: 15, fontWeight: '700' },

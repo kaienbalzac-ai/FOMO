@@ -18,9 +18,10 @@ test('balance: leaving two defenders back is punished on the counter-attack', ()
 });
 
 test('balance: tired legs and low morale cost results', () => {
-  const fresh = play({}, {}, N);
-  assert.ok(points(play({ energy: 10 }, {}, N)) < points(fresh) - 0.1);
-  assert.ok(points(play({ morale: 10 }, {}, N)) < points(fresh) - 0.1);
+  assert.ok(points(play({ energy: 10 }, {}, N)) < points(play({}, {}, N)) - 0.1);
+  // Morale is worth about a fifth of a point a match, too little to see in a hundred matches
+  const many = 1000, happy = points(play({}, {}, many)), sad = points(play({ morale: 10 }, {}, many));
+  assert.ok(sad < happy - 0.1, `${sad} v ${happy}`);
 });
 
 test('balance: a low block helps an underdog', () => {

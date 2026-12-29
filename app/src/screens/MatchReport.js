@@ -10,11 +10,11 @@ import Highlights from './Highlights';
 const HOME = C.lime, AWAY = C.violetSoft;
 const heading = { fontWeight: '700', fontSize: 13 };
 
-function Stats({ hub }) {
+export function Stats({ hub }) {
   return (
-    <Card style={{ gap: 10 }}>
+    <Card style={{ gap: 5, padding: 10 }}>
       {statLines(hub).map((line) => (
-        <View key={line.label} style={{ gap: 4 }}>
+        <View key={line.label} style={{ gap: 2 }}>
           <Row>
             <T style={[s.number, { color: HOME }]}>{line.home}</T>
             <Muted style={{ flex: 1, textAlign: 'center' }}>{line.label}</Muted>
@@ -30,7 +30,7 @@ function Stats({ hub }) {
   );
 }
 
-function Momentum({ hub }) {
+export function Momentum({ hub }) {
   const bars = momentumBars(hub);
   if (!bars.length) return null;
   return (
@@ -54,7 +54,7 @@ function Momentum({ hub }) {
   );
 }
 
-function Shots({ hub }) {
+export function Shots({ hub }) {
   const COLORS = { GOAL: '#FACC15', SAVED: C.white, BLOCKED: C.muted, MISS: C.muted };
   return (
     <Card>
@@ -78,7 +78,7 @@ function Shots({ hub }) {
   );
 }
 
-function Ratings({ hub, lineups, clubs, yourSide }) {
+export function Ratings({ hub, lineups, clubs, yourSide }) {
   const [side, setSide] = useState(yourSide ?? 'home');
   const best = playerOfTheMatch(hub, lineups);
   return (
@@ -125,7 +125,7 @@ function Story({ hub, lineups }) {
 }
 
 // Used under the pitch at full time and in the saved report
-export function MatchReport({ hub, lineups, clubs, score, yourSide }) {
+export function MatchReport({ hub, lineups, clubs, score, yourSide, maps = null }) {
   const [tab, setTab] = useState('STATS');
   if (!hub?.teamStats) return <Card><Muted>This match was played before reports were recorded.</Muted></Card>;
   const best = playerOfTheMatch(hub, lineups);
@@ -135,8 +135,10 @@ export function MatchReport({ hub, lineups, clubs, score, yourSide }) {
         <T style={{ fontWeight: '600' }}>{headline(score, hub, clubs)}</T>
         {best ? <Row><T style={{ color: HOME }}>★</T><T style={{ flex: 1 }}>{best.name}</T><Muted>Player of the match</Muted><T style={{ fontWeight: '800' }}>{best.rating.toFixed(1)}</T></Row> : null}
       </Card>
-      <Tabs small value={tab} onChange={setTab} items={[['STATS', 'STATS'], ['RATINGS', 'RATINGS'], ['EVENTS', 'EVENTS']]} />
-      {tab === 'STATS' ? <><Stats hub={hub} /><Momentum hub={hub} /><Shots hub={hub} /></> : null}
+      <Tabs small value={tab} onChange={setTab} items={[['STATS', 'STATS'], ['RATINGS', 'RATINGS'], ['EVENTS', 'EVENTS'], ['FLOW', 'FLOW'], ...(maps ? [['MAPS', 'MAPS']] : [])]} />
+      {tab === 'STATS' ? <Stats hub={hub} /> : null}
+      {tab === 'FLOW' ? <><Momentum hub={hub} /><Shots hub={hub} /></> : null}
+      {tab === 'MAPS' ? maps : null}
       {tab === 'RATINGS' ? <Ratings hub={hub} lineups={lineups} clubs={clubs} yourSide={yourSide} /> : null}
       {tab === 'EVENTS' ? <Story hub={hub} lineups={lineups} /> : null}
     </>
@@ -161,8 +163,10 @@ export function SavedReport({ fixtureId, onClose, backLabel = '‹ Results' }) {
                 <T style={[s.club, { textAlign: 'right' }]} numberOfLines={2}>{r.clubs.away}</T>
               </Row>
               {r.penalties ? <Muted style={{ textAlign: 'center' }}>Penalties {r.penalties.home} - {r.penalties.away}</Muted> : null}
-              {r.hasHighlights ? <Button label="WATCH HIGHLIGHTS" onPress={() => setWatching(true)} /> : null}
-              {r.replay ? <Button label="WATCH FULL MATCH" kind="quiet" onPress={() => { onClose(); go('replay', { fixtureId: String(fixtureId), back: 'matches', tab: 'friendly' }); }} /> : null}
+              {r.hasHighlights || r.replay ? <Row>
+              {r.hasHighlights ? <View style={{ flex: 1 }}><Button label="HIGHLIGHTS" onPress={() => setWatching(true)} /></View> : null}
+              {r.replay ? <View style={{ flex: 1 }}><Button label="FULL MATCH" kind="quiet" onPress={() => { onClose(); go('replay', { fixtureId: String(fixtureId), back: 'matches', tab: 'friendly' }); }} /></View> : null}
+              </Row> : null}
               {watching ? <Highlights fixtureId={fixtureId} onClose={() => setWatching(false)} /> : null}
               <MatchReport hub={r.dataHub} lineups={r.lineups} clubs={r.clubs} score={r.score} yourSide={r.yourSide} />
             </>
@@ -175,10 +179,10 @@ export function SavedReport({ fixtureId, onClose, backLabel = '‹ Results' }) {
 
 const s = StyleSheet.create({
   number: { width: 52, fontWeight: '700', fontSize: 14 },
-  bar: { flexDirection: 'row', height: 6, borderRadius: 3, overflow: 'hidden', gap: 2 },
+  bar: { flexDirection: 'row', height: 4, borderRadius: 2, overflow: 'hidden', gap: 2 },
   momentum: { height: 90, flexDirection: 'row' },
   zero: { position: 'absolute', left: 0, right: 0, top: '50%', height: 1, backgroundColor: C.line },
   pitch: { width: '100%', aspectRatio: 105 / 68, backgroundColor: '#10251B', borderWidth: 1, borderColor: '#2C5140', overflow: 'hidden' },
-  player: { minHeight: 48, alignItems: 'center', borderBottomWidth: 1, borderBottomColor: C.border },
+  player: { minHeight: 40, alignItems: 'center', borderBottomWidth: 1, borderBottomColor: C.border },
   club: { flex: 1, fontSize: 13, fontWeight: '600' },
 });

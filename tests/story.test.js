@@ -93,7 +93,7 @@ test('club card, trophies, awards and season report are readable and give nothin
   assert.strictEqual((await call('/settings/club', m.token, { managerPhoto: 'data:image/png;base64,AAAA' }, 'PUT')).status, 400);
   assert.strictEqual((await call(`/clubs/${m.clubId}/card`, other.token)).body.manager.photo, photo);
   const history = (await call('/club/history', m.token)).body;
-  assert.deepStrictEqual(history.totals, { league: 0, promoted: 0, cup: 0, ulc: 0 });
+  assert.deepStrictEqual(history.totals, { league: 0, promoted: 0, cup: 0, ulc: 0, daily: 0, invite: 0, medals: 0 });
   assert.ok(Array.isArray((await call('/finance/seasons', m.token)).body.seasons));
   const { nights } = (await call('/awards', m.token)).body;
   for (const n of nights) {

@@ -42,11 +42,15 @@ async function clubHistory(db, userId, now) {
     label: label(s), short: short(s), finished: s.rank !== null, rank: s.rank, division: divisionName(s.division_from ?? s.playing),
     league: s.rank === 1, promoted: s.rank !== null && tier(s.division_to) < tier(s.division_from), cup: cups.has(s.id), ulc: ulc.has(s.id),
   }));
+  // Cups of one day, and how often the club came second or third
+  const [day] = await rows(db,
+    `SELECT count(*) FILTER (WHERE e.place=1 AND c.kind='OPEN')::int AS daily, count(*) FILTER (WHERE e.place=1 AND c.kind='INVITE')::int AS invite, count(*) FILTER (WHERE e.place IN (2,3))::int AS medals
+       FROM cup_entries e JOIN cups c ON c.id=e.cup_id WHERE e.club_id=$1 AND c.kind IN ('OPEN','INVITE')`, [club.id]);
   const count = (key) => list.filter((s) => s[key]).length;
   const awards = await rows(db,
     `SELECT a.award_name AS award, a.season_label AS season, p.id AS "playerId", p.name AS player FROM player_awards a JOIN players p ON p.id=a.player_id
       WHERE p.club_id=$1 AND a.category='INDIVIDUAL' AND a.awarded_at_utc >= $2 ORDER BY a.awarded_at_utc DESC, a.id DESC LIMIT 20`, [club.id, club.since]);
-  return { club: club.name, seasons: list, totals: { league: count('league'), promoted: count('promoted'), cup: count('cup'), ulc: count('ulc') }, awards };
+  return { club: club.name, seasons: list, totals: { league: count('league'), promoted: count('promoted'), cup: count('cup'), ulc: count('ulc'), ...day }, awards };
 }
 
 // --- awards night -----------------------------------------------------------

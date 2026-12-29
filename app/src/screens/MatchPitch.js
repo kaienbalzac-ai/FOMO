@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Animated, Platform, Pressable, StyleSheet, View } from 'react-native';
 import { STARTER } from '../ground';
-import { moveOfficials } from '../officials';
+import { moveOfficials, offsideNow } from '../officials';
 import { loadChoice, saveChoice } from '../storage';
 import { isStruggling } from '../matchReport';
 import { C } from '../theme';
@@ -65,7 +65,7 @@ const SKIN = ['#F1C9A5', '#D9A273', '#A86B3C', '#6B4226'];
 const tone = (id) => SKIN[[...String(id)].reduce((t, c) => t + c.charCodeAt(0), 0) % SKIN.length];
 
 // A small person seen from above and a little in front: shadow, boots that move as he runs, shirt and head
-function Figure({ id, x, y, shirt, edge, text, number, small }) {
+function Figure({ id, x, y, shirt, edge, text, number, small, alert }) {
   const last = useRef({ x, y, run: 0 });
   const step = Math.hypot(x - last.current.x, y - last.current.y);
   if (step > 0) last.current = { x, y, run: last.current.run + Math.min(step, 1.2) };
@@ -78,17 +78,19 @@ function Figure({ id, x, y, shirt, edge, text, number, small }) {
         {number ? <T style={[s.number, { color: text }]}>{number}</T> : null}
       </View>
       <View style={{ position: 'absolute', left: -3.5, top: small ? -13 : -15.5, width: 7, height: 7, borderRadius: 4, backgroundColor: tone(id), borderWidth: 1, borderColor: 'rgba(0,0,0,0.55)' }} />
+      {alert ? <View style={{ position: 'absolute', left: 4, top: -18, width: 7, height: 7, borderRadius: 4, backgroundColor: YELLOW, borderWidth: 1, borderColor: '#0A0A0A' }} /> : null}
     </View>
   );
 }
 
-function Officials({ frame, area, ms }) {
+function Officials({ frame, area, ms, off }) {
   const at = useRef(null);
   if (at.current?.tick !== frame.tick) at.current = moveOfficials(at.current, frame);
-  const flag = <View style={{ position: 'absolute', left: 5, top: -11, width: 6, height: 5, backgroundColor: '#FACC15' }} />;
+  const flag = (up) => (up ? <><View style={{ position: 'absolute', left: 4, top: -24, width: 1.5, height: 16, backgroundColor: '#FFFFFF' }} /><View style={{ position: 'absolute', left: 5, top: -25, width: 11, height: 8, backgroundColor: '#F97316' }} /></>
+    : <View style={{ position: 'absolute', left: 5, top: -11, width: 6, height: 5, backgroundColor: '#FACC15' }} />);
   return ['referee', 'near', 'far'].map((who) => (
     <Mover key={who} x={at.current[who].x} y={at.current[who].y} area={area} ms={ms}>
-      <Figure id={who} x={at.current[who].x} y={at.current[who].y} shirt="#38BDF8" edge="#0A0A0A" small />{who === 'referee' ? null : flag}
+      <Figure id={who} x={at.current[who].x} y={at.current[who].y} shirt="#38BDF8" edge="#0A0A0A" small />{who === 'referee' ? null : flag(off && who === (off.side === 'home' ? 'far' : 'near'))}
     </Mover>
   ));
 }
@@ -130,13 +132,13 @@ function useCamera(frame, area) {
     toggle: () => { setOn(!on); saveChoice(CAMERA_KEY, on ? 'wide' : 'follow'); } };
 }
 
-// Your side is lime, or yellow when a player is struggling. The small bar is his energy.
+// Your side is always lime; a yellow dot marks a player who is struggling. The small bar is his energy.
 // `ms` is the time between frames; `star` marks one player; `numbers` maps a player to his shirt number.
-export default function MatchPitch({ frame, mine, onPick, live, ordered, ms = 100, star = null, ground = STARTER, mood = 0, numbers = null, goals = 0, weather = 'CLEAR', children }) {
+export default function MatchPitch({ frame, mine, onPick, live, ordered, ms = 100, star = null, ground = STARTER, mood = 0, numbers = null, goals = 0, events = null, weather = 'CLEAR', children }) {
   const [area, setArea] = useState(null);
   const camera = useCamera(frame, area);
   const own = (p) => p.side === mine;
-  const color = (p) => (isStruggling(live?.get(p.id)?.rating) ? YELLOW : C.lime);
+  const off = offsideNow(events, frame);
   const energy = (p) => (frame.phase === 'PRE_MATCH' ? null : live?.get(p.id)?.energy ?? null);
   const right = frame ? frame.ball.x > 52.5 : false;
   const high = frame ? Math.min(frame.ball.z, 6) : 0;
@@ -149,11 +151,13 @@ export default function MatchPitch({ frame, mine, onPick, live, ordered, ms = 10
               <View style={[StyleSheet.absoluteFill, { overflow: 'hidden', borderWidth: 1, borderColor: LINE }]}><Lines /></View>
               {area ? <><Goal area={area} shake={right ? 0 : goals} /><Goal right area={area} shake={right ? goals : 0} /></> : null}
               {area && frame ? <Mover x={frame.ball.x} y={frame.ball.y} area={area} ms={ms}><View pointerEvents="none" style={{ position: 'absolute', left: -4 - high * 0.3, top: 0, width: 8 + high * 0.6, height: 4 + high * 0.3, borderRadius: 6, backgroundColor: `rgba(0,0,0,${0.6 - high * 0.05})` }} /></Mover> : null}
-              {area && frame ? <Officials frame={frame} area={area} ms={ms} /> : null}
+              {area && frame ? <Officials frame={frame} area={area} ms={ms} off={off} /> : null}
+              {area && off ? <View pointerEvents="none" style={{ position: 'absolute', top: 0, bottom: 0, left: off.line / 105 * area.width - 1, width: 2, backgroundColor: '#F97316' }} /> : null}
+              {area && off ? <View pointerEvents="none" style={{ position: 'absolute', top: 6, left: 0, right: 0, alignItems: 'center' }}><T style={{ backgroundColor: '#F97316', color: C.black, fontWeight: '900', fontSize: 12, paddingHorizontal: 8, paddingVertical: 2, borderRadius: 5, overflow: 'hidden' }}>OFFSIDE · {off.metres.toFixed(2)} m</T></View> : null}
               {area && frame ? [...frame.players].sort((a, b) => own(a) - own(b)).map((p) => (
                 <Mover key={p.id} x={p.x} y={p.y} area={area} ms={ms}>
                   {p.id === star ? <View style={[disc(28), { top: -17, borderWidth: 2, borderColor: YELLOW }]} /> : null}
-                  <Figure id={p.id} x={p.x} y={p.y} number={numbers?.get(p.id)} {...(own(p) ? { shirt: color(p), text: C.black, edge: ordered?.(p.id) ? C.violet : C.black } : { shirt: C.violet, text: C.white, edge: C.white })} />
+                  <Figure id={p.id} x={p.x} y={p.y} number={numbers?.get(p.id)} {...(own(p) ? { alert: isStruggling(live?.get(p.id)?.rating), shirt: C.lime, text: C.black, edge: ordered?.(p.id) ? C.violet : C.black } : { shirt: C.violet, text: C.white, edge: C.white })} />
                   {own(p) && energy(p) !== null ? (
                     <View pointerEvents="none" style={s.energy}><View style={{ height: 3, width: `${energy(p)}%`, backgroundColor: energy(p) < 35 ? C.redSoft : C.white }} /></View>
                   ) : null}

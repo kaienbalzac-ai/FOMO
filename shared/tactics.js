@@ -9,6 +9,7 @@ const roles = [
   { id: 'GK_DISTRIBUTOR', name: 'Distributor', phase: 'IP', positions: ['GK'], attributes: ['kicking', 'passing', 'decisions'] },
   { id: 'GK_LINE_KEEPER', name: 'Line Keeper', phase: 'OOP', positions: ['GK'], attributes: ['reflexes', 'handling', 'positioning'] },
   { id: 'GK_SWEEPER', name: 'Sweeper Keeper', phase: 'OOP', positions: ['GK'], attributes: ['pace', 'decisions', 'positioning'] },
+  { id: 'LIBERO', name: 'Libero', phase: 'IP', positions: ['CB'], attributes: ['passing', 'technique', 'decisions'] },
   { id: 'BALL_PLAYING_CB', name: 'Ball-Playing Defender', phase: 'IP', positions: ['CB'], attributes: ['passing', 'decisions', 'positioning'] },
   { id: 'CENTRAL_DEFENDER', name: 'Central Defender', phase: 'IP', positions: ['CB'], attributes: ['tackling', 'aerial', 'positioning'] },
   { id: 'STOPPER', name: 'Stopper', phase: 'OOP', positions: ['CB'], attributes: ['tackling', 'aggression', 'strength'] },
@@ -19,6 +20,7 @@ const roles = [
   { id: 'FULLBACK', name: 'Full-Back', phase: 'IP', positions: ['FB'], attributes: ['tackling', 'positioning', 'stamina'] },
   { id: 'TRACKING_FULLBACK', name: 'Tracking Full-Back', phase: 'OOP', positions: ['FB'], attributes: ['stamina', 'pace', 'positioning'] },
   { id: 'PRESSING_FULLBACK', name: 'Pressing Full-Back', phase: 'OOP', positions: ['FB'], attributes: ['tackling', 'aggression', 'stamina'] },
+  { id: 'ROAMING_PLAYMAKER', name: 'Roaming Playmaker', phase: 'IP', positions: ['DM', 'CM'], attributes: ['stamina', 'passing', 'technique'] },
   { id: 'ANCHOR', name: 'Anchor', phase: 'IP', positions: ['DM'], attributes: ['positioning', 'tackling', 'decisions'] },
   { id: 'DEEP_PLAYMAKER', name: 'Deep-Lying Playmaker', phase: 'IP', positions: ['DM', 'CM'], attributes: ['passing', 'creativity', 'decisions'] },
   { id: 'BALL_WINNER', name: 'Ball-Winner', phase: 'IP', positions: ['DM', 'CM'], attributes: ['tackling', 'stamina', 'aggression'] },
@@ -27,6 +29,7 @@ const roles = [
   { id: 'BOX_TO_BOX', name: 'Box-to-Box Midfielder', phase: 'IP', positions: ['CM'], attributes: ['stamina', 'movement', 'teamwork'] },
   { id: 'MEZZALA', name: 'Mezzala', phase: 'IP', positions: ['CM', 'AM'], attributes: ['movement', 'technique', 'creativity'] },
   { id: 'ADVANCED_PLAYMAKER', name: 'Advanced Playmaker', phase: 'IP', positions: ['AM', 'CM'], attributes: ['creativity', 'passing', 'technique'] },
+  { id: 'ENGANCHE', name: 'Static Playmaker', phase: 'IP', positions: ['AM'], attributes: ['passing', 'creativity', 'decisions'] },
   { id: 'SHADOW_STRIKER', name: 'Shadow Striker', phase: 'IP', positions: ['AM'], attributes: ['movement', 'shooting', 'pace'] },
   { id: 'INSIDE_FORWARD', name: 'Inside Forward', phase: 'IP', positions: ['W'], attributes: ['dribbling', 'movement', 'shooting'], enforcesInstructions: ['DRIBBLE_MORE'] },
   { id: 'WINGER', name: 'Winger', phase: 'IP', positions: ['W'], attributes: ['pace', 'crossing', 'dribbling'], enforcesInstructions: ['STAY_WIDER'] },
@@ -34,11 +37,60 @@ const roles = [
   { id: 'TRACKING_WINGER', name: 'Tracking Winger', phase: 'OOP', positions: ['W'], attributes: ['stamina', 'teamwork', 'pace'] },
   { id: 'PRESSING_WINGER', name: 'Pressing Winger', phase: 'OOP', positions: ['W'], attributes: ['stamina', 'tackling', 'aggression'] },
   { id: 'ADVANCED_FORWARD', name: 'Advanced Forward', phase: 'IP', positions: ['ST'], attributes: ['shooting', 'movement', 'pace'] },
+  { id: 'POACHER', name: 'Poacher', phase: 'IP', positions: ['ST'], attributes: ['shooting', 'movement', 'decisions'] },
+  { id: 'COMPLETE_FORWARD', name: 'Complete Forward', phase: 'IP', positions: ['ST'], attributes: ['shooting', 'technique', 'strength', 'movement'] },
+  { id: 'FALSE_NINE', name: 'False Nine', phase: 'IP', positions: ['ST'], attributes: ['technique', 'passing', 'creativity'] },
   { id: 'TARGET_FORWARD', name: 'Target Forward', phase: 'IP', positions: ['ST'], attributes: ['strength', 'aerial', 'shooting'], enforcesInstructions: ['HOLD_UP_BALL'] },
   { id: 'DEEP_FORWARD', name: 'Deep-Lying Forward', phase: 'IP', positions: ['ST'], attributes: ['passing', 'technique', 'movement'] },
   { id: 'PRESSING_FORWARD', name: 'Pressing Forward', phase: 'OOP', positions: ['ST'], attributes: ['stamina', 'teamwork', 'tackling'] },
   { id: 'CHANNEL_BLOCKER', name: 'Channel Blocker', phase: 'OOP', positions: ['ST'], attributes: ['positioning', 'decisions', 'teamwork'] },
 ];
+// What each role changes on the pitch, and what it gives and costs in plain words.
+// up: metres further forward · inside: how far he comes in from the side (below 0: wider) · ask: how often he is
+// passed to · shot, dribble, tire: his share of each · forward: how much he looks for the pass ahead
+const roleWork = {
+  GK_DISTRIBUTOR: { good: 'Starts attacks with good passes', bad: 'Nothing extra in goal' },
+  GK_LINE_KEEPER: { good: 'Stays on his line for shots', bad: 'Leaves space behind the defence' },
+  GK_SWEEPER: { good: 'Suits a quick keeper who decides well', bad: 'A slow keeper suffers' },
+  CENTRAL_DEFENDER: { good: 'Safe and simple', bad: 'Adds little to attacks' },
+  BALL_PLAYING_CB: { forward: 0.12, good: 'Passes forward from the back', bad: 'More risky passes near your goal' },
+  LIBERO: { up: 7, forward: 0.1, ask: 1.1, tire: 1.08, good: 'Steps into midfield with the ball', bad: 'Leaves a gap behind him' },
+  STOPPER: { up: 3, good: 'Meets the striker early', bad: 'Space behind him' },
+  COVER_DEFENDER: { good: 'Covers the space behind', bad: 'Gives the striker time' },
+  MAN_MARKER: { good: 'Follows one man everywhere', bad: 'Can be pulled out of place' },
+  FULLBACK: { good: 'Balanced on both sides of the ball', bad: 'No real strength' },
+  WING_BACK: { up: 9, inside: -0.1, tire: 1.12, good: 'Runs up the whole side and crosses', bad: 'Tires faster, open behind' },
+  INVERTED_FULLBACK: { up: 3, inside: 0.45, ask: 1.1, good: 'An extra man in midfield', bad: 'No width from him' },
+  TRACKING_FULLBACK: { good: 'Follows the winger', bad: 'Wins the ball late' },
+  PRESSING_FULLBACK: { up: 3, tire: 1.05, good: 'Closes the winger early', bad: 'Can be passed' },
+  ANCHOR: { good: 'Always in front of the defence', bad: 'Adds little to attacks' },
+  DEEP_PLAYMAKER: { up: -5, forward: 0.14, ask: 1.3, shot: 0.6, good: 'Runs the game with long passes', bad: 'Rarely near their goal' },
+  ROAMING_PLAYMAKER: { up: 2, ask: 1.3, dribble: 1.03, tire: 1.14, good: 'Everywhere, always wants the ball', bad: 'Tires fast' },
+  BALL_WINNER: { up: -2, shot: 0.7, good: 'Strong tackler who stays near the ball', bad: 'Simple with the ball' },
+  SCREEN: { good: 'Protects the defence', bad: 'Lets them have the ball higher up' },
+  PRESSING_MIDFIELDER: { good: 'Hunts the ball', bad: 'Leaves his place' },
+  BOX_TO_BOX: { good: 'Helps in both boxes', bad: 'Needs good stamina' },
+  MEZZALA: { up: 4, inside: -0.35, shot: 1.12, good: 'Attacks the space beside the striker', bad: 'Leaves the middle open' },
+  ADVANCED_PLAYMAKER: { good: 'Creates chances between the lines', bad: 'Little defending' },
+  ENGANCHE: { up: -2, ask: 1.35, forward: 0.15, shot: 0.8, tire: 0.9, good: 'Every attack goes through him', bad: 'Hardly moves' },
+  SHADOW_STRIKER: { up: 8, shot: 1.3, ask: 0.9, good: 'Runs into the box like a second striker', bad: 'Creates less for others' },
+  INSIDE_FORWARD: { shot: 1.15, good: 'Cuts inside to shoot', bad: 'No width from him' },
+  WINGER: { good: 'Stays wide and beats his man', bad: 'Far from goal' },
+  WIDE_PLAYMAKER: { up: -3, inside: 0.35, ask: 1.25, forward: 0.12, shot: 0.8, good: 'Creates from the side', bad: 'Slower attacks' },
+  TRACKING_WINGER: { good: 'Helps his full-back', bad: 'Starts deeper when you win the ball' },
+  PRESSING_WINGER: { up: 3, tire: 1.06, good: 'Presses their full-back', bad: 'Leaves his own full-back alone' },
+  ADVANCED_FORWARD: { good: 'Leads the attack and does a bit of all', bad: 'Can be alone up front' },
+  POACHER: { up: 6, shot: 1.35, ask: 0.8, dribble: 0.95, tire: 0.92, good: 'Lives in the box and shoots at once', bad: 'Takes little part in the play' },
+  COMPLETE_FORWARD: { shot: 1.08, dribble: 1.04, ask: 1.08, tire: 1.12, good: 'Scores, dribbles and creates', bad: 'Needs to be good at everything' },
+  TARGET_FORWARD: { ask: 1.2, shot: 0.95, good: 'Holds the ball for others with his back to goal', bad: 'Slows the attack' },
+  DEEP_FORWARD: { up: -6, ask: 1.15, forward: 0.12, shot: 0.85, good: 'Links midfield and attack', bad: 'Fewer men in the box' },
+  FALSE_NINE: { up: -15, ask: 1.25, forward: 0.16, shot: 0.8, dribble: 1.05, good: 'Drops deep and pulls defenders out', bad: 'Nobody stays up front' },
+  PRESSING_FORWARD: { good: 'Presses their defenders', bad: 'Tires a little' },
+  CHANNEL_BLOCKER: { up: -5, good: 'Blocks the pass into midfield', bad: 'Nobody up front when you win it' },
+};
+const NO_WORK = { up: 0, inside: 0, ask: 1, shot: 1, dribble: 1, tire: 1, forward: 0 };
+for (const item of roles) Object.assign(item, { good: roleWork[item.id].good, bad: roleWork[item.id].bad });
+const roleEffect = Object.fromEntries(Object.entries(roleWork).map(([id, { good, bad, ...work }]) => [id, { ...NO_WORK, ...work }]));
 const playerInstructions = [
   {
     id: 'DRIBBLE_MORE', name: 'Dribble More', phase: 'IP',
@@ -636,7 +688,7 @@ function assessTactics(starters, inPossession, outOfPossession, value, options =
   };
 }
 
-module.exports = {
+module.exports = { roleEffect, NO_WORK,
   pitchCells, gridFormationId, presetCells, readyShapes, teamInstructionCount, minimumDefenders,
   definitions, formation, style, familiarity, styleFit, depthWarnings,
   roles, playerInstructions, instructionsClash, defaultRoles, availableRoles, role, defaultRole, roleSuitability, autoPickDualLineup,

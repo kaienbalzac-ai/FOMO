@@ -1502,7 +1502,7 @@
         "KEEP_SIMPLE": { "tackleRange": 1, "tackle": 1, "foul": 1, "fatigue": 0.95, "shot": 0.7, "dribble": 0.95, "forward": -0.15, "passing": 0.05 }
       }
     },
-    "engineVersion": "0.16.0",
+    "engineVersion": "0.17.0",
     "tuning": {
       "abilityWeight": 0.7,
       "mentalities": {
@@ -1606,14 +1606,16 @@
         }
       },
       "counter": {
-        "from": 4, "full": 9, "seconds": 7, "attack": 0.5, "forward": 0.5, "tempo": 0.2,
+        "from": 4, "full": 9, "seconds": 7, "attack": 0.7, "forward": 0.5, "tempo": 0.2,
         "ready": { "DEEP": 2.2, "BALANCED": 1, "HIGH": 0.7 }
       },
-      "crowding": { "beyond": 60, "radius": 12, "loss": 0.045 },
+      "crowding": { "beyond": 60, "radius": 12, "loss": 0.075 },
       "tweakCooldownSeconds": 60,
-      "shotRate": 0.41,
+      "shotRate": 0.42,
       "shotByPosition": { "ST": 0.5, "W": 1.35, "AM": 1.4, "CM": 2, "DM": 1.6, "FB": 1.6 },
       "strikerSupport": 3,
+      "behind": { "near": 6, "space": 80, "slow": 2.4, "sprint": 1.35 },
+      "offside": { "wait": 0.5, "early": 2.8, "trap": 1.35, "close": 1, "unsure": 0.95, "seen": 0.4, "missClose": 0.5, "missNear": 0.2, "missClear": 0.01 },
       "cornerRate": 0.22,
       "cornerHeaderChance": 0.35,
       "foulRate": 0.2,
@@ -1661,8 +1663,8 @@
     ],
     "triggers": {
       "goal": {
-        "review": 0.12,
-        "overturn": 0.25
+        "review": 0.05,
+        "close": 0.45
       },
       "penalty": {
         "review": 0.35,

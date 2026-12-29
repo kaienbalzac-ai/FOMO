@@ -4,7 +4,7 @@ import { varResult, varText } from '../liveState';
 import { C } from '../theme';
 import { T } from '../ui';
 
-const STEPS = { goal: ['Checking for a foul before the goal', 'Drawing the offside line', 'Final look'], penalty: ['Looking for contact', 'Was it inside the box?', 'Final look'], straightRed: ['Looking at the tackle', 'How dangerous was it?', 'Final look'] };
+const STEPS = { goal: ['Finding the moment of the pass', 'Drawing the offside line', 'Final look'], penalty: ['Looking for contact', 'Did he touch the ball first?', 'Final look'], straightRed: ['Looking at the tackle', 'How dangerous was it?', 'Final look'] };
 
 // Over the pitch while the VAR looks, and then what it found
 export default function VarScreen({ state }) {

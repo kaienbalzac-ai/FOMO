@@ -50,8 +50,8 @@ test('tiebreakers and freeze rule are as approved', () => {
 
 test('approved Phase 3 rules are active and consistent', () => {
   assert.strictEqual(c.proposals, undefined);
-  for (const v of Object.values(c.var.triggers))
-    assert.ok(v.review > 0 && v.review < 1 && v.overturn > 0 && v.overturn < 1);
+  const part = (x) => x > 0 && x < 1;
+  for (const [kind, v] of Object.entries(c.var.triggers)) assert.ok(part(v.review) && part(kind === 'goal' ? v.close : v.overturn));
   assert.strictEqual(c.var.maxReviewsPerMatch, 2);
   assert.strictEqual(c.ulc.matchDays.length, 6);
   const m = c.match, max = (r) => r[1];

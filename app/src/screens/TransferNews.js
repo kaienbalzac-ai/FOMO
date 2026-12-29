@@ -4,7 +4,7 @@ import { useLoad } from '../context';
 import { when } from '../format';
 import { money } from '../story';
 import { C } from '../theme';
-import { Card, Empty, Muted, Row, Screen, T, Tabs, Title, Waiting } from '../ui';
+import { Card, Empty, Muted, Row, Screen, T, Tabs, Waiting } from '../ui';
 import Face from './Face';
 import { GOLD, StoryCard } from './StoryParts';
 
@@ -19,7 +19,6 @@ export default function TransferNews() {
   const list = all.filter((t) => tab === 'all' || (tab === 'jackpot' ? t.jackpot : t.yours));
   return (
     <Screen>
-      <Title>Transfer News</Title>
       {big.length ? (
         <>
           <Muted>BIGGEST DEALS</Muted>

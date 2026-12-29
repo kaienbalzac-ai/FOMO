@@ -3,7 +3,7 @@ import { Pressable, View } from 'react-native';
 import { useApp, useLoad, useNow } from '../context';
 import { countdown, errorText, localKickoff, when } from '../format';
 import { C } from '../theme';
-import { Button, Card, Empty, Field, Muted, Row, Screen, T, Tabs, Title, Waiting } from '../ui';
+import { Button, Card, Empty, Field, Muted, Row, Screen, T, Tabs, Waiting } from '../ui';
 import { SavedReport } from './MatchReport';
 
 const DAYS = [['asap', 'ASAP'], ['0', 'TODAY'], ['1', 'TMRW'], ['2', '+2 D'], ['3', '+3 D'], ['7', '+7 D']];
@@ -211,7 +211,6 @@ export default function Matches({ initial = 'live' }) {
   const [tab, setTab] = useState(initial);
   return (
     <Screen>
-      <Title>Matches</Title>
       <Tabs value={tab} onChange={setTab} items={[['live', 'LIVE'], ['friendly', 'FRIENDLY']]} />
       {tab === 'live' ? <LiveList /> : <Friendlies />}
     </Screen>

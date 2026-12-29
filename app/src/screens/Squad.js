@@ -1,16 +1,17 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useApp, useLoad } from '../context';
 import { errorText, num } from '../format';
 import { CELLS, FIT_COLOR, fitTag, movePlayer, nearestCell, placeOf, rankReplacements, shapeWarnings, toGrid } from '../lineupHelp';
 import { C } from '../theme';
-import { Button, Card, Muted, Row, Screen, T, Tabs, Title, Waiting } from '../ui';
+import { Button, Card, Muted, Row, Screen, T, Tabs, Waiting } from '../ui';
 import Face from './Face';
-import { autoPickDualLineup, formation, normalizeInstructions, playerInstructions, readyShapes, teamInstructionCount } from '../../../shared/tactics';
+import { autoPickDualLineup, formation, normalizeInstructions, playerInstructions, readyShapes, role as roleById, teamInstructionCount } from '../../../shared/tactics';
 import { taskImpact } from '../../../shared/playerTasks';
 import PlayerProfile, { flag, positionName } from './PlayerProfile';
+import Draggable from './Draggable';
+import PlayerSheet from './PlayerSheet';
 import CreateTactic from './CreateTactic';
-import InstructionCards from './InstructionCards';
 import Understanding from './Understanding';
 import TeamShape, { ShapeWarnings } from './TeamShape';
 import { AttackPanel, BoardPage, CaptainPanel, DefencePanel, Segments, SetPiecePanel } from './TacticVisuals';
@@ -272,24 +273,6 @@ function tacticsRequestBody(editor, players) {
   };
 }
 
-function fitFor(playerPosition, slotPosition, familiarity) {
-  if (playerPosition === slotPosition) return { level: 'NATURAL', penalty: familiarity.penaltyPercent.NATURAL };
-  if (familiarity.secondary[slotPosition]?.includes(playerPosition)) {
-    return { level: 'SECONDARY', penalty: familiarity.penaltyPercent.SECONDARY };
-  }
-  return { level: 'OUT_OF_POSITION', penalty: familiarity.penaltyPercent.OUT_OF_POSITION };
-}
-
-function roleFitFor(player, position, role, familiarity) {
-  if (!player || !role) return { stars: 0, rating: 0 };
-  const familiarityPenalty = fitFor(player.position, position, familiarity).penalty;
-  const average = role.attributes.reduce((sum, attribute) => (
-    sum + Number(player.attributes?.[attribute] ?? player.ovr)
-  ), 0) / role.attributes.length;
-  const rating = Math.round(average * (1 - familiarityPenalty / 100));
-  return { stars: Math.round(rating / 10) / 2, rating };
-}
-
 function piLockReason(instruction, role, instructions) {
   if (role?.enforcesInstructions?.includes(instruction.id)) return 'ENFORCED_BY_ROLE';
   for (const conflict of instruction.conflicts) {
@@ -345,111 +328,8 @@ function toggleInstructionRecord(editor, playerId, instructionId) {
   };
 }
 
-function PlayerTacticalDrawer({
-  player, data, editor, error, onClose, onRoleChange, onInstructionToggle, onAssign, onSave, saving, message,
-}) {
-  const phasePosition = (phaseName) => {
-    const assignment = editor?.[phaseName]?.slots.find((slot) => slot.playerId === player?.id);
-    return placeOf(assignment?.slotId)?.position ?? player?.position;
-  };
-  const ipPosition = phasePosition('inPossession');
-  const oopPosition = phasePosition('outOfPossession');
-  const record = editor?.playerTactics[player?.id] ?? {};
-  const teamInstructions = {
-    inPossession: editor?.inPossession.instructions,
-    outOfPossession: editor?.outOfPossession.instructions,
-  };
-  const roleControls = (phaseName, phaseLabel, position, roleId) => {
-    const phaseCode = phaseName === 'inPossession' ? 'IP' : 'OOP';
-    const selectedRole = data?.roles.find((item) => item.id === roleId);
-    const options = data?.roles.filter((item) => item.phase === phaseCode && item.positions.includes(position)) ?? [];
-    const fit = roleFitFor(player, position, selectedRole, data?.familiarity);
-    return (
-      <Card>
-        <T style={{ fontWeight: '700' }}>{phaseLabel} ROLE</T>
-        <Muted>Selected suitability: {fit.stars}/5 stars · {fit.rating}/100 · {position}</Muted>
-        <Row style={{ flexWrap: 'wrap' }}>
-          {options.map((option) => {
-            const optionFit = roleFitFor(player, position, option, data.familiarity);
-            return (
-              <Pressable key={option.id} accessibilityRole="button"
-                accessibilityState={{ selected: option.id === roleId }}
-                disabled={!editor || !onRoleChange}
-                onPress={() => onRoleChange(player.id, phaseName, option.id)}
-                style={[s.formationChip, option.id === roleId && s.selectedChip, !editor && { opacity: 0.5 }]}>
-                <T style={s.chipText}>{option.name} · {optionFit.stars}/5</T>
-              </Pressable>
-            );
-          })}
-        </Row>
-      </Card>
-    );
-  };
-  if (!player) return null;
-  return (
-    <Modal transparent visible animationType="slide" onRequestClose={onClose}>
-      <View style={s.drawerScrim}>
-        <View style={s.playerDrawer}>
-          <ScrollView style={{ flexShrink: 1 }} contentContainerStyle={{ gap: 8 }}>
-            <Title>{player.name}</Title>
-            <Muted>
-              NATURAL {player.position} · {player.preferredFoot ?? 'RIGHT'} FOOT · OVR {player.ovr} ({player.grade})
-              {player.morale !== undefined ? ` · Morale ${Math.round(player.morale)}` : ''}
-              {status(player) ? ` · ${status(player)}` : ''}
-            </Muted>
-            <T style={{ color: player.tacticalFit?.rating >= 65 ? C.lime : C.violetSoft, fontWeight: '700' }}>
-              TACTICAL FIT · {player.tacticalFit?.stars?.toFixed(1) ?? '0.0'} / 5 stars
-            </T>
-            {player.tacticalFit?.reasons?.length ? (
-              <Muted>{player.tacticalFit.reasons.map((reason) => reason.label ?? title(reason.attribute)).join(' · ')}</Muted>
-            ) : null}
-            {player.traitDetails?.length ? (
-              <Card>
-                <T style={{ fontWeight: '700' }}>PLAYER TRAITS</T>
-                {player.traitDetails.map((trait) => (
-                  <View key={trait.id} style={{ gap: 2 }}>
-                    <T>{trait.name}</T><Muted>{trait.description}</Muted>
-                  </View>
-                ))}
-              </Card>
-            ) : <Muted>No preferred-move traits.</Muted>}
-            {data ? (
-              <>
-                {roleControls('inPossession', 'IN POSSESSION', ipPosition, record.ipRoleId)}
-                {roleControls('outOfPossession', 'OUT OF POSSESSION', oopPosition, record.oopRoleId)}
-                <InstructionCards items={data.playerInstructions.map((item) => {
-                  const roleId = item.phase === 'IP' ? record.ipRoleId : record.oopRoleId;
-                  return { ...item, locked: piLockReason(item, data.roles.find((option) => option.id === roleId), teamInstructions), active: record.instructions?.includes(item.id) ?? false };
-                })} onToggle={editor ? (id) => onInstructionToggle(player.id, id) : null} />
-              </>
-            ) : <Muted>{error ? `Tactical controls unavailable: ${error}` : 'Loading tactic roles and instructions…'}</Muted>}
-            <Card>
-              <T style={{ fontWeight: '700' }}>CORE ATTRIBUTES</T>
-              {Object.entries(player.attributes ?? {}).map(([key, value]) => (
-                <Row key={key} style={{ paddingVertical: 4 }}>
-                  <T style={{ flex: 1 }}>{title(key)}</T>
-                  <T style={cell}>{value}</T>
-                  <T style={[cell, { color: C.lime }]}>{player.attributeGrades?.[key] ?? ''}</T>
-                </Row>
-              ))}
-            </Card>
-          </ScrollView>
-          {message ? <T style={{ color: message === 'TACTICS_SAVED' ? C.lime : C.redSoft }}>
-            {message === 'TACTICS_SAVED' ? 'Player tactics saved.' : errorText(message)}
-          </T> : null}
-          <Row style={{ flexWrap: 'wrap' }}>
-            {onAssign ? <Button label="ASSIGN TO SELECTED SLOT" onPress={onAssign} /> : null}
-            {onSave ? <Button label={saving ? 'SAVING…' : 'SAVE PLAYER TACTICS'} onPress={onSave} disabled={saving || !editor} /> : null}
-            <Button label="CLOSE" kind="quiet" onPress={onClose} />
-          </Row>
-        </View>
-      </View>
-    </Modal>
-  );
-}
-
 // Who could play in this place, best first
-function ReplaceSheet({ name, player, slotId, heading, squad, onPick, onRoles, onMarket, onClose }) {
+function ReplaceSheet({ name, player, slotId, heading, squad, onPick, onMarket, onClose }) {
   const { position } = placeOf(slotId);
   const ranked = rankReplacements(squad, position);
   const now = player ? fitTag(player.position, position) : null;
@@ -459,7 +339,6 @@ function ReplaceSheet({ name, player, slotId, heading, squad, onPick, onRoles, o
         <View style={[s.playerDrawer, { maxHeight: '80%' }]}>
           <T style={{ fontSize: 17, fontWeight: '700' }}>{name}</T>
           {now ? <Row><Muted>Playing {slotId} · OVR {player.ovr}</Muted><T style={{ fontSize: 12, fontWeight: '700', color: FIT_COLOR[now.tag] }}>{now.tag}</T></Row> : null}
-          {onRoles && player ? <Button label="ROLES & INSTRUCTIONS" kind="quiet" onPress={onRoles} /> : null}
           <Muted style={{ fontWeight: '700' }}>{heading}</Muted>
           <ScrollView style={{ flexShrink: 1 }}>
             {ranked.map(({ player: p, tag, rating }) => (
@@ -499,9 +378,6 @@ function Tactics({ squadPlayers }) {
   const [creating, setCreating] = useState(false);
   const [baseline, setBaseline] = useState(null); // the tactic as last loaded or saved
   const [pitchSize, setPitchSize] = useState({ width: 0, height: 0 });
-  const pitchRef = useRef(null);
-  const pitchWindow = useRef({ x: 0, y: 0 });
-  const drag = useRef(null);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState(null);
   useEffect(() => {
@@ -701,37 +577,21 @@ function Tactics({ squadPlayers }) {
     setMessage(null);
   }
 
-  // Where the finger is, in the same percentages as the cells
-  const fingerAt = ({ pageX, pageY }) => ({
-    left: Math.max(0, Math.min(100, ((pageX - pitchWindow.current.x) / pitchSize.width) * 100)),
-    top: Math.max(0, Math.min(100, ((pageY - pitchWindow.current.y) / pitchSize.height) * 100)),
-  });
-
-  function startPlayerDrag(slotId, event) {
-    const { pageX, pageY } = event.nativeEvent;
-    drag.current = { slotId, pageX, pageY, moved: false };
-    // Scrolling moves the pitch without a new layout event, so measure it at the start of every drag
-    pitchRef.current?.measureInWindow((x, y) => { pitchWindow.current = { x, y }; });
-  }
-
-  function continuePlayerDrag(event) {
-    const { pageX, pageY } = event.nativeEvent;
-    const current = drag.current;
-    if (!current || current.slotId === 'GK' || !pitchSize.width || !Number.isFinite(pageX) || !Number.isFinite(pageY)) return;
-    if (Math.hypot(pageX - current.pageX, pageY - current.pageY) > 8) current.moved = true;
-    if (!current.moved) return;
-    current.at = fingerAt(event.nativeEvent);
-    setDragging({ slotId: current.slotId, ...current.at, target: nearestCell(current.at.left, current.at.top).id });
-  }
-
-  function finishPlayerDrag() {
-    const ended = drag.current;
-    drag.current = null;
+  // Where the player is while a finger moves him, in the same percentages as the cells
+  const dragAt = (slotId, dx, dy) => {
+    const start = placeOf(slotId), inside = (v) => Math.max(0, Math.min(100, v));
+    return { left: inside(start.left + dx / pitchSize.width * 100), top: inside(start.top + dy / pitchSize.height * 100) };
+  };
+  const dragPlayer = (slotId, dx, dy) => {
+    if (!pitchSize.width) return;
+    const at = dragAt(slotId, dx, dy);
+    setDragging({ slotId, ...at, target: nearestCell(at.left, at.top).id });
+  };
+  const dropPlayer = (slotId, dx, dy) => {
+    const at = dragAt(slotId, dx, dy);
     setDragging(null);
-    if (!ended) return;
-    if (ended.at) moveTo(ended.slotId, nearestCell(ended.at.left, ended.at.top).id);
-    else { setSelectedSlot(ended.slotId); setSheet('replace'); }
-  }
+    moveTo(slotId, nearestCell(at.left, at.top).id);
+  };
 
   function updateInstruction(phaseName, key, value) {
     setEditor((old) => {
@@ -845,19 +705,10 @@ function Tactics({ squadPlayers }) {
           <Button label={saving ? 'SAVING…' : 'SAVE'} onPress={save} disabled={!validLineups || saving} />
         </Card>
       ) : null}
-      <Segments perRow={3} value={section} onChange={(id) => (['DEFENCE', 'ATTACK', 'SET PIECES'].includes(id) ? setBoard(id) : setSection(id))}
+      <Segments perRow={3} dense value={section} onChange={(id) => (['DEFENCE', 'ATTACK', 'SET PIECES'].includes(id) ? setBoard(id) : setSection(id))}
         options={[['FORMATION', 'Formation'], ['DEFENCE', 'Defence'], ['ATTACK', 'Attack'], ['SET PIECES', 'Set pieces'], ['CAPTAIN', 'Captain'], ['OPPOSITION', 'Opponent']]} />
       {section === 'FORMATION' ? (
         <>
-          <Card style={{ borderColor: C.violet }}>
-            <Row>
-              <View style={{ flex: 1 }}>
-                <T style={{ fontWeight: '800', fontSize: 16 }}>{style?.name} · {shapeName}</T>
-                <Muted>{style?.description}</Muted>
-              </View>
-            </Row>
-            <Button label="CREATE TACTIC" onPress={() => setCreating(true)} />
-          </Card>
           <Tabs small value={phase} onChange={(value) => {
             setPhase(value);
             setSelectedSlot(editor[value].slots[0]?.slotId ?? null);
@@ -872,15 +723,7 @@ function Tactics({ squadPlayers }) {
               ))}
             </Row>
           </ScrollView>
-          <Row style={{ flexWrap: 'wrap' }}>
-            <Button label="QUICK PICK" kind="quiet" onPress={() => autoPick('BEST_AVAILABLE')} />
-            <Button label="QUICK PICK · ROLE FIT" kind="quiet" onPress={() => autoPick('BEST_ROLE_FIT')} />
-          </Row>
-          <Muted>Drag a player to an empty place, or onto a team-mate to swap. Tap a player to replace him, or an empty place to fill it.</Muted>
-          <View ref={pitchRef} onLayout={(event) => {
-            setPitchSize(event.nativeEvent.layout);
-            pitchRef.current?.measureInWindow((x, y) => { pitchWindow.current = { x, y }; });
-          }} style={s.editorPitch}>
+          <View onLayout={(event) => setPitchSize(event.nativeEvent.layout)} style={s.editorPitch}>
             <View pointerEvents="none" style={[s.pitchLine, { top: '47%' }]} />
             <View pointerEvents="none" style={s.pitchCircle} />
             <View pointerEvents="none" style={s.penaltyArea} />
@@ -917,29 +760,34 @@ function Tactics({ squadPlayers }) {
               const held = dragging?.slotId === slot.slotId;
               const at = held ? dragging : place;
               const color = player ? FIT_COLOR[fitTag(player.position, place.position).tag] : C.border;
-              const open = () => { setSelectedSlot(slot.slotId); setSheet('replace'); };
+              const roleId = editor.playerTactics[slot.playerId]?.[phase === 'inPossession' ? 'ipRoleId' : 'oopRoleId'];
               return (
-                <Pressable key={slot.playerId} accessibilityRole="button"
-                  accessibilityLabel={`${slot.slotId}, ${player?.name ?? 'empty'}`}
-                  onStartShouldSetResponder={() => true}
-                  onMoveShouldSetResponder={() => true}
-                  onResponderGrant={(event) => startPlayerDrag(slot.slotId, event)}
-                  onResponderMove={continuePlayerDrag}
-                  onResponderRelease={finishPlayerDrag}
-                  onResponderTerminate={() => { drag.current = null; setDragging(null); }}
-                  onResponderTerminationRequest={() => false}
-                  onAccessibilityTap={open}
-                  style={[s.place, { left: `${at.left}%`, top: `${at.top}%` }, held && { zIndex: 5, opacity: 0.9 }]}>
+                <Draggable key={slot.playerId} label={`${slot.slotId}, ${player?.name ?? 'empty'}`} fixed={slot.slotId === 'GK'}
+                  onTap={() => { setSelectedSlot(slot.slotId); if (player) setDrawerPlayerId(player.id); else setSheet('replace'); }}
+                  onMove={(dx, dy) => dragPlayer(slot.slotId, dx, dy)} onDrop={(dx, dy) => dropPlayer(slot.slotId, dx, dy)} onCancel={() => setDragging(null)}
+                  style={[s.place, { left: `${at.left}%`, top: `${at.top}%` }, held && { zIndex: 5, opacity: 0.9, transform: [{ scale: 1.15 }] }]}>
                   <View style={[s.playerCell, { borderColor: color }, dragging?.target === slot.slotId && !held && s.targetCell]}>
                     <T style={s.playerCellSlot}>{slot.slotId}</T>
                     <T style={[s.playerCellOvr, { color }]}>{player?.ovr ?? '-'}</T>
                   </View>
                   <T numberOfLines={1} style={s.playerCellName}>{player?.name.split(' ').at(-1) ?? 'Empty'}</T>
-                </Pressable>
+                  {roleId ? <T numberOfLines={2} style={s.playerCellRole}>{roleById(roleId).name}</T> : null}
+                </Draggable>
               );
             })}
           </View>
-          <Muted>Green natural · yellow accomplished · red unfamiliar. Lines show partnerships.</Muted>
+          <Muted>Hold a player and drag him to any place, or onto a team-mate to swap. Tap him to choose his role, his jobs or a replacement.</Muted>
+          <Muted>Green: natural · yellow: accomplished · red: unfamiliar. Lines show partnerships.</Muted>
+          <Row>
+            <View style={{ flex: 1 }}><Button label="BEST PLAYERS" kind="quiet" onPress={() => autoPick('BEST_AVAILABLE')} /></View>
+            <View style={{ flex: 1 }}><Button label="BEST ROLE FIT" kind="quiet" onPress={() => autoPick('BEST_ROLE_FIT')} /></View>
+          </Row>
+          <Card style={{ borderColor: C.violet, padding: 10 }}>
+            <Row>
+              <View style={{ flex: 1 }}><T style={{ fontWeight: '800' }}>{style?.name} · {shapeName}</T><Muted>{style?.description}</Muted></View>
+              <Button label="NEW STYLE" onPress={() => setCreating(true)} />
+            </Row>
+          </Card>
           <ShapeWarnings warnings={warnings} />
           <Button label="SEE BOTH SHAPES" kind="quiet" onPress={() => setShapeOpen(true)} />
           {shapeOpen ? <TeamShape inPossession={editor.inPossession} outOfPossession={editor.outOfPossession} warnings={warnings} nameOf={shortName} onClose={() => setShapeOpen(false)} /> : null}
@@ -1023,7 +871,6 @@ function Tactics({ squadPlayers }) {
         <ReplaceSheet name={playerById.get(selected.playerId)?.name ?? 'Empty place'} player={playerById.get(selected.playerId)} slotId={selectedSlot}
           heading="REPLACE WITH · BEST FIRST" squad={roster.filter((p) => p.available && !activePlayerIds.has(p.id))}
           onPick={(p) => { assignPlayer(p); setSheet(null); }}
-          onRoles={() => { setSheet(null); setDrawerPlayerId(selected.playerId); }}
           onMarket={(position) => { setSheet(null); if (changed) notify('Save your tactic first, then look for a new player.'); else go('recruitment', { position }); }}
           onClose={() => setSheet(null)} />
       ) : null}
@@ -1033,23 +880,16 @@ function Tactics({ squadPlayers }) {
           onPick={(p) => { moveTo(phaseEditor.slots.find((slot) => slot.playerId === p.id).slotId, selectedSlot); setSheet(null); }}
           onClose={() => setSheet(null)} />
       ) : null}
-      <PlayerTacticalDrawer
-        player={playerById.get(drawerPlayerId)}
-        data={data}
-        editor={editor}
-        onClose={() => setDrawerPlayerId(null)}
-        onRoleChange={updatePlayerRole}
-        onInstructionToggle={togglePlayerInstruction}
-        onAssign={drawerPlayerId && selectedSlot && playerById.get(drawerPlayerId)?.available
-          && ((playerById.get(drawerPlayerId)?.position === 'GK') === (targetPosition === 'GK'))
-          ? () => {
-            assignPlayer(playerById.get(drawerPlayerId));
-            setDrawerPlayerId(null);
-          } : null}
-        onSave={validLineups ? save : null}
-        saving={saving}
-        message={message}
-      />
+      {drawerPlayerId && playerById.has(drawerPlayerId) ? (
+        <PlayerSheet player={playerById.get(drawerPlayerId)} height="80%"
+          places={Object.fromEntries([['IP', 'inPossession'], ['OOP', 'outOfPossession']].map(([id, name]) => [id, placeOf(editor[name].slots.find((x) => x.playerId === drawerPlayerId)?.slotId)?.position ?? playerById.get(drawerPlayerId).position]))}
+          roles={{ IP: editor.playerTactics[drawerPlayerId].ipRoleId, OOP: editor.playerTactics[drawerPlayerId].oopRoleId }} jobs={editor.playerTactics[drawerPlayerId].instructions}
+          line={`${String(playerById.get(drawerPlayerId).preferredFoot ?? 'RIGHT').toLowerCase()} foot`}
+          locked={(item, roleId) => piLockReason(item, data.roles.find((x) => x.id === roleId), { inPossession: editor.inPossession.instructions, outOfPossession: editor.outOfPossession.instructions })}
+          onRole={(code, roleId) => updatePlayerRole(drawerPlayerId, code === 'IP' ? 'inPossession' : 'outOfPossession', roleId)}
+          onJob={(id) => togglePlayerInstruction(drawerPlayerId, id)}
+          onReplace={() => { setDrawerPlayerId(null); setSheet('replace'); }} onClose={() => setDrawerPlayerId(null)} />
+      ) : null}
       {message ? <T style={{ color: message === 'TACTICS_SAVED' ? C.lime : C.redSoft }}>
         {message === 'TACTICS_SAVED' ? 'Tactics saved.' : errorText(message)}
       </T> : null}
@@ -1074,11 +914,7 @@ export default function Squad() {
   const squad = useLoad('/squad');
   return (
     <Screen>
-      <Row style={{ justifyContent: 'space-between' }}>
-        <Title>{tab === 'tactics' ? 'Tactics' : 'Squad'}</Title>
-        {squad.data && tab === 'list' ? <Muted>{squad.data.players.length}/{squad.data.capacity} players</Muted> : null}
-      </Row>
-      <Tabs value={tab} onChange={setTab} items={[['list', 'LIST'], ['tactics', 'TACTICS'], ['staff', 'STAFF']]} />
+      <Tabs value={tab} onChange={setTab} items={[['list', `LIST${squad.data ? ` · ${squad.data.players.length}/${squad.data.capacity}` : ''}`], ['tactics', 'TACTICS'], ['staff', 'STAFF']]} />
       {!squad.data ? <Waiting {...squad} />
         : tab === 'list' ? <List players={squad.data.players} onSaved={squad.reload} />
           : tab === 'tactics' ? <Tactics squadPlayers={squad.data.players} /> : <Staff staff={squad.data.staff} />}
@@ -1095,17 +931,18 @@ const s = StyleSheet.create({
   formationChip: { minHeight: 40, paddingHorizontal: 12, borderRadius: 10, borderWidth: 1, borderColor: C.border, justifyContent: 'center' },
   selectedChip: { borderColor: C.lime, backgroundColor: C.violet },
   chipText: { fontSize: 12, fontWeight: '600' },
-  editorPitch: { aspectRatio: 0.74, borderWidth: 1, borderColor: C.violet, borderRadius: 12, backgroundColor: '#10251B', overflow: 'hidden' },
+  editorPitch: { aspectRatio: 0.68, borderWidth: 1, borderColor: C.violet, borderRadius: 12, backgroundColor: '#10251B', overflow: 'hidden' },
   pitchLine: { position: 'absolute', left: 0, right: 0, height: 1, backgroundColor: '#2C5140' },
   pitchCircle: { position: 'absolute', left: '50%', top: '47%', width: 84, height: 84, marginLeft: -42, marginTop: -42, borderRadius: 42, borderWidth: 1, borderColor: '#2C5140' },
   penaltyArea: { position: 'absolute', left: '26%', right: '26%', bottom: -1, height: '15%', borderWidth: 1, borderColor: '#2C5140' },
-  place: { position: 'absolute', width: 62, height: 56, marginLeft: -31, marginTop: -25, alignItems: 'center' },
+  place: { position: 'absolute', width: 66, height: 72, marginLeft: -33, marginTop: -25, alignItems: 'center' },
   emptyCell: { width: 40, height: 30, marginTop: 4, borderRadius: 7, borderWidth: 1, borderColor: '#2C5140', backgroundColor: 'rgba(0,0,0,0.22)' },
   targetCell: { borderColor: C.white, borderWidth: 2, backgroundColor: C.violet },
   playerCell: { width: 48, height: 38, borderRadius: 9, borderWidth: 2, backgroundColor: C.charcoal, alignItems: 'center', justifyContent: 'center' },
   playerCellSlot: { fontSize: 9, fontWeight: '700', color: C.muted },
   playerCellOvr: { fontSize: 14, fontWeight: '800' },
   playerCellName: { maxWidth: 62, fontSize: 10, fontWeight: '600', textAlign: 'center' },
+  playerCellRole: { width: 66, fontSize: 8, lineHeight: 9, textAlign: 'center', color: C.violetSoft, fontWeight: '700' },
   partnershipLine: { position: 'absolute', height: 2, marginTop: -1 },
   rosterRow: { minHeight: 42, flexDirection: 'row', alignItems: 'center', gap: 6, borderBottomWidth: 1, borderBottomColor: C.border },
   meterTrack: { height: 7, borderRadius: 4, overflow: 'hidden', backgroundColor: C.border },

@@ -74,6 +74,7 @@ const ERRORS = {
   TALK_OVER: 'This talk is over.',
   TALK_NOT_FOUND: 'This talk is over.',
   BAD_ANSWER: 'Choose one of the answers.',
+  ROLE_NOT_FOR_POSITION: 'This role does not fit where he is playing.',
   LOOK_NOT_OWNED: 'Buy this look with diamonds first.',
   LOOK_OWNED: 'You already own this look.',
   NOT_ENOUGH_DIAMONDS: 'Not enough diamonds. Win daily cups and log in every day to earn more.',

@@ -134,7 +134,9 @@ async function squadView(db, userId, now) {
             p.personality, p.energy, p.potential, p.experience, p.contract_months AS "contractMonths",
             p.wage_cr AS "wageCr", p.morale, p.morale_date::text AS morale_date,
             p.injured_until_utc, p.suspended_matches, st.task_type AS "taskType",
-            st.finishes_at_utc AS "taskFinishesAt"
+            st.finishes_at_utc AS "taskFinishesAt",
+            (SELECT round(avg(x.rating), 1)::float FROM (SELECT s.rating FROM player_match_stats s JOIN fixtures f ON f.id=s.fixture_id
+              WHERE s.player_id=p.id AND s.rating IS NOT NULL ORDER BY f.kickoff_utc DESC LIMIT 5) x) AS form
        FROM players p
        LEFT JOIN LATERAL (
          SELECT t.task_type, t.finishes_at_utc

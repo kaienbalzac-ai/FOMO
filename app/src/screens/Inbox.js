@@ -4,7 +4,7 @@ import { useApp, useLoad } from '../context';
 import { when } from '../format';
 import { FILTERS, describe, filterMessages } from '../inbox';
 import { C } from '../theme';
-import { Button, Card, Empty, Muted, Row, Screen, T, Tabs, Title, Waiting } from '../ui';
+import { Button, Card, Empty, Muted, Row, Screen, T, Tabs, Waiting } from '../ui';
 import { SavedReport } from './MatchReport';
 
 export default function Inbox() {
@@ -25,7 +25,6 @@ export default function Inbox() {
   const shown = filterMessages(messages ?? [], filter);
   return (
     <Screen>
-      <Title>Inbox</Title>
       <Tabs small value={filter} onChange={setFilter} items={FILTERS} />
       {!messages ? <Waiting {...state} /> : !shown.length ? <Empty>Nothing here yet. Results, board news and challenges arrive here.</Empty> : shown.map((m) => {
         const text = describe(m);
