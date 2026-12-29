@@ -7,7 +7,8 @@ const BENCH_SIZE = 9;
 function pickLineup(players, formationId = definitions.defaultFormation, savedSlots = null) {
   const shape = formation(formationId);
   const pool = [...players].filter((p) => !p.unavailable)
-    .sort((a, b) => b.ovr - a.ovr || String(a.id).localeCompare(String(b.id)));
+    // A bot keeps its promise to play the players it borrowed
+    .sort((a, b) => Number(!!b.promised) - Number(!!a.promised) || b.ovr - a.ovr || String(a.id).localeCompare(String(b.id)));
   const take = (test) => {
     const i = pool.findIndex(test);
     return i < 0 ? null : pool.splice(i, 1)[0];

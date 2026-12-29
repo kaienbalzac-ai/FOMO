@@ -552,3 +552,41 @@ test('player orders are validated, limited to three, logged and replayable; rati
     for (const p of hub.players) assert.ok(p.playedSamples === 0 || p.rating === null || (p.rating >= 3 && p.rating <= 10));
   }
 });
+
+test('shouts: reactions depend on the moment, wait their turn, and replay exactly', () => {
+  const s = setup(8900);
+  const match = createMatch(s);
+  assert.throws(() => match.submit('home', { type: 'SHOUT', value: 'SING' }), /invalid command/);
+  runUntil(match, 1500);
+  match.submit('home', { type: 'SHOUT', value: 'ENCOURAGE' });
+  match.submit('home', { type: 'SHOUT', value: 'PRAISE' });
+  runUntil(match, 4500);
+  match.submit('home', { type: 'SHOUT', value: 'CALM_DOWN' });
+  const result = match.run();
+  const heard = result.events.filter((e) => e.type === 'SHOUT');
+  assert.deepStrictEqual(heard.map((e) => e.detail.value), ['ENCOURAGE', 'CALM_DOWN']);
+  for (const e of heard) assert.ok(e.detail.up + e.detail.down + e.detail.same >= 7);
+  assert.strictEqual(result.events.filter((e) => e.type === 'INPUT_REJECTED').length, 1);
+  assert.ok(result.dataHub.players.every((p) => p.focus === null || (p.focus >= -100 && p.focus <= 100)));
+  assert.deepStrictEqual(replay(s, result.inputs), result);
+});
+
+test('player instructions: opposites are refused, and each one changes what the player does', () => {
+  const { instructionsClash, playerInstructions } = require('../shared/tactics');
+  assert.strictEqual(instructionsClash(['GET_FORWARD', 'HOLD_POSITION']), true);
+  assert.strictEqual(instructionsClash(['GET_FORWARD', 'SHOOT_MORE']), false);
+  for (const item of playerInstructions) for (const other of item.excludes ?? []) assert.ok(playerInstructions.find((x) => x.id === other).excludes.includes(item.id), item.id);
+  const total = (ids, read) => {
+    let sum = 0;
+    for (let seed = 8910; seed < 8950; seed++) {
+      const s = setup(seed);
+      for (const p of s.home.starters) if (p.position !== 'GK') p.individualInstructions = ids;
+      sum += read(createMatch(s).run());
+    }
+    return sum;
+  };
+  const fouls = (r) => r.stats.home.fouls;
+  assert.ok(total(['EASE_OFF_TACKLES'], fouls) < total([], fouls) && total([], fouls) < total(['TACKLE_HARDER'], fouls));
+  const depth = (r) => r.dataHub.players.filter((p) => p.side === 'home' && p.inPossession.averagePosition).reduce((n, p) => n + p.inPossession.averagePosition.x, 0);
+  assert.ok(total(['HOLD_POSITION'], depth) < total(['GET_FORWARD'], depth));
+});

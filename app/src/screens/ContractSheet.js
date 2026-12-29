@@ -148,6 +148,18 @@ export function RenewalContract({ player, onClose }) {
   );
 }
 
+// A loan has fixed terms: the other club decides them
+export function LoanContract({ player, budget, onSign, onClose }) {
+  const blocked = !budget ? 'Loading your budget…' : budget.availableBalanceCr < player.feeCr ? errorText('INSUFFICIENT_CR')
+    : budget.availableWageCr < player.wageCr ? errorText('INSUFFICIENT_WAGE_BUDGET') : null;
+  return (
+    <Paper heading="Loan Contract" player={player} detail={`Age ${player.age} · ${player.position} · ${player.club}`} action="SIGN LOAN"
+      says="I just want to play. Give me a chance." controls={[]} blocked={blocked}
+      terms={[['Until', 'End of season'], ['Wage per day', cr(player.wageCr)], ['Loan fee', cr(player.feeCr)], ['Then', `Back to ${player.club}`]]}
+      onSign={onSign} onClose={onClose} />
+  );
+}
+
 const plus = (value, pct) => Math.ceil(value * (100 + pct) / 100);
 const OFFERS = [0, 5, 10];
 

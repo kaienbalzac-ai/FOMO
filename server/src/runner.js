@@ -15,6 +15,8 @@ const {
 const { loadClubTactics, loadTacticalContext } = require('./tactics');
 const { recoverEnergy, spendEnergy } = require('./energy');
 const { post } = require('./inbox');
+const { learnFromMatch, plain, understandingOf } = require('./understanding');
+const { matchModifier } = require('../../shared/understanding');
 const { buildHighlights } = require('../../engine/highlights');
 const { saveMatchStats } = require('./stats');
 const { loadReadiness } = require('./preparation');
@@ -50,7 +52,9 @@ async function loadSquad(db, clubId, date, kickoffUtc) {
   const { rows } = await db.query(
     `SELECT p.id, p.name, p.position, p.ovr, p.attributes, p.energy, p.morale, p.morale_date::text AS morale_date,
             (p.suspended_matches > 0 OR COALESCE(p.injured_until_utc > $2, FALSE)) AS unavailable,
-            p.preferred_foot, p.traits, h.consistency, h.dirtiness
+            p.preferred_foot, p.traits, h.consistency, h.dirtiness,
+            EXISTS (SELECT 1 FROM player_loans l JOIN clubs c ON c.id=l.borrower_club_id
+                     WHERE l.player_id=p.id AND l.ended_at_utc IS NULL AND l.borrower_club_id=p.club_id AND c.user_id IS NULL) AS promised
        FROM players p LEFT JOIN player_hidden h ON h.player_id = p.id
       WHERE p.club_id = $1 ORDER BY p.id FOR UPDATE OF p`, [clubId, kickoffUtc.toISOString()]);
   return rows.map((p) => {
@@ -60,6 +64,7 @@ async function loadSquad(db, clubId, date, kickoffUtc) {
       id: p.id, name: p.name, position: p.position, ovr: p.ovr, attributes: p.attributes, energy: Number(p.energy), morale, unavailable: p.unavailable,
       preferredFoot: p.preferred_foot,
       traits: p.traits ?? [],
+      ...(p.promised && { promised: true }),
       hidden: { consistency: p.consistency ?? 50, dirtiness: p.dirtiness ?? 50 },
     };
   });
@@ -126,6 +131,7 @@ async function prepareFixture(db, f, startedAt, lease = null) {
     const partnerships = await loadPartnerships(db, clubId, lineups[side].starters);
     const ready = await loadReadiness(db, clubId, f.id, partnerships, staffContext, startedAt);
     const styleId = profile?.styleId ?? tacticsConfig.defaultStyle;
+    const known = await understandingOf(db, clubId, profile);
     const preset = getStyle(styleId);
     const playerTactics = resolvePlayerTactics(lineups[side], profile?.playerTactics ?? {}, instructions);
     const selectedStyleFit = styleFit(lineups[side].starters, styleId);
@@ -140,9 +146,11 @@ async function prepareFixture(db, f, startedAt, lease = null) {
         staffContributions: staffContext.staffContributions,
         managerReputation: staffContext.managerReputation,
         philosophyAlignment: selectedStyleFit.rating,
+        familiarity: known.mean,
       },
     );
     tactics[side] = {
+      choices: plain(profile),
       slotIndex,
       primary: true,
       styleId,
@@ -155,7 +163,7 @@ async function prepareFixture(db, f, startedAt, lease = null) {
       managerReputation: staffContext.managerReputation,
       nextMatchInfo: {
         ...staffContext.nextMatchInfo, readiness: ready,
-        preparationModifier: staffContext.nextMatchInfo.preparationModifier + ready.bonusPct / 100,
+        preparationModifier: staffContext.nextMatchInfo.preparationModifier + ready.bonusPct / 100 + matchModifier(known.mean),
       },
       playerTactics,
       oppositionInstructions,
@@ -271,6 +279,7 @@ async function finishFixture(db, f, setup, result) {
   if (!friendly) {
     await saveMatchStats(db, f, clubs, result);
     await spendEnergy(db, clubs, result, date);
+    for (const [side, clubId] of Object.entries(clubs)) await learnFromMatch(db, clubId, setup[side].tactics?.choices);
   }
   const managers = (await db.query('SELECT id, name, user_id FROM clubs WHERE id IN ($1,$2)', [clubs.home, clubs.away])).rows;
   if (managers.some((c) => c.user_id)) {

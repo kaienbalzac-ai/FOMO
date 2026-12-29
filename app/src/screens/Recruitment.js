@@ -6,6 +6,7 @@ import { ROLES, ROLE_HELP, ROLE_TEXT, YOUNG, agentFeed, inRole, roleCounts } fro
 import { C } from '../theme';
 import { Button, Card, Muted, Row, T } from '../ui';
 import { SigningContract } from './ContractSheet';
+import Loans from './Loans';
 import { Segments } from './TacticVisuals';
 
 const SECTIONS = [
@@ -14,7 +15,7 @@ const SECTIONS = [
   ['negotiations', 'Negotiations'],
   ['agreements', 'Provisional agreements'],
   ['transfers', 'Transfer offers'],
-  ['loans', 'Loans · Coming soon'],
+  ['loans', 'Loans'],
   ['history', 'History'],
 ];
 const POSITION = { GK: 'Goalkeeper', CB: 'Centre Back', FB: 'Full Back', DM: 'Defensive Midfielder', CM: 'Midfielder', AM: 'Attacking Midfielder', W: 'Right Wing', ST: 'Striker' };
@@ -379,7 +380,7 @@ export default function Recruitment({ position: wanted = null, section: opened =
                 : id === 'reports' ? 'Scouted players and shortlist'
                   : id === 'negotiations' ? `${data.data?.negotiations.length ?? 0} active talks`
                     : id === 'agreements' ? `${data.data?.provisionalAgreements.length ?? 0} pending deals`
-                      : id === 'loans' ? 'Coming soon'
+                      : id === 'loans' ? 'Borrow a player, or lend one out to play'
                     : id === 'transfers'
                       ? `Received ${data.data?.offers.transfer.received ?? 0} · Sent ${offerCount ?? 0}`
                         : id === 'history' ? 'Completed transfers and loans' : '';
@@ -445,10 +446,7 @@ export default function Recruitment({ position: wanted = null, section: opened =
             <Card><Muted>Sent transfer offers appear in Negotiations.</Muted></Card>
           </>
         ) : section === 'loans' ? (
-          <>
-            <T style={s.heading}>Loans</T>
-            <Card><Muted>Loan transfers are coming soon.</Muted></Card>
-          </>
+          <Loans budget={budget} onChanged={(message) => afterAction(message)} onBack={() => setSection('menu')} />
         ) : (
           <>
             <T style={s.heading}>History</T>

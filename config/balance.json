@@ -1475,6 +1475,14 @@
       20,
       30
     ],
+    "focus": {
+      "skill": 0.12, "settle": 0.988, "shoutCooldownSeconds": 40, "calmSeconds": 40, "calmFoul": 0.6,
+      "shouts": ["ENCOURAGE", "DEMAND_MORE", "PRAISE", "CALM_DOWN"],
+      "events": {
+        "goals": 0.25, "assists": 0.2, "teamGoal": 0.1, "saves": 0.1, "tackles": 0.05, "onTarget": 0.05,
+        "losses": -0.04, "conceded": -0.15, "yellows": -0.15, "fouls": -0.03
+      }
+    },
     "startFatigueShare": 0.6,
     "ratings": {
       "base": 6.5, "goal": 0.9, "assist": 0.6, "onTarget": 0.05, "tackle": 0.08, "pass": 0.012, "missedPass": -0.03, "loss": -0.04,
@@ -1490,7 +1498,7 @@
         "KEEP_SIMPLE": { "tackleRange": 1, "tackle": 1, "foul": 1, "fatigue": 0.95, "shot": 0.7, "dribble": 0.95, "forward": -0.15, "passing": 0.05 }
       }
     },
-    "engineVersion": "0.11.0",
+    "engineVersion": "0.12.0",
     "tuning": {
       "abilityWeight": 0.7,
       "mentalities": {
@@ -1720,6 +1728,13 @@
     "raisePct": [3, 5, 8, 10],
     "bonusDays": { "LOW": 7, "NORMAL": 14, "GENEROUS": 30 },
     "fairValue": { "talentNode": 41 }
+  },
+  "understanding": {
+    "start": 50, "newChoice": 35, "matchShare": 0.08, "drillShare": 0.12, "fadePerMatch": 1.5, "fadeFloor": 35, "maxEffect": 0.015
+  },
+  "loans": {
+    "minMatchesLeft": 6, "maxIn": 3, "fromPlace": 3, "toPlace": 8, "shown": 40, "feeShare": 0.15, "minFeeCr": 1000, "wageShare": 1,
+    "appsPerPoint": 6, "maxGrowth": 4, "weakerAllowed": 8
   },
   "inbox": { "keepDays": 60, "shown": 60 },
   "highlights": { "clips": 6, "maxClips": 12, "minChances": 1, "secondsBefore": 7, "framesPerSecond": 5 },

@@ -3,7 +3,7 @@ const { config } = require('../../shared/rules');
 const { transaction, HttpError } = require('./db');
 const {
   definitions, formation, normalizeInstructions, availableRoles, defaultRole,
-  playerInstructions, instructionLockReason, tacticalStaffContext,
+  playerInstructions, instructionsClash, instructionLockReason, tacticalStaffContext,
   normalizeOppositionInstructions, defaultSetPiecePlan, normalizeSetPiecePlan,
 } = require('../../shared/tactics');
 
@@ -95,6 +95,7 @@ function validateBody(body, rosterPositions = new Map()) {
       || !availableRoles('OOP', oopPosition).some((item) => item.id === oopRoleId)
       || (player.instructions !== undefined && !Array.isArray(player.instructions))
       || new Set(player.instructions ?? []).size !== (player.instructions ?? []).length
+      || instructionsClash(player.instructions ?? [])
       || (player.instructions ?? []).some((instructionId) => {
         const definition = playerInstructions.find((item) => item.id === instructionId);
         if (!definition) return true;

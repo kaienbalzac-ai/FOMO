@@ -23,7 +23,7 @@ test('app: formatting', async () => {
 
 test('every squad, recruitment and friendly error has a clear app message', async () => {
   const f = await load('format.js');
-  const files = ['../server/src/squad.js', '../server/src/recruitment.js', '../server/src/friendlies.js', '../server/src/preparation.js'];
+  const files = ['../server/src/squad.js', '../server/src/recruitment.js', '../server/src/friendlies.js', '../server/src/preparation.js', '../server/src/loans.js', '../server/src/understanding.js'];
   const codes = new Set();
   for (const file of files) {
     const source = fs.readFileSync(path.join(__dirname, file), 'utf8');
@@ -274,4 +274,17 @@ test('app: shortcuts keep at most three known screens and survive bad saved data
   assert.deepStrictEqual([s.togglePin(['a', 'b'], 'b'), s.togglePin(['a'], 'd')], [['a'], ['a', 'd']]);
   const app = fs.readFileSync(path.join(__dirname, '../app/src/App.js'), 'utf8');
   for (const place of s.PLACES) assert.ok(app.includes(`route.name === '${place.go[0]}'`), place.id);
+});
+
+test('app: every player instruction has a picture and every shout has words', async () => {
+  const cards = fs.readFileSync(path.join(__dirname, '../app/src/screens/InstructionCards.js'), 'utf8');
+  for (const item of require('../shared/tactics').playerInstructions) assert.ok(cards.includes(`  ${item.id}: [`), item.id);
+  const { commentary } = await load('commentary.js');
+  for (const value of require('../config/balance.json').match.focus.shouts) {
+    const [line] = commentary({ events: [{ seq: 1, type: 'SHOUT', side: 'home', minute: 5, detail: { value, up: 3, down: 1, same: 7 } }], clubs: { home: 'A', away: 'B' }, lineups: null });
+    assert.match(line.text, /3 players lift their game\. 1 did not like it\./);
+    assert.doesNotMatch(line.text, /undefined/);
+  }
+  const { SHOUT_COOLDOWN_SECONDS } = await load('liveState.js');
+  assert.strictEqual(SHOUT_COOLDOWN_SECONDS, require('../config/balance.json').match.focus.shoutCooldownSeconds);
 });

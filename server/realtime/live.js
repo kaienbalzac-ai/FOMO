@@ -15,7 +15,7 @@ const ws = require('./ws');
 const HZ = config.match.tickHz;
 const FRAME_EVERY = Math.round(HZ / config.live.framesPerSecond);
 const DATA_HUB_EVERY = HZ * 5;
-const PRIVATE = new Set(['STRATEGY', 'MENTALITY', 'TWEAK', 'PLAYER_ORDER', 'INPUT_REJECTED']); // only the owner sees these
+const PRIVATE = new Set(['STRATEGY', 'MENTALITY', 'TWEAK', 'SHOUT', 'PLAYER_ORDER', 'INPUT_REJECTED']); // only the owner sees these
 const round = (v) => Math.round(v * 10) / 10;
 
 function createLive({ pool, now = () => new Date(), owner = crypto.randomUUID(), log = console.error }) {

@@ -8,6 +8,7 @@ const { createSeason, scheduleLeagues, drawCupRound, insertFixture, kickoff } = 
 const { drawUlc, advanceUlc } = require('./ulc');
 const { ensureAllGoals, settleGoals } = require('./board');
 const { post } = require('./inbox');
+const { endSeasonLoans } = require('./loans');
 const { giveSeasonAwards } = require('./stats');
 const { refreshFreeAgents } = require('./youth');
 const { payStreakLeaderboard } = require('./leaderboard');
@@ -98,6 +99,7 @@ function settleSeason(pool, seasonId, now) {
         WHERE e.season_id=$1) ORDER BY id FOR UPDATE`, [seasonId]);
     await db.query('SELECT id FROM clubs WHERE id IN (SELECT club_id FROM league_entries WHERE season_id=$1) ORDER BY id FOR UPDATE', [seasonId]);
 
+    await endSeasonLoans(db, seasonId, now);
     const moves = await playoffMoves(db, seasonId);
     for (const league of leagues) {
       const tier = DIVISIONS.findIndex((d) => d.id === league.division);

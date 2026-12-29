@@ -37,6 +37,8 @@ const COPY = {
   CHALLENGE: (d) => ({ icon: '📨', title: `${d.club} want a friendly`, body: `Kick-off: ${time(d)}.`, action: { label: 'ANSWER', go: ['matches', { tab: 'friendly' }] } }),
   CHALLENGE_YES: (d) => ({ icon: '🤝', title: `${d.club} said yes`, body: 'The friendly is on.', action: { label: 'SEE FRIENDLIES', go: ['matches', { tab: 'friendly' }] } }),
   CHALLENGE_NO: (d) => ({ icon: '🚫', title: `${d.club} said no`, body: 'They do not want to play this friendly.', action: { label: 'FIND ANOTHER CLUB', go: ['matches', { tab: 'friendly' }] } }),
+  LOAN_BACK: (d) => ({ icon: '↩️', title: `${d.player} is back from ${d.club}`, body: `He played ${d.apps} ${d.apps === 1 ? 'match' : 'matches'} there. ${d.growth ? `His ability went up by ${d.growth}!` : 'He did not play enough to improve.'}`, action: { label: 'SEE YOUR PLAYERS', go: ['squad'] } }),
+  LOAN_OVER: (d) => ({ icon: '👋', title: `${d.player} has left`, body: `His loan is over and he is back at ${d.club}.`, action: { label: 'FIND A NEW PLAYER', go: ['recruitment', { section: 'loans' }] } }),
   STREAK_LEADERBOARD: (d) => ({ icon: '🔥', title: `${place(d.rank)} in the login streak table`, body: `Your streak of ${d.streak} days earned ${num(d.cr)} CR.`, action: null }),
   STREAK_FREEZE_USED: (d) => ({ icon: '🧊', title: 'A freeze saved your streak', body: `You missed a day, but your ${d.streak}-day streak is safe.`, action: null }),
 };

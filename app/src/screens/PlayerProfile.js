@@ -1,8 +1,8 @@
 import { useState } from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useLoad } from '../context';
-import { num } from '../format';
+import { useApp, useLoad } from '../context';
+import { errorText, num } from '../format';
 import { FIT_COLOR, fitTag } from '../lineupHelp';
 import { ratingColor } from '../matchReport';
 import { C } from '../theme';
@@ -177,12 +177,12 @@ function Overview({ player, onSection, onContract }) {
           <Pressable key={name} accessibilityRole="button" onPress={() => onSection(name)} style={s.action}><T style={{ fontSize: 11, fontWeight: '600' }}>{name}</T></Pressable>
         ))}
       </Row>
-      <Pressable accessibilityRole="button" onPress={onContract} style={s.contract}>
+      <Pressable accessibilityRole="button" disabled={!!player.contract.loanFrom} onPress={onContract} style={s.contract}>
         <View style={{ flex: 1 }}>
-          <T style={{ fontWeight: '700' }}>Contract</T>
-          <Muted>{player.contract.durationMonths} months · {num(player.contract.wageCr)} CR / day</Muted>
+          <T style={{ fontWeight: '700' }}>{player.contract.loanFrom ? 'On loan' : 'Contract'}</T>
+          <Muted>{player.contract.loanFrom ? `From ${player.contract.loanFrom} until the season ends` : `${player.contract.durationMonths} months`} · {num(player.contract.wageCr)} CR / day</Muted>
         </View>
-        <T style={{ color: C.lime, fontWeight: '700' }}>RENEW ›</T>
+        {player.contract.loanFrom ? null : <T style={{ color: C.lime, fontWeight: '700' }}>RENEW ›</T>}
       </Pressable>
     </>
   );
@@ -194,6 +194,22 @@ export default function PlayerProfile({ playerId, onClose, onRelease, onChanged 
   const [menu, setMenu] = useState(false);
   const [renewing, setRenewing] = useState(false);
   const player = profile.data;
+  const { api, notify } = useApp();
+  const [lending, setLending] = useState(false);
+  const [problem, setProblem] = useState(null);
+  const lend = async () => {
+    setLending(true);
+    setProblem(null);
+    try {
+      const loan = await api('/loans/out', { body: { playerId } });
+      notify(`${player.name} joins ${loan.club} until the season ends.`);
+      onChanged();
+      onClose();
+    } catch (e) {
+      setProblem(errorText(e.code)); // a toast would be hidden behind this page
+      setLending(false);
+    }
+  };
   const back = () => (menu ? setMenu(false) : section ? setSection(null) : onClose());
   return (
     <Modal visible animationType="slide" onRequestClose={back}>
@@ -213,7 +229,14 @@ export default function PlayerProfile({ playerId, onClose, onRelease, onChanged 
             </View>
           </Row>
           {!player ? <Waiting {...profile} /> : section ? <Section player={player} name={section} /> : <Overview player={player} onSection={setSection} onContract={() => setRenewing(true)} />}
-          {menu ? <View style={s.menu}><Button label="RELEASE PLAYER" kind="quiet" onPress={() => { setMenu(false); onRelease(player); }} /></View> : null}
+          {menu ? (
+            <View style={s.menu}>
+              {player.contract.loanFrom ? <Muted>He belongs to {player.contract.loanFrom}.</Muted> : (
+                <><Button label={lending ? 'ASKING CLUBS…' : 'LEND OUT'} disabled={lending} onPress={lend} /><Button label="RELEASE PLAYER" kind="quiet" onPress={() => { setMenu(false); onRelease(player); }} /></>
+              )}
+              {problem ? <T style={{ color: C.redSoft, fontSize: 13 }}>{problem}</T> : null}
+            </View>
+          ) : null}
         </View>
       </SafeAreaView>
       {renewing ? <RenewalContract player={player} onClose={(signed) => { setRenewing(false); if (signed) { profile.reload(); onChanged(); } }} /> : null}
@@ -234,5 +257,5 @@ const s = StyleSheet.create({
   attributeBar: { position: 'absolute', left: 0, top: 0, bottom: 0, backgroundColor: '#2B1B4D' },
   action: { flex: 1, minHeight: 42, borderRadius: 10, borderWidth: 1, borderColor: C.border, backgroundColor: C.charcoal, alignItems: 'center', justifyContent: 'center' },
   contract: { flexDirection: 'row', alignItems: 'center', minHeight: 48, borderRadius: 10, borderWidth: 1, borderColor: C.violet, paddingHorizontal: 12 },
-  menu: { position: 'absolute', top: 46, right: 14, width: 200, padding: 8, borderRadius: 12, borderWidth: 1, borderColor: C.violet, backgroundColor: C.charcoal },
+  menu: { position: 'absolute', top: 46, right: 14, width: 220, gap: 8, padding: 8, borderRadius: 12, borderWidth: 1, borderColor: C.violet, backgroundColor: C.charcoal },
 });

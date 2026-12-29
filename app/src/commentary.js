@@ -4,6 +4,7 @@ import { names } from './liveState.js';
 const pick = (list, seq) => list[seq % list.length]; // the same event always reads the same
 const ORDER = { PRESS_HARD: 'press hard', TAKE_RISKS: 'take risks', KEEP_SIMPLE: 'keep it simple' };
 const words = (value) => value.replaceAll('_', ' ').toLowerCase();
+const SHOUT = { ENCOURAGE: 'Come on, keep going!', DEMAND_MORE: 'I want more from you!', PRAISE: 'Well played, lads!', CALM_DOWN: 'Calm down and keep your heads!' };
 const CHECK = { goal: 'the goal', penalty: 'the penalty', straightRed: 'a possible red card' };
 
 const LINES = {
@@ -33,13 +34,14 @@ const LINES = {
   SUBSTITUTION: (x) => [`${x.club} make a change: ${x.who} on, ${x.other} off.`],
   SHOOTOUT_GOAL: (x) => [`${x.who} scores his penalty.`],
   SHOOTOUT_MISS: (x) => [`${x.who} misses his penalty!`],
-  TWEAK: (x) => [`You shout from the touchline: ${words(x.value)}.`],
+  TWEAK: (x) => [`You change the plan: ${words(x.value)}.`],
   MENTALITY: (x) => [`You change the mentality: ${words(x.value)}.`],
   STRATEGY: (x) => [`You change the strategy: ${words(x.value)}.`],
+  SHOUT: (x) => [`You shout: “${SHOUT[x.value]}” ${x.heard.up ? `${x.heard.up} ${x.heard.up === 1 ? 'player lifts' : 'players lift'} their game.` : 'It changes little.'}${x.heard.down ? ` ${x.heard.down} did not like it.` : ''}`],
   PLAYER_ORDER: (x) => [`You tell ${x.who} to ${ORDER[x.value]}.`],
 };
 const BIG = new Set(['GOAL', 'RED_CARD', 'PENALTY_AWARDED', 'FULL_TIME']);
-const YOURS = new Set(['TWEAK', 'MENTALITY', 'STRATEGY', 'PLAYER_ORDER']);
+const YOURS = new Set(['TWEAK', 'SHOUT', 'MENTALITY', 'STRATEGY', 'PLAYER_ORDER']);
 
 // Newest first
 export function commentary(state) {
@@ -52,7 +54,7 @@ export function commentary(state) {
     if (!LINES[e.type]) continue;
     const text = pick(LINES[e.type]({
       who: people.get(e.playerId) ?? 'the player', other: people.get(e.detail?.out) ?? 'a team-mate', club: state.clubs[e.side],
-      kind: e.detail?.kind, value: e.detail?.value, scoreline: `${state.clubs.home} ${score.home}, ${state.clubs.away} ${score.away}`,
+      kind: e.detail?.kind, heard: e.detail ?? {}, value: e.detail?.value, scoreline: `${state.clubs.home} ${score.home}, ${state.clubs.away} ${score.away}`,
     }), e.seq);
     lines.push({ key: `e${e.seq}`, minute: e.minute, order: e.seq, text, big: BIG.has(e.type), yours: YOURS.has(e.type), side: e.side });
   }

@@ -8,6 +8,8 @@ const { saveTactics } = require('../src/tactics');
 const recruitment = require('../src/recruitment');
 const preparation = require('../src/preparation');
 const inbox = require('../src/inbox');
+const loans = require('../src/loans');
+const { drill } = require('../src/understanding');
 const { boardView } = require('../src/board');
 const { clubStats } = require('../src/stats');
 const shop = require('../src/shop');
@@ -289,6 +291,10 @@ function createApp({ pool, now = () => new Date(), discordSecret = process.env.D
     }
     const highlights = /^GET \/matches\/(\d+)\/highlights$/.exec(path);
     if (highlights) return { status: 200, body: await views.highlightsView(pool, me.userId, highlights[1]) };
+    if (path === 'GET /loans') return { status: 200, body: await loans.loansView(pool, me.userId, at) };
+    if (path === 'POST /loans/in') return loans.borrow(pool, me.userId, parse(raw), at);
+    if (path === 'POST /loans/out') return loans.lend(pool, me.userId, parse(raw), at);
+    if (path === 'POST /tactics/drill') return drill(pool, me.userId, parse(raw), at);
     if (path === 'GET /inbox') return { status: 200, body: await inbox.getInbox(pool, me.userId, at) };
     if (path === 'GET /inbox/unread') return { status: 200, body: { unread: await inbox.unreadCount(pool, me.userId) } };
     if (path === 'POST /inbox/read') return { status: 200, body: await inbox.markRead(pool, me.userId, parse(raw), at) };

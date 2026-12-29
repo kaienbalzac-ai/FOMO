@@ -11,6 +11,7 @@ const CFG = config.match;
 const TUNE = CFG.tuning;
 const ET = CFG.extraTime;
 const SHOOTOUT = CFG.shootout;
+const FOCUS = CFG.focus;
 const NEUTRAL_STYLE = {
   attack: 1, defence: 1, lineShift: 0, press: 1, fatigue: 1,
   passRange: 1, forwardBias: 0, flankBias: 0,
@@ -73,7 +74,7 @@ function createMatch(setup) {
         form: moraleModifier(p.morale ?? config.morale.neutral) * (1 + init.range(-1, 1) * (100 - consistency) / 2000),
         baseIp: { x: sx, y: sy },
         baseOop: { x: Number(oop.x), y: Number(oop.y) },
-        ...toPitch(side, Math.min(sx, 50), sy), yellow: false,
+        ...toPitch(side, Math.min(sx, 50), sy), yellow: false, focus: 0,
         // Tired legs from earlier matches: part of the missing energy is there from kick-off
         fatigue: clamp((100 - (p.energy ?? 100)) / 100 * CFG.startFatigueShare, 0, 1), tackleReady: 0,
       };
@@ -103,7 +104,7 @@ function createMatch(setup) {
         inPossession: { ...instructions.inPossession, finalThird: [...instructions.inPossession.finalThird] },
         outOfPossession: { ...instructions.outOfPossession },
       },
-      tweak: null, tweakReady: {}, subsUsed: 0,
+      tweak: null, tweakReady: {}, shoutReady: 0, calmUntil: 0, subsUsed: 0,
       pitch: t.starters.map(make), bench: t.bench.map((p, i) => make(p, 11 + i)),
     };
   }
@@ -124,7 +125,9 @@ function createMatch(setup) {
   const losses = [];
   const shotLog = [];
   const momentum = new Map(); // five-minute blocks: time spent, and shots taken, near the other goal
-  const tally = (player, key, by = 1) => { const d = player && playerData.get(player.id); if (d) d[key] += by; };
+  const tally = (player, key, by = 1) => { const d = player && playerData.get(player.id); if (d) d[key] += by; if (player) shift(player, FOCUS.events[key] ?? 0); };
+  // Focus runs from -1 (nervous) to 1 (sharp). Good and bad moments move it, and it settles again.
+  const shift = (player, by) => { player.focus = clamp(player.focus + by, -1, 1); };
   const pressure = (side, amount) => {
     const block = Math.floor(Math.min(minute(), 119) / 5) * 5;
     if (!momentum.has(block)) momentum.set(block, { minute: block, home: 0, away: 0 });
@@ -159,6 +162,8 @@ function createMatch(setup) {
   function recordLoss(playerId, side, x, y, reason) {
     const data = playerData.get(playerId);
     if (data) data.losses += 1;
+    const loser = teams[side].pitch.find((p) => p.id === playerId);
+    if (loser) shift(loser, FOCUS.events.losses);
     const local = side === 'home' ? { x, y } : { x: 105 - x, y: 68 - y };
     losses.push({ tick: S.tick, minute: minute(), side, playerId, ...local, reason });
     if (losses.length > 100) losses.shift();
@@ -190,6 +195,7 @@ function createMatch(setup) {
   }
 
   function recordDataSample() {
+    for (const side of SIDES) for (const p of teams[side].pitch) p.focus *= FOCUS.settle;
     const currentSide = possessionSide();
     if (currentSide) {
       const ballX = currentSide === 'home' ? S.ball.x : 105 - S.ball.x;
@@ -226,6 +232,10 @@ function createMatch(setup) {
     }
   }
 
+  const focusOf = (id) => {
+    const player = SIDES.flatMap((side) => teams[side].pitch).find((p) => p.id === id);
+    return player ? Math.round(player.focus * 100) : null; // only for those on the pitch
+  };
   const energyOf = (id) => {
     for (const side of SIDES) {
       const player = [...teams[side].pitch, ...teams[side].bench].find((p) => p.id === id);
@@ -248,6 +258,7 @@ function createMatch(setup) {
       assists: player.assists, onTarget: player.onTarget, tackles: player.tackles, saves: player.saves,
       rating: ratingOf(player),
       energy: energyOf(player.playerId),
+      focus: focusOf(player.playerId),
       inPossession: summarizePhase(player.phases.inPossession),
       outOfPossession: summarizePhase(player.phases.outOfPossession),
     }));
@@ -365,7 +376,7 @@ function createMatch(setup) {
       && hasOppositionInstruction(other(p.side), p, 'SHOW_WEAKER_FOOT') ? 0.94 : 1;
     // Differences count for a little less than their face value, so a weaker side always has a chance
     const value = names.reduce((a, n) => a + (p.attrs[n] ?? p.ovr), 0) / names.length;
-    return (level + (value - level) * TUNE.abilityWeight) * p.form
+    return (level + (value - level) * TUNE.abilityWeight) * p.form * (1 + p.focus * FOCUS.skill)
       * (1 - 0.15 * p.fatigue) * (1 - penalty / 100)
     * (0.9 + roleFit / 1000) * teams[p.side].preparationModifier * footPressure;
   };
@@ -540,6 +551,7 @@ function createMatch(setup) {
     sh.log.result = 'GOAL';
     tally(sh.shooter, 'goals');
     for (const p of teams[defending].pitch) tally(p, 'conceded');
+    for (const p of teams[sh.side].pitch) shift(p, FOCUS.events.teamGoal);
     if (S.lastPass?.toId === sh.shooter.id && sh.kind === 'OPEN') {
       const maker = teams[sh.side].pitch.find((p) => p.id === S.lastPass.fromId);
       if (maker) { tally(maker, 'assists'); emit('ASSIST', sh.side, maker, { goalBy: sh.shooter.id }); }
@@ -740,7 +752,7 @@ function createMatch(setup) {
     const isKeeperDistribution = from.position === 'GK';
     const gkRange = m.buildFromBack || ip.gkDistribution === 'SHORT' ? 24
       : ip.gkDistribution === 'LONG' ? 68 : 45;
-    const maxRange = isKeeperDistribution ? gkRange : 45 * m.passRange;
+    const maxRange = isKeeperDistribution ? gkRange : 45 * m.passRange * (from.individualInstructions.includes('PASS_SHORTER') ? 1 - 0.2 * m.adherence : 1);
     let candidates = teams[side].pitch.filter((p) => p !== from && dist(p, from) < maxRange);
     const localY = (p) => side === 'home' ? p.y : 68 - p.y;
     const wideOrigin = Math.abs(localY(from) - 34) > 16;
@@ -798,6 +810,7 @@ function createMatch(setup) {
     const traitErrorReduction = traits.has('DICTATES_TEMPO') ? 0.015 : 0;
     const success = clamp(0.84 + (attack - defend) / 120 - length / 220
       + Math.min(dist(marker, to), 8) / 60 - trap - executionError + errorReduction + traitErrorReduction + orderOf(from).passing
+      + (from.individualInstructions.includes('PASS_SHORTER') ? 0.035 * m.adherence : 0)
       - crowd * crowd * TUNE.crowding.loss, 0.35, 0.97);
     const ticks = Math.max(4, Math.round(length / (20 * m.tempo) * HZ));
     recordPass(from.id, to.id, null);
@@ -830,14 +843,16 @@ function createMatch(setup) {
 
     const foe = nearest(other(side), p);
     const marker = foe.position === 'GK' ? null : foe;
-    if (!closing && marker && dist(marker, p) < 2.5 * mods(marker.side).press * orderOf(marker).tackleRange && S.tick >= marker.tackleReady) {
+    if (!closing && marker && dist(marker, p) < 2.5 * mods(marker.side).press * orderOf(marker).tackleRange * (marker.individualInstructions.includes('CLOSE_DOWN_MORE') ? 1.12 : 1) && S.tick >= marker.tackleReady) {
       marker.tackleReady = S.tick + 25;
       const careful = Math.abs(goalX(side) - p.x) < 16.5 && Math.abs(p.y - 34) < 20.16 ? TUNE.boxFoulFactor : 1;
       const defensive = mods(marker.side);
-      const risk = careful * defensive.tackling * (marker.yellow ? 0.4 : 1) * TUNE.foulRate * defensive.foul * orderOf(marker).foul
+      const bite = marker.individualInstructions.includes('TACKLE_HARDER') ? { tackle: 1.08, foul: 1.4 }
+        : marker.individualInstructions.includes('EASE_OFF_TACKLES') ? { tackle: 0.94, foul: 0.55 } : { tackle: 1, foul: 1 };
+      const risk = careful * defensive.tackling * (marker.yellow ? 0.4 : 1) * TUNE.foulRate * defensive.foul * orderOf(marker).foul * bite.foul * (S.tick < teams[marker.side].calmUntil ? FOCUS.calmFoul : 1)
         * (0.5 + (marker.attrs.aggression ?? 50) / 200 + marker.dirtiness / 200);
       if (rng.chance(risk)) return foul(marker, p);
-      const def = skill(marker, 'tackling', 'strength') * defensive.defence * defensive.tackling * (giantKiller(marker.side) ? 1.15 : 1) * orderOf(marker).tackle;
+      const def = skill(marker, 'tackling', 'strength') * defensive.defence * defensive.tackling * (giantKiller(marker.side) ? 1.15 : 1) * orderOf(marker).tackle * bite.tackle;
       const att = skill(p, 'dribbling', 'technique') * m.attack * orderOf(p).dribble;
       if (rng.chance(0.75 * def / (def + att))) {
         recordLoss(p.id, side, p.x, p.y, 'TACKLED');
@@ -854,10 +869,11 @@ function createMatch(setup) {
     const range = Math.hypot(gx - p.x, p.y - 34);
     const shootOnSight = finalThird.includes('SHOOT_ON_SIGHT');
     const workIntoBox = finalThird.includes('WORK_INTO_BOX');
-    const shotRange = 30 + (shootOnSight ? 9 * m.adherence : 0) - (workIntoBox ? 11 * m.adherence : 0);
+    const eager = individual.includes('SHOOT_MORE') ? m.adherence : 0;
+    const shotRange = 30 + 3 * eager + (shootOnSight ? 9 * m.adherence : 0) - (workIntoBox ? 11 * m.adherence : 0);
     const shotBias = shootOnSight ? 1 + 0.3 * m.adherence : workIntoBox ? 1 - 0.42 * m.adherence : 1;
     if (!closing && p.position !== 'GK' && range < shotRange
-      && rng.chance(TUNE.shotRate * m.attack * shotBias * orderOf(p).shot * (1 - range / 36))) return shoot(p, 'OPEN');
+      && rng.chance(TUNE.shotRate * m.attack * shotBias * (1 + 0.12 * eager) * orderOf(p).shot * (1 - range / 36))) return shoot(p, 'OPEN');
     const passChance = (range < 20 ? 0.45 : 0.7) + (traits.has('DICTATES_TEMPO') ? 0.04 : 0);
     if (rng.chance(passChance * (dribbleMore ? 1 - 0.35 * m.adherence : 1))) passBall(p);
     return undefined;
@@ -876,7 +892,8 @@ function createMatch(setup) {
       const captainBoost = captain ? 0.98 + (captain.attrs.leadership ?? captain.ovr) * 0.0004 : 1;
       for (const p of teams[side].pitch) {
         const resist = giantKiller(side) ? 1.2 : 1;
-        p.fatigue = clamp(p.fatigue + m.fatigue * orderOf(p).fatigue * (1.3 - (p.attrs.stamina ?? p.ovr) / 100) / (lengths.FIRST_HALF * 2) / resist, 0, 1);
+        p.fatigue = clamp(p.fatigue + m.fatigue * orderOf(p).fatigue * (p.individualInstructions.includes('CLOSE_DOWN_MORE') || p.individualInstructions.includes('GET_FORWARD') ? 1.1
+          : p.individualInstructions.includes('HOLD_POSITION') ? 0.85 : 1) * (1.3 - (p.attrs.stamina ?? p.ovr) / 100) / (lengths.FIRST_HALF * 2) / resist, 0, 1);
         if (p === S.owner) continue;
         let tx, ty;
         const base = phase === 'ip' ? p.baseIp : p.baseOop;
@@ -886,7 +903,8 @@ function createMatch(setup) {
         }
         else {
           const overlap = attacking && m.finalThird.includes('LOOK_FOR_OVERLAP') && p.slotPositionIp === 'FB' ? 7 : 0;
-          const forwardRuns = p.traits.includes('STAYS_BACK') ? m.forwardRuns * 0.45 : m.forwardRuns;
+          const runs = p.individualInstructions.includes('GET_FORWARD') ? 1 + 0.9 * m.adherence : p.individualInstructions.includes('HOLD_POSITION') ? 1 - 0.6 * m.adherence : 1;
+          const forwardRuns = (p.traits.includes('STAYS_BACK') ? m.forwardRuns * 0.45 : m.forwardRuns) * runs;
           tx = clamp(base.x + (ballX - 45) * 0.6 + m.lineShift
             + (attacking ? 8 * forwardRuns + overlap : -4), 4, 100);
           ty = clamp(base.y + (ballY - base.y) * 0.25, 2, 66);
@@ -936,6 +954,21 @@ function createMatch(setup) {
     }
   }
 
+  // The same words land differently: it depends on the player, his match so far and the score
+  function reaction(shout, p, lead) {
+    if (shout === 'ENCOURAGE') return p.focus < -0.05 ? 0.4 : 0.05;
+    if (shout === 'DEMAND_MORE') {
+      if (lead > 0) return -0.1;
+      const tough = ((p.attrs.aggression ?? p.ovr) + (p.attrs.leadership ?? p.ovr)) / 2 >= p.ovr - 1;
+      return tough ? 0.35 : p.focus < -0.2 ? -0.2 : 0.1;
+    }
+    if (shout === 'PRAISE') {
+      const rating = ratingOf(playerData.get(p.id)) ?? 6.5;
+      return rating >= 6.7 ? 0.3 : rating < 6.3 ? -0.1 : 0.05;
+    }
+    return p.focus < 0 ? 0.2 : p.focus > 0.2 ? -0.1 : 0; // CALM_DOWN
+  }
+
   // --- live inputs ----------------------------------------------------------
   function apply({ side, command }) {
     const t = teams[side], reject = (reason) => emit('INPUT_REJECTED', side, null, { reason });
@@ -952,6 +985,18 @@ function createMatch(setup) {
       t.tweak = { name: command.value, until: S.tick + TUNE.tweaks[command.value].seconds * HZ };
       t.tweakReady[command.value] = S.tick + TUNE.tweakCooldownSeconds * HZ;
       return emit('TWEAK', side, null, { value: command.value });
+    }
+    if (command.type === 'SHOUT') {
+      if (S.tick < t.shoutReady) return reject('COOLDOWN');
+      t.shoutReady = S.tick + FOCUS.shoutCooldownSeconds * HZ;
+      if (command.value === 'CALM_DOWN') t.calmUntil = S.tick + FOCUS.calmSeconds * HZ;
+      const heard = { up: 0, down: 0, same: 0 };
+      for (const p of t.pitch) {
+        const change = reaction(command.value, p, S.score[side] - S.score[other(side)]);
+        shift(p, change);
+        heard[change >= 0.1 ? 'up' : change < 0 ? 'down' : 'same'] += 1;
+      }
+      return emit('SHOUT', side, null, { value: command.value, ...heard });
     }
     if (command.type === 'PLAYER_ORDER') {
       const player = t.pitch.find((p) => p.id === command.player);
@@ -999,6 +1044,7 @@ function createMatch(setup) {
       (c.type === 'MENTALITY' && Object.hasOwn(TUNE.mentalities, c.value)) ||
       (c.type === 'STRATEGY' && Object.hasOwn(TUNE.strategies, c.value)) ||
       (c.type === 'TWEAK' && Object.hasOwn(TUNE.tweaks, c.value)) ||
+      (c.type === 'SHOUT' && FOCUS.shouts.includes(c.value)) ||
       (c.type === 'PLAYER_ORDER' && Object.hasOwn(config.match.playerOrders.effects, c.value) && c.player != null) ||
       (c.type === 'SUB' && c.out != null && c.in != null));
     if (!ok) throw new Error('invalid command');

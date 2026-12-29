@@ -5,10 +5,12 @@ import { errorText, num } from '../format';
 import { CELLS, FIT_COLOR, fitTag, movePlayer, nearestCell, placeOf, rankReplacements, shapeWarnings, toGrid } from '../lineupHelp';
 import { C } from '../theme';
 import { Button, Card, Muted, Row, Screen, T, Tabs, Title, Waiting } from '../ui';
-import { autoPickDualLineup, formation, normalizeInstructions, readyShapes, teamInstructionCount } from '../../../shared/tactics';
+import { autoPickDualLineup, formation, normalizeInstructions, playerInstructions, readyShapes, teamInstructionCount } from '../../../shared/tactics';
 import { taskImpact } from '../../../shared/playerTasks';
 import PlayerProfile, { flag, positionName } from './PlayerProfile';
 import CreateTactic from './CreateTactic';
+import InstructionCards from './InstructionCards';
+import Understanding from './Understanding';
 import TeamShape, { ShapeWarnings } from './TeamShape';
 import { AttackPanel, BoardPage, CaptainPanel, DefencePanel, Segments, SetPiecePanel } from './TacticVisuals';
 import { backLine } from '../tacticAdvice';
@@ -325,6 +327,7 @@ function toggleInstructionRecord(editor, playerId, instructionId) {
   const record = editor?.playerTactics[playerId];
   if (!record) return editor;
   const active = record.instructions.includes(instructionId);
+  const clashing = playerInstructions.find((item) => item.id === instructionId)?.excludes ?? []; // the new order replaces its opposite
   return {
     ...editor,
     playerTactics: {
@@ -333,7 +336,7 @@ function toggleInstructionRecord(editor, playerId, instructionId) {
         ...record,
         instructions: active
           ? record.instructions.filter((id) => id !== instructionId)
-          : [...record.instructions, instructionId],
+          : [...record.instructions.filter((id) => !clashing.includes(id)), instructionId],
       },
     },
   };
@@ -411,32 +414,10 @@ function PlayerTacticalDrawer({
               <>
                 {roleControls('inPossession', 'IN POSSESSION', ipPosition, record.ipRoleId)}
                 {roleControls('outOfPossession', 'OUT OF POSSESSION', oopPosition, record.oopRoleId)}
-                <Card>
-                  <T style={{ fontWeight: '700' }}>INDIVIDUAL INSTRUCTIONS</T>
-                  {data.playerInstructions.map((item) => {
-                    const roleId = item.phase === 'IP' ? record.ipRoleId : record.oopRoleId;
-                    const selectedRole = data.roles.find((option) => option.id === roleId);
-                    const locked = piLockReason(item, selectedRole, teamInstructions);
-                    const active = record.instructions?.includes(item.id) ?? false;
-                    return (
-                      <Pressable key={item.id} accessibilityRole="checkbox"
-                        accessibilityState={{ checked: active, disabled: !!locked || !editor }}
-                        disabled={!editor || !!locked}
-                        onPress={() => onInstructionToggle(player.id, item.id)}
-                        style={[s.piRow, (!!locked || !editor) && s.piLocked]}>
-                        <View style={{ flex: 1 }}>
-                          <T>{item.name}</T>
-                          <Muted>{item.phase === 'IP' ? 'IN POSSESSION' : 'OUT OF POSSESSION'}</Muted>
-                        </View>
-                        <Muted style={{ color: locked ? C.muted : active ? C.lime : C.muted }}>
-                          {locked === 'ENFORCED_BY_ROLE' ? 'ROLE ENFORCED'
-                            : locked === 'CONFLICTS_WITH_TEAM_INSTRUCTION' ? 'TEAM INSTRUCTION CONFLICT'
-                              : active ? 'ON' : 'OFF'}
-                        </Muted>
-                      </Pressable>
-                    );
-                  })}
-                </Card>
+                <InstructionCards items={data.playerInstructions.map((item) => {
+                  const roleId = item.phase === 'IP' ? record.ipRoleId : record.oopRoleId;
+                  return { ...item, locked: piLockReason(item, data.roles.find((option) => option.id === roleId), teamInstructions), active: record.instructions?.includes(item.id) ?? false };
+                })} onToggle={editor ? (id) => onInstructionToggle(player.id, id) : null} />
               </>
             ) : <Muted>{error ? `Tactical controls unavailable: ${error}` : 'Loading tactic roles and instructions…'}</Muted>}
             <Card>
@@ -1008,6 +989,7 @@ function Tactics({ squadPlayers }) {
         <Muted>First-Team Coach · Tier {data.staffContributions.firstTeamCoach.tier} · {data.staffContributions.firstTeamCoach.rating}/100 understanding contribution</Muted>
         <Muted>Performance Analyst / Scout · Tier {data.staffContributions.performanceAnalystScout.tier} · {data.nextMatchInfo.rating}/100 · preparation ×{data.nextMatchInfo.preparationModifier.toFixed(3)}</Muted>
       </Card>
+      <Understanding value={data.understanding} saved={!changed && editor.primary} onDrilled={tactics.reload} />
       <Card>
         <T style={{ fontWeight: '600' }}>Squad depth</T>
         {data.depthWarnings.length
@@ -1125,8 +1107,6 @@ const s = StyleSheet.create({
   rosterRow: { minHeight: 42, flexDirection: 'row', alignItems: 'center', gap: 6, borderBottomWidth: 1, borderBottomColor: C.border },
   meterTrack: { height: 7, borderRadius: 4, overflow: 'hidden', backgroundColor: C.border },
   meterFill: { height: '100%', borderRadius: 4, backgroundColor: C.lime },
-  piRow: { minHeight: 42, flexDirection: 'row', alignItems: 'center', gap: 8, borderBottomWidth: 1, borderBottomColor: C.border },
-  piLocked: { opacity: 0.55 },
   squadPlayerCard: { minHeight: 68, flexDirection: 'row', alignItems: 'center', padding: 9, gap: 8 },
   squadPlayerAvatar: { width: 38, height: 38, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: C.black, borderWidth: 1, borderColor: C.violet },
   avatarText: { color: C.lime, fontSize: 12, fontWeight: '700' },

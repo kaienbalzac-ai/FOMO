@@ -65,6 +65,14 @@ export function cooldownLeft(state, tweak) {
   return Math.max(0, Math.ceil(TWEAK_COOLDOWN_SECONDS - (state.frame.tick - last.tick) / HZ));
 }
 
+export const SHOUT_COOLDOWN_SECONDS = 40;
+export function shoutLeft(state) {
+  const last = state.events.filter((e) => e.type === 'SHOUT' && e.side === state.side).at(-1);
+  return last && state.frame ? Math.max(0, Math.ceil(SHOUT_COOLDOWN_SECONDS - (state.frame.tick - last.tick) / HZ)) : 0;
+}
+
+export const focusWord = (focus) => (focus >= 15 ? 'Sharp' : focus > -15 ? 'Steady' : 'Nervous');
+
 // The order a player is following now, and the seconds left
 export function activeOrder(state, playerId) {
   const last = state.events.filter((e) => e.type === 'PLAYER_ORDER' && e.playerId === playerId).at(-1);

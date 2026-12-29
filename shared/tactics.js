@@ -56,7 +56,16 @@ const playerInstructions = [
     id: 'TIGHT_MARKING', name: 'Tight Marking', phase: 'OOP',
     conflicts: [{ path: 'outOfPossession.lineEngagement', values: ['SIT_BACK'] }],
   },
+  { id: 'SHOOT_MORE', name: 'Shoot More', phase: 'IP', conflicts: [{ path: 'inPossession.finalThird', values: ['WORK_INTO_BOX'] }] },
+  { id: 'PASS_SHORTER', name: 'Pass Shorter', phase: 'IP', conflicts: [{ path: 'inPossession.passingStyle', values: ['LONG'] }] },
+  { id: 'GET_FORWARD', name: 'Get Forward', phase: 'IP', conflicts: [], excludes: ['HOLD_POSITION'] },
+  { id: 'HOLD_POSITION', name: 'Hold Position', phase: 'IP', conflicts: [], excludes: ['GET_FORWARD'] },
+  { id: 'CLOSE_DOWN_MORE', name: 'Close Down More', phase: 'OOP', conflicts: [{ path: 'outOfPossession.lineEngagement', values: ['SIT_BACK'] }] },
+  { id: 'TACKLE_HARDER', name: 'Tackle Harder', phase: 'OOP', conflicts: [{ path: 'outOfPossession.tackling', values: ['CAUTIOUS'] }], excludes: ['EASE_OFF_TACKLES'] },
+  { id: 'EASE_OFF_TACKLES', name: 'Ease Off Tackles', phase: 'OOP', conflicts: [{ path: 'outOfPossession.tackling', values: ['COMMITTED'] }], excludes: ['TACKLE_HARDER'] },
 ];
+// Two orders that cancel each other cannot both be given
+const instructionsClash = (ids) => ids.some((id) => playerInstructions.find((item) => item.id === id)?.excludes?.some((other) => ids.includes(other)));
 const roleById = new Map(roles.map((role) => [role.id, role]));
 const piById = new Map(playerInstructions.map((instruction) => [instruction.id, instruction]));
 const defaultRoles = {
@@ -587,7 +596,8 @@ function assessTactics(starters, inPossession, outOfPossession, value, options =
     : 0;
   const staffContributions = options.staffContributions ?? {};
   const coachRating = staffContributions.firstTeamCoach?.rating ?? 0;
-  const tacticalUnderstanding = Math.round(squadUnderstanding * 0.8 + coachRating * 0.2);
+  // `familiarity` is how well the squad knows this tactic; 50 is ordinary
+  const tacticalUnderstanding = Math.max(0, Math.min(100, Math.round(squadUnderstanding * 0.8 + coachRating * 0.2 + ((options.familiarity ?? 50) - 50) * 0.3)));
   const familiarityValues = [...inPossession, ...outOfPossession].map((player) => (
     player.roleSuitability?.rating ?? 100 - player.familiarityPenaltyPct
   ));
@@ -629,7 +639,7 @@ function assessTactics(starters, inPossession, outOfPossession, value, options =
 module.exports = {
   pitchCells, gridFormationId, presetCells, readyShapes, teamInstructionCount, minimumDefenders,
   definitions, formation, style, familiarity, styleFit, depthWarnings,
-  roles, playerInstructions, defaultRoles, availableRoles, role, defaultRole, roleSuitability, autoPickDualLineup,
+  roles, playerInstructions, instructionsClash, defaultRoles, availableRoles, role, defaultRole, roleSuitability, autoPickDualLineup,
   instructionLockReason,
   resolvePlayerTactics, tacticalStaffContext, defaultInstructions, normalizeInstructions,
   oppositionInstructionOptions, oppositionTargetPositions, setPieceArchetypes,

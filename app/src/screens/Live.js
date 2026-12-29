@@ -4,7 +4,7 @@ import { useApp, useLoad } from '../context';
 import { commentary } from '../commentary';
 import { errorText, num } from '../format';
 import {
-  MAX_SUBS, activeOrder, clockText, cooldownLeft, currentMentality, currentStrategy, teamSheet, varText,
+  MAX_SUBS, activeOrder, clockText, cooldownLeft, currentMentality, currentStrategy, focusWord, shoutLeft, teamSheet, varText,
 } from '../liveState';
 import { FIT_COLOR, rankReplacements } from '../lineupHelp';
 import { isStruggling, ratingColor } from '../matchReport';
@@ -74,7 +74,7 @@ function PlayerSheet({ state, playerId, send, canSub, onReplace, onClose }) {
           </Row>
           {d ? (
             <>
-              <Muted>{d.energy === null ? '' : `⚡ ${d.energy}% · `}{d.passesCompleted}/{d.passesAttempted} passes · {d.shots} shot{d.shots === 1 ? '' : 's'} · {d.tackles} tackle{d.tackles === 1 ? '' : 's'}</Muted>
+              <Muted>{d.energy === null ? '' : `⚡ ${d.energy}% · `}{typeof d.focus === 'number' ? `${focusWord(d.focus)} · ` : ''}{d.passesCompleted}/{d.passesAttempted} passes · {d.shots} shot{d.shots === 1 ? '' : 's'} · {d.tackles} tackle{d.tackles === 1 ? '' : 's'}</Muted>
               {isStruggling(d.rating) ? <T style={{ color: YELLOW, fontWeight: '600' }}>He is struggling. An order or a change may help.</T> : null}
             </>
           ) : null}
@@ -154,6 +154,31 @@ function Subs({ state, send, firstOut, onClose }) {
   );
 }
 
+const SHOUTS = [
+  ['ENCOURAGE', 'Encourage', 'Best when players are nervous'], ['DEMAND_MORE', 'Demand more', 'For tough players, when not winning'],
+  ['PRAISE', 'Praise', 'For players having a good match'], ['CALM_DOWN', 'Calm down', 'Fewer fouls, steadies nerves'],
+];
+
+// Words for the whole team. How they land depends on each player and the match so far.
+function Shouts({ state, send }) {
+  const left = shoutLeft(state);
+  const focus = (state.dataHub?.players ?? []).filter((p) => p.side === state.side && typeof p.focus === 'number').map((p) => p.focus);
+  const count = (test) => focus.filter(test).length;
+  return (
+    <>
+      <Row style={{ justifyContent: 'space-between' }}><Muted>TALK TO THE TEAM{left ? ` · ${left}s` : ''}</Muted>{focus.length ? <Muted>{count((f) => f >= 15)} sharp · {count((f) => f <= -15)} nervous</Muted> : null}</Row>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+        {SHOUTS.map(([value, name, help]) => (
+          <Pressable key={value} accessibilityRole="button" accessibilityState={{ disabled: left > 0 }} disabled={left > 0} onPress={() => send({ type: 'SHOUT', value })}
+            style={[s.shout, left > 0 && { opacity: 0.5 }]}>
+            <T style={{ fontWeight: '700', fontSize: 13 }}>{name}</T><Muted style={{ fontSize: 11 }}>{help}</Muted>
+          </Pressable>
+        ))}
+      </View>
+    </>
+  );
+}
+
 function Controls({ state, send, onSubs }) {
   const strategy = currentStrategy(state);
   const mentality = currentMentality(state);
@@ -179,7 +204,8 @@ function Controls({ state, send, onSubs }) {
           </Pressable>
         ))}
       </Row>
-      <Muted>TOUCHLINE SHOUTS</Muted>
+      <Shouts state={state} send={send} />
+      <Muted>QUICK CHANGES</Muted>
       <ScrollView horizontal showsHorizontalScrollIndicator={false}>
         <Row style={{ gap: 4 }}>
           {TWEAKS.map((value) => {
@@ -413,6 +439,7 @@ const s = StyleSheet.create({
   touchlineControl: { minWidth: 92, minHeight: 44, paddingHorizontal: 10, borderRadius: 999, borderWidth: 2, backgroundColor: C.charcoal, alignItems: 'center', justifyContent: 'center' },
   controlText: { fontSize: 10, fontWeight: '600', textAlign: 'center' },
   sheet: { maxHeight: '80%', backgroundColor: C.charcoal, borderTopLeftRadius: 16, borderTopRightRadius: 16, padding: 16, gap: 8 },
+  shout: { flexGrow: 1, flexBasis: '45%', minHeight: 54, borderRadius: 10, borderWidth: 1, borderColor: C.violet, backgroundColor: C.charcoal, paddingHorizontal: 10, paddingVertical: 7, justifyContent: 'center', gap: 2 },
   order: { borderRadius: 10, borderWidth: 2, borderColor: C.border, padding: 10, gap: 2 },
   sheetRow: { flexDirection: 'row', gap: 8, minHeight: 50, alignItems: 'center', paddingHorizontal: 6, borderRadius: 8, borderBottomWidth: 1, borderBottomColor: C.border },
   sheetRowOn: { backgroundColor: '#2B1B4D' },

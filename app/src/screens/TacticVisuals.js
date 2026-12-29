@@ -31,7 +31,7 @@ export function Segments({ label, options, value, onChange, perRow = options.len
 }
 
 // The attacking direction is up. Children draw in percentages of the pitch; `size` helps with arrows.
-function MiniPitch({ children, half = false, label }) {
+export function MiniPitch({ children, half = false, label }) {
   const [size, setSize] = useState({ width: 0, height: 0 });
   return (
     <View accessibilityLabel={label} onLayout={(e) => setSize(e.nativeEvent.layout)} style={[s.pitch, { aspectRatio: half ? 1.45 : 1.3 }]}>
@@ -46,7 +46,7 @@ function MiniPitch({ children, half = false, label }) {
 }
 
 // From one point to another, both in percent
-function Arrow({ size, from, to, color, width = 7, tail = false }) {
+export function Arrow({ size, from, to, color, width = 7, tail = false }) {
   const [x1, y1, x2, y2] = [from[0] * size.width, from[1] * size.height, to[0] * size.width, to[1] * size.height].map((v) => v / 100);
   const length = Math.hypot(x2 - x1, y2 - y1);
   const head = width * 1.5;
@@ -60,13 +60,13 @@ function Arrow({ size, from, to, color, width = 7, tail = false }) {
     </View>
   );
 }
-const Dot = ({ at, color, size = 14 }) => (
+export const Dot = ({ at, color, size = 14 }) => (
   <View pointerEvents="none" style={{ position: 'absolute', left: `${at[0]}%`, top: `${at[1]}%`, width: size, height: size, marginLeft: -size / 2, marginTop: -size / 2, borderRadius: size / 2, backgroundColor: color, borderWidth: 1, borderColor: C.black }} />
 );
 const Tag = ({ at, children, color = C.white }) => (
   <View pointerEvents="none" style={[s.tag, { left: `${at[0]}%`, top: `${at[1]}%` }]}><T style={{ fontSize: 10, fontWeight: '700', color }}>{children}</T></View>
 );
-const Zone = ({ left, top, width, height, color }) => (
+export const Zone = ({ left, top, width, height, color }) => (
   <View pointerEvents="none" style={{ position: 'absolute', left: `${left}%`, top: `${top}%`, width: `${width}%`, height: `${height}%`, borderRadius: 10, backgroundColor: color, opacity: 0.22 }} />
 );
 

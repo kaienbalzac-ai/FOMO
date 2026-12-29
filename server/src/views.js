@@ -19,6 +19,7 @@ const { groupTables } = require('./ulc');
 const { playerHistory } = require('./stats');
 const { renewalDiscount } = require('./squad');
 const { talentTotals } = require('./talents');
+const { canDrill, understandingOf } = require('./understanding');
 
 const DIVISIONS = config.pyramid.divisions; // Apex first
 const PLAYOFFS = config.pyramid.playoffs;
@@ -223,6 +224,7 @@ async function playerProfile(db, userId, playerId, now) {
       durationMonths: Number(player.contractMonths),
       wageCr: Number(player.wageCr),
       status: 'Not For Sale',
+      loanFrom: (await rows(db, 'SELECT c.name FROM player_loans l JOIN clubs c ON c.id=l.owner_club_id WHERE l.player_id=$1 AND l.ended_at_utc IS NULL', [player.id]))[0]?.name ?? null,
       bonusDiscountPct: await renewalDiscount(db, userId),
       seesFairValue: (await talentTotals(db, club.id)).seesFairValue,
     },
@@ -278,6 +280,8 @@ async function tacticsView(db, userId, now, requestedSlot = null) {
   const oppositionInstructions = normalizeOppositionInstructions(profile?.oppositionInstructions ?? []);
   const setPiecePlan = normalizeSetPiecePlan(profile?.setPiecePlan ?? defaultSetPiecePlan());
   const captainPriority = profile?.captainPriority ?? [];
+  const known = await understandingOf(db, club.id, profile);
+  const understanding = { areas: known.levels, mean: Math.round(known.mean), canDrill: await canDrill(db, club.id, now) };
   const slots = Array.from({ length: tacticsConfig.slotLimit }, (_, index) => {
     const i = index + 1;
     const tactic = saved.profiles.find((item) => item.slotIndex === i);
@@ -303,12 +307,13 @@ async function tacticsView(db, userId, now, requestedSlot = null) {
       staffContributions: staffContext.staffContributions,
       managerReputation: staffContext.managerReputation,
       oppositionInstructions,
+      familiarity: known.mean,
     });
     return {
       slotIndex, primarySlotIndex, primary: slots.find((item) => item.slotIndex === slotIndex)?.isPrimary ?? false,
       saved: !!profile, tacticSlots: slots, formationId: formationIpId, formation: formation(formationIpId).name,
       formationOopId, styleId, styleName: style(styleId).name, styleApproach: style(styleId).approach,
-      automatic: !profile, pitch: tacticsConfig.pitch, depthWarnings: depthWarnings(roster),
+      understanding, automatic: !profile, pitch: tacticsConfig.pitch, depthWarnings: depthWarnings(roster),
       styleFit: styleFit([], styleId), complexity: assessment.complexity,
       pillars: assessment.pillars, effectiveness: assessment.effectiveness,
       staffContributions: staffContext.staffContributions,
@@ -339,6 +344,7 @@ async function tacticsView(db, userId, now, requestedSlot = null) {
       staffContributions: staffContext.staffContributions,
       managerReputation: staffContext.managerReputation,
       philosophyAlignment: fit.rating,
+      familiarity: known.mean,
     },
   );
   const showPhase = (playersForPhase) => playersForPhase.map(display);
@@ -367,6 +373,7 @@ async function tacticsView(db, userId, now, requestedSlot = null) {
     styleId,
     styleName: activeStyle.name,
     styleApproach: activeStyle.approach,
+    understanding,
     automatic: !profile,
     pitch: tacticsConfig.pitch,
     depthWarnings: depthWarnings(roster),

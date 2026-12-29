@@ -146,6 +146,8 @@ async function assignTask(pool, userId, body, now = new Date()) {
   });
 }
 
+const onLoan = async (db, playerId) => (await db.query('SELECT 1 FROM player_loans WHERE player_id=$1 AND ended_at_utc IS NULL', [playerId])).rows.length > 0;
+
 async function releasePlayer(pool, userId, playerId) {
   if (!UUID.test(playerId ?? '')) throw new HttpError(400, 'BAD_SQUAD_PLAYER');
   return transaction(pool, async (db) => {
@@ -160,6 +162,7 @@ async function releasePlayer(pool, userId, playerId) {
         WHERE tp.player_id=$1 AND t.completed_at_utc IS NULL LIMIT 1`,
       [playerId])).rows[0];
     if (activeTask) throw new HttpError(409, 'PLAYER_TASK_IN_PROGRESS');
+    if (await onLoan(db, playerId)) throw new HttpError(409, 'PLAYER_ON_LOAN');
 
     const roster = (await db.query(
       `SELECT count(*)::int AS players, count(*) FILTER (WHERE is_goalkeeper)::int AS goalkeepers
@@ -207,6 +210,7 @@ async function renewContract(pool, userId, playerId, body) {
     const player = (await db.query(
       'SELECT id, ovr, potential, wage_cr, contract_months FROM players WHERE id=$1 AND club_id=$2 FOR UPDATE', [playerId, club.id])).rows[0];
     if (!player) throw new HttpError(404, 'SQUAD_PLAYER_NOT_FOUND');
+    if (await onLoan(db, player.id)) throw new HttpError(409, 'PLAYER_ON_LOAN');
     const wageCr = Number(player.wage_cr);
     // A second tap, or a page left open, must not pay twice
     if (wageCr !== currentWageCr || player.contract_months !== currentMonths) throw new HttpError(409, 'CONTRACT_CHANGED');
