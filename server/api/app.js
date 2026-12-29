@@ -6,6 +6,7 @@ const { claimDaily } = require('../src/claims');
 const { getSquad, assignTask, completeTasks, releasePlayer, renewContract } = require('../src/squad');
 const { saveTactics } = require('../src/tactics');
 const recruitment = require('../src/recruitment');
+const preparation = require('../src/preparation');
 const shop = require('../src/shop');
 const stadium = require('../src/stadium');
 const finance = require('../src/finance');
@@ -194,8 +195,8 @@ function createApp({ pool, now = () => new Date(), discordSecret = process.env.D
       return { status: 200, body: await recruitment.getRecruitment(pool, me.userId) };
     }
     if (path === 'GET /recruitment/players') {
-      const type = new URL(req.url, 'http://localhost').searchParams.get('type');
-      return { status: 200, body: await recruitment.getPlayerList(pool, me.userId, type, at) };
+      const query = new URL(req.url, 'http://localhost').searchParams;
+      return { status: 200, body: await recruitment.getPlayerList(pool, me.userId, query.get('type'), at, query.get('position')) };
     }
     if (path === 'GET /recruitment/reports') {
       return { status: 200, body: await recruitment.getReports(pool, me.userId, at) };
@@ -209,7 +210,7 @@ function createApp({ pool, now = () => new Date(), discordSecret = process.env.D
     const cancelAgreement = /^POST \/recruitment\/agreements\/([0-9a-f-]{36})\/cancel$/i.exec(path);
     if (cancelAgreement) return recruitment.cancelAgreement(pool, me.userId, cancelAgreement[1]);
     if (path === 'POST /recruitment/offers') {
-      return recruitment.createOffer(pool, me.userId, parse(raw));
+      return recruitment.createOffer(pool, me.userId, parse(raw), at);
     }
     const withdrawOffer = /^POST \/recruitment\/offers\/([0-9a-f-]{36})\/withdraw$/i.exec(path);
     if (withdrawOffer) return recruitment.withdrawOffer(pool, me.userId, withdrawOffer[1]);
@@ -283,6 +284,11 @@ function createApp({ pool, now = () => new Date(), discordSecret = process.env.D
     if (dataHub) {
       return { status: 200, body: await views.matchDataHubView(pool, me.userId, dataHub[1]) };
     }
+    if (path === 'GET /preparation') {
+      const fixtureId = new URL(req.url, 'http://localhost').searchParams.get('fixture');
+      return { status: 200, body: await preparation.preparationView(pool, me.userId, at, fixtureId) };
+    }
+    if (path === 'POST /preparation/scout') return preparation.scoutOpponent(pool, me.userId, parse(raw), at);
     const report = /^GET \/matches\/(\d+)\/report$/.exec(path);
     if (report) return { status: 200, body: await views.matchReportView(pool, me.userId, report[1]) };
     if (path === 'GET /tactics') {

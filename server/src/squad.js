@@ -1,4 +1,5 @@
 'use strict';
+const { talentTotals } = require('./talents');
 const { transaction, HttpError } = require('./db');
 const { taskImpact, durations } = require('../../shared/playerTasks');
 const { generateSquad, generateStaff } = require('../../shared/starter');
@@ -192,9 +193,8 @@ async function getSquad(db, userId) {
 
 // RENEWAL talents make the signing bonus cheaper
 async function renewalDiscount(db, userId) {
-  const nodes = new Set((await db.query('SELECT node_id FROM talent_unlocks WHERE user_id=$1', [userId])).rows.map((r) => r.node_id));
-  return config.talents.effects.filter((e) => e.effect === 'RENEWAL')
-    .reduce((sum, e) => sum - e.perNode * e.nodes.filter((n) => nodes.has(n)).length, 0);
+  const club = (await db.query('SELECT id FROM clubs WHERE user_id=$1', [userId])).rows[0];
+  return (await talentTotals(db, club.id)).RENEWAL;
 }
 
 async function renewContract(pool, userId, playerId, body) {

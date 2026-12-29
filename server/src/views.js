@@ -17,6 +17,7 @@ const { dailyDrift } = require('../../engine/morale');
 const { leagueTable } = require('./runner');
 const { groupTables } = require('./ulc');
 const { renewalDiscount } = require('./squad');
+const { talentTotals } = require('./talents');
 
 const DIVISIONS = config.pyramid.divisions; // Apex first
 const PLAYOFFS = config.pyramid.playoffs;
@@ -221,6 +222,7 @@ async function playerProfile(db, userId, playerId, now) {
       wageCr: Number(player.wageCr),
       status: 'Not For Sale',
       bonusDiscountPct: await renewalDiscount(db, userId),
+      seesFairValue: (await talentTotals(db, club.id)).seesFairValue,
     },
     traits: player.traits ?? [],
     traitDetails: traitDetails(player.traits ?? []),

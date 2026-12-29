@@ -13,6 +13,7 @@ const {
   assessTactics, resolvePlayerTactics,
 } = require('../../shared/tactics');
 const { loadClubTactics, loadTacticalContext } = require('./tactics');
+const { loadReadiness } = require('./preparation');
 
 // Cup, playoff and ULC knockout ties must produce a winner; ULC group matches may be drawn
 const isKnockout = (f) => f.competition === 'LOC_CUP' || f.competition === 'PLAYOFF' || (f.competition === 'ULC' && f.stage !== 'GROUP');
@@ -118,6 +119,7 @@ async function prepareFixture(db, f, startedAt, lease = null) {
       { formationId: formationIpId, slots: saved.slots.get(`${slotIndex}:IP`) ?? null },
       { formationId: formationOopId, slots: saved.slots.get(`${slotIndex}:OOP`) ?? null });
     const partnerships = await loadPartnerships(db, clubId, lineups[side].starters);
+    const ready = await loadReadiness(db, clubId, f.id, partnerships, staffContext, startedAt);
     const styleId = profile?.styleId ?? tacticsConfig.defaultStyle;
     const preset = getStyle(styleId);
     const playerTactics = resolvePlayerTactics(lineups[side], profile?.playerTactics ?? {}, instructions);
@@ -146,7 +148,10 @@ async function prepareFixture(db, f, startedAt, lease = null) {
       effectiveness: assessment.effectiveness,
       staffContributions: staffContext.staffContributions,
       managerReputation: staffContext.managerReputation,
-      nextMatchInfo: staffContext.nextMatchInfo,
+      nextMatchInfo: {
+        ...staffContext.nextMatchInfo, readiness: ready,
+        preparationModifier: staffContext.nextMatchInfo.preparationModifier + ready.bonusPct / 100,
+      },
       playerTactics,
       oppositionInstructions,
       setPiecePlan,
@@ -312,4 +317,4 @@ async function leagueTable(db, leagueId) {
   return rows;
 }
 
-module.exports = { runDue, replayFixture, leagueTable, claimFixture, prepareFixture, finishFixture, FIXTURE_COLUMNS };
+module.exports = { loadPartnerships, runDue, replayFixture, leagueTable, claimFixture, prepareFixture, finishFixture, FIXTURE_COLUMNS };

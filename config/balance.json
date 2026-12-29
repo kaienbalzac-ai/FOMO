@@ -1711,7 +1711,27 @@
   "contracts": {
     "years": [1, 2, 3],
     "raisePct": [3, 5, 8, 10],
-    "bonusDays": { "LOW": 7, "NORMAL": 14, "GENEROUS": 30 }
+    "bonusDays": { "LOW": 7, "NORMAL": 14, "GENEROUS": 30 },
+    "fairValue": { "talentNode": 41 }
+  },
+  "preparation": {
+    "scoutMinutes": 3,
+    "reportBase": 50,
+    "reportPerTier": 10,
+    "hintsBase": 2,
+    "hintTalentNodes": [2, 8, 16],
+    "partnershipsCounted": 10,
+    "reportBonusPct": 1.5,
+    "chemistryBonusPct": 1
+  },
+  "market": {
+    "positions": ["GK", "CB", "FB", "DM", "CM", "AM", "W", "ST"],
+    "starGap": 3,
+    "importantGap": -3,
+    "agentDeals": 8,
+    "agentDiscountPct": 10,
+    "goodValue": 0.95,
+    "fairValue": 1.05
   },
   "ticketing": {
     "baseFillRate": 0.6,

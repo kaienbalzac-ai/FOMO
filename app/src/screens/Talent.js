@@ -32,7 +32,7 @@ function SkillSheet({ skill, state, points, busy, onUpgrade, onClose }) {
             <T style={{ color: C.lime, fontWeight: '700' }}>{points} {points === 1 ? 'POINT' : 'POINTS'}</T>
           </Row>
           <Muted>Level {state.reached} of {skill.levels.length} · each level costs 1 point</Muted>
-          {skill.active ? null : <Muted style={{ color: '#FACC15' }}>This talent is saved, but its effect is not in the game yet.</Muted>}
+          {skill.active ? null : <Muted style={{ color: '#FACC15' }}>The main effect of this talent is not in the game yet.</Muted>}
           <ScrollView style={{ flexShrink: 1 }} contentContainerStyle={{ gap: 8 }}>
             {skill.levels.map((l) => {
               const done = l.level <= state.reached;

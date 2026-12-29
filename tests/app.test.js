@@ -23,7 +23,7 @@ test('app: formatting', async () => {
 
 test('every squad, recruitment and friendly error has a clear app message', async () => {
   const f = await load('format.js');
-  const files = ['../server/src/squad.js', '../server/src/recruitment.js', '../server/src/friendlies.js'];
+  const files = ['../server/src/squad.js', '../server/src/recruitment.js', '../server/src/friendlies.js', '../server/src/preparation.js'];
   const codes = new Set();
   for (const file of files) {
     const source = fs.readFileSync(path.join(__dirname, file), 'utf8');
@@ -59,6 +59,10 @@ test('app: talent skills cover every node once, in order, and say what is missin
   const watchlist = first.skills.find((x) => x.id === 'WATCHLIST_SLOT');
   assert.strictEqual(skillState(first, watchlist, new Set(), 5).blocked, 'Upgrade Squad Slots to level 1 first');
   assert.deepStrictEqual([skillState(first, watchlist, new Set([1]), 5).canUpgrade, skillState(first, watchlist, new Set([1]), 0).canUpgrade], [true, false]);
+  const { EXTRA } = await load('talentTree.js');
+  const rules = require('../config/balance.json');
+  assert.deepStrictEqual(Object.keys(EXTRA).map(Number), [...rules.preparation.hintTalentNodes, rules.contracts.fairValue.talentNode]);
+  assert.ok(rules.preparation.hintTalentNodes.every((n) => watchlist.levels.some((l) => l.node === n)));
   assert.match(first.skills.find((x) => x.id === 'SCOUT_TIME').levels.at(-1).text, /^-35% scouting time$/);
 });
 
@@ -237,4 +241,13 @@ test('app: commentary covers every public event, keeps the running score and rep
     assert.ok(lines.some((x) => x.key.startsWith('m')));
     assert.ok(lines.every((x, i) => !i || lines[i - 1].minute >= x.minute));
   }
+});
+
+test('app: the market groups players by role, cheapest first, and agents bring the best fit first', async () => {
+  const m = await load('market.js');
+  const p = (name, squadRole, askingFeeCr, agentDeal = false) => ({ name, squadRole, askingFeeCr, minimumWageCr: 100, agentDeal });
+  const list = [p('A', 'SQUAD', 5, true), p('B', 'STAR', 9, true), p('C', 'STAR', 7), p('D', 'IMPORTANT', 0)];
+  assert.deepStrictEqual(m.inRole(list, 'STAR').map((x) => x.name), ['C', 'B']);
+  assert.deepStrictEqual(m.roleCounts(list), { ALL: 4, STAR: 2, IMPORTANT: 1, SQUAD: 1 });
+  assert.deepStrictEqual(m.agentFeed(list).map((x) => x.name), ['B', 'A']);
 });

@@ -15,6 +15,7 @@ import Shop from './screens/Shop';
 import Stadium from './screens/Stadium';
 import Competitions from './screens/Competitions';
 import Live from './screens/Live';
+import MatchPrep from './screens/MatchPrep';
 import Matches from './screens/Matches';
 import Recruitment from './screens/Recruitment';
 import Settings from './screens/Settings';
@@ -29,6 +30,7 @@ const SCREEN_TITLES = {
   competitions: 'Competitions',
   matches: 'Matches',
   live: 'Live Match',
+  prep: 'Match Prep',
   recruitment: 'Recruitment',
   settings: 'Club Settings',
   inbox: 'Inbox',
@@ -70,7 +72,7 @@ export default function App() {
   }, []);
 
   // A match opened from Matches goes back there, to the same tab; everything else goes back to the Club Hub
-  const fromMatches = route.name === 'live' && route.from === 'matches';
+  const fromMatches = (route.name === 'live' || route.name === 'prep') && route.from === 'matches';
   const back = useCallback(() => (fromMatches ? go('matches', { tab: route.tab }) : go('home')), [fromMatches, go, route.tab]);
 
   // Android back button: up to Home (or Login) before leaving the app
@@ -96,7 +98,8 @@ export default function App() {
   else if (route.name === 'competitions') screen = <Competitions initial={route.tab} />;
   else if (route.name === 'matches') screen = <Matches initial={route.tab} />;
   else if (route.name === 'live') screen = <Live key={route.fixtureId} fixtureId={route.fixtureId} />;
-  else if (route.name === 'recruitment') screen = <Recruitment />;
+  else if (route.name === 'prep') screen = <MatchPrep fixtureId={route.fixtureId} />;
+  else if (route.name === 'recruitment') screen = <Recruitment position={route.position} />;
   else if (route.name === 'settings') screen = <Settings />;
   else if (route.name === 'finance') screen = <Finance />;
   else if (route.name === 'sponsorship') screen = <Sponsorship />;

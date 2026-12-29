@@ -465,7 +465,7 @@ function PlayerTacticalDrawer({
 }
 
 // Who could play in this place, best first
-function ReplaceSheet({ name, player, slotId, heading, squad, onPick, onRoles, onClose }) {
+function ReplaceSheet({ name, player, slotId, heading, squad, onPick, onRoles, onMarket, onClose }) {
   const { position } = placeOf(slotId);
   const ranked = rankReplacements(squad, position);
   const now = player ? fitTag(player.position, position) : null;
@@ -491,6 +491,7 @@ function ReplaceSheet({ name, player, slotId, heading, squad, onPick, onRoles, o
             ))}
             {!ranked.length ? <Muted>No available player can play here.</Muted> : null}
           </ScrollView>
+          {onMarket ? <Button label={`SEARCH THE MARKET FOR ${position}`} onPress={() => onMarket(position)} /> : null}
           <Button label="CLOSE" kind="quiet" onPress={onClose} />
         </View>
       </View>
@@ -501,7 +502,7 @@ function ReplaceSheet({ name, player, slotId, heading, squad, onPick, onRoles, o
 function Tactics({ squadPlayers }) {
   const [slotIndex, setSlotIndex] = useState(null);
   const tactics = useLoad(slotIndex === null ? '/tactics' : `/tactics?slot=${slotIndex}`);
-  const { api } = useApp();
+  const { api, go, notify } = useApp();
   const [section, setSection] = useState('FORMATION');
   const [board, setBoard] = useState(null); // DEFENCE, ATTACK or SET PIECES, each on its own page
   const [phase, setPhase] = useState('inPossession');
@@ -1038,6 +1039,7 @@ function Tactics({ squadPlayers }) {
           heading="REPLACE WITH · BEST FIRST" squad={roster.filter((p) => p.available && !activePlayerIds.has(p.id))}
           onPick={(p) => { assignPlayer(p); setSheet(null); }}
           onRoles={() => { setSheet(null); setDrawerPlayerId(selected.playerId); }}
+          onMarket={(position) => { setSheet(null); if (changed) notify('Save your tactic first, then look for a new player.'); else go('recruitment', { position }); }}
           onClose={() => setSheet(null)} />
       ) : null}
       {sheet === 'fill' && targetPosition ? (

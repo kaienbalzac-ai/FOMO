@@ -3,9 +3,10 @@ import { Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useApp, useLoad } from '../context';
 import { errorText, num } from '../format';
+import { STAMP } from '../market';
 import { C } from '../theme';
 import { Button, Row, T } from '../ui';
-import { RULES, quoteRenewal, wantedRaise } from '../../../shared/contracts';
+import { RULES, quoteRenewal, recommendRenewal, wantedRaise } from '../../../shared/contracts';
 
 // The paper is the one light surface in the app, so it reads as a real document
 const PAPER = { page: '#F3EFE4', ink: '#17171C', soft: '#6B675E', rule: '#D8D0BC' };
@@ -32,7 +33,7 @@ function Choice({ label, options, value, onChange }) {
 }
 
 // The shared contract page. `terms` is what the paper says, `controls` what can still be changed.
-function Paper({ heading, player, detail, says, terms, controls, action, refused, blocked, onSign, onClose }) {
+function Paper({ heading, player, detail, says, terms, controls, action, refused, blocked, value, tip, onSign, onClose }) {
   const me = useLoad('/me');
   const [state, setState] = useState('open'); // open, sending, signed
   const [problem, setProblem] = useState(null); // shown here, since a toast would be hidden behind this page
@@ -57,7 +58,8 @@ function Paper({ heading, player, detail, says, terms, controls, action, refused
               <View style={s.tab} />
               <Row style={{ justifyContent: 'space-between', alignItems: 'flex-end' }}>
                 <T style={[s.ink, { fontSize: 20, fontWeight: '800' }]}>{heading}</T>
-                <T style={{ color: C.violet, fontSize: 11, fontWeight: '700', letterSpacing: 2 }}>REF {reference(player.id)}</T>
+                {value && !signed ? <View style={[s.value, { borderColor: STAMP[value][1] }]}><T style={{ color: STAMP[value][1], fontSize: 11, fontWeight: '900', letterSpacing: 1 }}>{STAMP[value][0]}</T></View>
+                  : <T style={{ color: C.violet, fontSize: 11, fontWeight: '700', letterSpacing: 2 }}>REF {reference(player.id)}</T>}
               </Row>
               <View style={{ height: 2, backgroundColor: C.violet }} />
               <Row style={{ gap: 12 }}>
@@ -93,6 +95,9 @@ function Paper({ heading, player, detail, says, terms, controls, action, refused
           {signed ? <Button label="DONE" onPress={() => onClose(true)} /> : (
             <>
               {controls.map((control) => <Choice key={control.label} {...control} />)}
+              {tip?.locked ? <T style={s.tip}>🔒 The first Contracts talent shows fair prices and the best offer.</T>
+                : tip?.using ? <T style={[s.tip, { color: C.lime }]}>✓ This is the recommended offer</T>
+                  : tip ? <Pressable accessibilityRole="button" onPress={tip.use} style={s.recommend}><T style={{ color: C.lime, fontWeight: '700' }}>USE RECOMMENDED OFFER</T>{tip.saves ? <T style={s.tip}>{tip.saves}</T> : null}</Pressable> : null}
               {blocked || problem ? <T accessibilityLiveRegion="polite" style={{ color: C.redSoft, fontSize: 13, fontWeight: '600', textAlign: 'center' }}>{blocked ?? problem}</T> : null}
               <Row>
                 <View style={{ flex: 1 }}><Button label="BACK OUT" kind="quiet" disabled={state === 'sending'} onPress={() => onClose(false)} /></View>
@@ -117,6 +122,13 @@ export function RenewalContract({ player, onClose }) {
   const [bonus, setBonus] = useState('NORMAL');
   const quote = quoteRenewal(now, { years: term, raisePct, bonus }, player.contract.bonusDiscountPct);
   const discounted = quote.bonusCr !== quote.fullBonusCr;
+  const best = recommendRenewal(now, term, player.contract.bonusDiscountPct);
+  const total = quote.wageCr * term * 365 + quote.bonusCr;
+  const tip = player.contract.seesFairValue ? {
+    using: raisePct === best.raisePct && bonus === best.bonus,
+    use: () => { setRaise(best.raisePct); setBonus(best.bonus); },
+    saves: total > best.totalCr ? `Saves ${cr(total - best.totalCr)} over ${years(term)}` : 'He will accept this one',
+  } : { locked: true };
   return (
     <Paper heading="Contract Renewal" player={player} detail={`Age ${player.age} · ${player.position} · ${player.contract.club}`} action="OFFER DEAL"
       says={quote.accepted ? 'That works for me. Got a pen?' : raisePct < quote.wantsPct ? `I had ${quote.wantsPct}% in mind…` : 'The bonus feels a bit light.'}
@@ -130,7 +142,7 @@ export function RenewalContract({ player, onClose }) {
         { label: 'Raise', value: raisePct, onChange: setRaise, options: RULES.raisePct.map((n) => [n, `${n}%`, n === quote.wantsPct ? 'Wants' : null]) },
         { label: 'Bonus', value: bonus, onChange: setBonus, options: [['LOW', 'Low'], ['NORMAL', 'Normal'], ['GENEROUS', 'Generous']] },
       ]}
-      refused={!quote.accepted} blocked={quote.months < months ? errorText('CONTRACT_TOO_SHORT') : null}
+      tip={tip} refused={!quote.accepted} blocked={quote.months < months ? errorText('CONTRACT_TOO_SHORT') : null}
       onSign={() => api(`/squad/players/${player.id}/contract`, { body: { years: term, raisePct, bonus, currentWageCr: now.wageCr, currentMonths: months } })}
       onClose={onClose} />
   );
@@ -153,12 +165,14 @@ export function SigningContract({ player, transfer, budget, onSign, onClose }) {
     <Paper heading={transfer ? 'Transfer Contract' : 'Player Contract'} player={player} action={transfer ? 'OFFER DEAL' : 'SIGN PLAYER'}
       detail={`Age ${player.age} · ${player.position} · ${transfer ? 'Transfer list' : 'Free agent'}`}
       says={wagePct ? 'Now you have my attention.' : 'New colours suit me. Shall we?'}
-      terms={[['Term', years(term)], ['Wage per day', cr(wageCr)], ...(transfer ? [['Transfer fee', cr(feeCr)]] : [['Signing fee', 'Free']])]}
+      terms={[['Term', years(term)], ['Wage per day', cr(wageCr), wageCr < player.fullWageCr ? cr(player.fullWageCr) : null], ...(transfer ? [['Transfer fee', cr(feeCr), feeCr < player.fullFeeCr ? cr(player.fullFeeCr) : null]] : [['Signing fee', 'Free']])]}
       controls={[
         { ...TERM, value: term, onChange: setTerm },
         { label: 'Wage', value: wagePct, onChange: setWage, options: steps('Minimum') },
         ...(transfer ? [{ label: 'Fee', value: feePct, onChange: setFee, options: steps('Asking') }] : []),
       ]}
+      value={player.value?.stamp}
+      tip={player.seesFairValue ? { using: !wagePct && !feePct, use: () => { setWage(0); setFee(0); }, saves: 'They will accept the lowest price' } : { locked: true }}
       blocked={blocked} onSign={() => onSign({ years: term, wageCr, feeCr })} onClose={onClose} />
   );
 }
@@ -175,6 +189,9 @@ const s = StyleSheet.create({
   term: { minHeight: 36, borderBottomWidth: 1, borderBottomColor: PAPER.rule },
   signature: { color: C.violet, fontSize: 15, fontStyle: 'italic', fontWeight: '600' },
   stamp: { position: 'absolute', right: 16, top: 116, borderWidth: 3, borderColor: C.violet, borderRadius: 8, paddingHorizontal: 12, paddingVertical: 5, opacity: 0.85, transform: [{ rotateZ: '-12deg' }] },
+  value: { borderWidth: 2, borderRadius: 5, paddingHorizontal: 7, paddingVertical: 2, transform: [{ rotateZ: '-4deg' }] },
+  tip: { color: C.muted, fontSize: 12, textAlign: 'center' },
+  recommend: { minHeight: 44, borderRadius: 9, borderWidth: 1, borderColor: C.lime, alignItems: 'center', justifyContent: 'center', paddingVertical: 5 },
   choices: { flex: 1, flexDirection: 'row', gap: 6 },
   choice: { flex: 1, minHeight: 42, borderRadius: 9, backgroundColor: C.charcoal, borderWidth: 1, borderColor: C.charcoal, alignItems: 'center', justifyContent: 'center' },
   choiceOn: { borderColor: C.lime, backgroundColor: '#1E2A0B' },

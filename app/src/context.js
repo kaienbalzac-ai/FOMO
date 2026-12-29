@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { errorText } from './format';
 
 export const AppContext = createContext(null);
@@ -8,8 +8,16 @@ export const useApp = () => useContext(AppContext);
 export function useLoad(path, every) {
   const { api } = useApp();
   const [state, setState] = useState({ data: null, error: null });
+  const latest = useRef(path);
   const reload = useCallback(async () => {
-    try { setState({ data: await api(path), error: null }); } catch (e) { setState((s) => ({ data: s.data, error: errorText(e.code) })); }
+    latest.current = path;
+    const current = () => latest.current === path; // a slow answer for an earlier choice is dropped
+    try {
+      const data = await api(path);
+      if (current()) setState({ data, error: null });
+    } catch (e) {
+      if (current()) setState((s) => ({ data: s.data, error: errorText(e.code) }));
+    }
   }, [api, path]);
   useEffect(() => {
     reload();

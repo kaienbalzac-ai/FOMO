@@ -25,6 +25,7 @@ function LiveList() {
         <T style={label}>{f.home} v {f.away}</T>
         {live ? <Button label="WATCH LIVE" onPress={() => go('live', { fixtureId: String(f.id), tab: 'live' })} />
           : <Muted>{when(f.kickoff_utc, now)} · {left > 0 ? `starts in ${countdown(left)}` : 'kicking off'}</Muted>}
+        {!live && left > 0 ? <Button label="PREPARE" kind="quiet" onPress={() => go('prep', { fixtureId: String(f.id), tab: 'live' })} /> : null}
       </Card>
     );
   });

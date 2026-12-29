@@ -26,4 +26,13 @@ function quoteRenewal(player, { years, raisePct, bonus }, discountPct = 0) {
   };
 }
 
-module.exports = { RULES, BONUSES, wantedRaise, quoteRenewal };
+// The cheapest terms the player accepts, over the whole contract
+function recommendRenewal(player, years, discountPct = 0) {
+  return RULES.raisePct.flatMap((raisePct) => BONUSES.map((bonus) => ({ raisePct, bonus })))
+    .map((offer) => ({ ...offer, quote: quoteRenewal(player, { years, ...offer }, discountPct) }))
+    .filter((offer) => offer.quote.accepted)
+    .map(({ raisePct, bonus, quote }) => ({ raisePct, bonus, totalCr: quote.wageCr * years * 365 + quote.bonusCr }))
+    .sort((a, b) => a.totalCr - b.totalCr)[0];
+}
+
+module.exports = { RULES, BONUSES, wantedRaise, quoteRenewal, recommendRenewal };

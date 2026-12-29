@@ -1,8 +1,9 @@
 import { Image, Pressable, StyleSheet, View } from 'react-native';
 import { useApp, useLoad } from '../context';
-import { num } from '../format';
+import { num, when } from '../format';
 import { C } from '../theme';
 import { Card, Muted, Row, Screen, T } from '../ui';
+import { Meter } from './MatchPrep';
 
 const MENU = [
   { id: 'inbox', title: 'Inbox', icon: '✉' },
@@ -39,6 +40,8 @@ export default function Home() {
   const clubSettings = useLoad('/settings/club');
   const squad = useLoad('/squad', 60000);
   const tactics = useLoad('/tactics', 60000);
+  const prep = useLoad('/preparation', 60000);
+  const next = prep.data?.fixture;
   const players = squad.data?.players ?? [];
   const selected = tactics.data?.inPossession?.starters?.length ?? 0;
   const idle = Math.max(0, players.length - selected);
@@ -58,6 +61,23 @@ export default function Home() {
           <T style={s.settingsGlyph}>⚙</T>
         </Pressable>
       </Row>
+
+      {next ? (
+        <Pressable accessibilityRole="button" onPress={() => go('prep', { fixtureId: next.id })}>
+          <Card style={{ borderColor: C.violet, gap: 7, padding: 12 }}>
+            <Row>
+              <View style={{ flex: 1, gap: 2 }}>
+                <Muted>Next match · {when(next.kickoffUtc)}</Muted>
+                <T style={{ fontWeight: '700' }} numberOfLines={1}>{next.home ? 'Home' : 'Away'} v {next.opponent}</T>
+              </View>
+              <T style={{ color: C.lime, fontWeight: '800', fontSize: 18 }}>{prep.data.readiness.score}%</T>
+              <T style={s.chevron}>›</T>
+            </Row>
+            <Meter value={prep.data.readiness.score} />
+            <Muted>{prep.data.report.status === 'READY' ? 'Scout report ready' : prep.data.report.status === 'WORKING' ? 'Your scout is watching them' : 'Tap to scout them and get ready'}</Muted>
+          </Card>
+        </Pressable>
+      ) : null}
 
       <View style={s.grid}>
         {MENU.map((item) => {

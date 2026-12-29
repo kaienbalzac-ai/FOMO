@@ -2,6 +2,8 @@
 const { transaction, HttpError } = require('./db');
 const { config } = require('../../shared/rules');
 const { squadCapacity } = require('./progression');
+const { talentTotals } = require('./talents');
+const { RULES: MARKET, bestByPosition, deal, fairValue, squadRole } = require('../../shared/market');
 const { generatePlayerData, generateSquad } = require('../../shared/starter');
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -132,6 +134,16 @@ async function completeScouting(pool, userId, now = new Date()) {
   return transaction(pool, async (db) => completeDueReports(db, userId, now));
 }
 
+// Agents offer the same few players to every club each day; the first to sign one gets him.
+async function agentDeals(db, now) {
+  const { rows } = await db.query(
+    `SELECT m.player_id AS id FROM recruitment_market m
+       JOIN players p ON p.id=m.player_id JOIN clubs c ON c.id=p.club_id
+      WHERE m.listing_type='TRANSFER_LIST' AND c.user_id IS NULL
+      ORDER BY md5(p.id::text || $1), p.id LIMIT $2`, [new Date(now).toISOString().slice(0, 10), MARKET.agentDeals]);
+  return new Set(rows.map((row) => row.id));
+}
+
 const PLAYER_SELECT = `p.id, p.name, p.position, p.age, p.country_code, p.ovr, p.potential,
   p.morale, p.energy, p.wage_cr, p.attributes`;
 
@@ -172,26 +184,34 @@ async function getRecruitment(pool, userId) {
   };
 }
 
-async function getPlayerList(pool, userId, listingType, now = new Date()) {
-  if (!['FREE_AGENT', 'TRANSFER_LIST'].includes(listingType)) throw badRequest();
+async function getPlayerList(pool, userId, listingType, now = new Date(), position = null) {
+  if (!['ALL', 'FREE_AGENT', 'TRANSFER_LIST'].includes(listingType)
+    || (position !== null && !MARKET.positions.includes(position))) throw badRequest();
   await completeScouting(pool, userId, now);
   const club = await clubForUser(pool, userId);
+  const talents = await talentTotals(pool, club.id);
+  const agents = await agentDeals(pool, now);
+  const best = bestByPosition((await pool.query('SELECT position, ovr FROM players WHERE club_id=$1', [club.id])).rows);
   const { rows } = await pool.query(
-    `SELECT ${PLAYER_SELECT}, p.price_factor, m.asking_fee_cr AS "askingFeeCr",
+    `SELECT ${PLAYER_SELECT}, p.price_factor, m.listing_type AS "listingType", m.asking_fee_cr AS "askingFeeCr",
             COALESCE(r.status, 'NOT_SCOUTED') AS "scoutStatus", r.scouted_percent AS "scoutedPercent",
             r.finishes_at_utc AS "scoutingFinishesAt", r.completed_at_utc AS "scoutedCompletedAt"
        FROM recruitment_market m
        JOIN players p ON p.id=m.player_id
        LEFT JOIN scouting_reports r ON r.user_id=$1 AND r.player_id=p.id
-      WHERE m.listing_type=$2 AND (r.status IS NULL OR r.status <> 'REJECTED')
-        AND (($2='FREE_AGENT' AND p.club_id IS NULL)
-          OR ($2='TRANSFER_LIST' AND p.club_id IS NOT NULL AND p.club_id <> $3))
+      WHERE ($2='ALL' OR m.listing_type=$2) AND (r.status IS NULL OR r.status <> 'REJECTED')
+        AND ((m.listing_type='FREE_AGENT' AND p.club_id IS NULL)
+          OR (m.listing_type='TRANSFER_LIST' AND p.club_id IS NOT NULL AND p.club_id <> $3))
+        AND ($4::text IS NULL OR p.position=$4)
       ORDER BY p.name`,
-    [userId, listingType, club.id]);
+    [userId, listingType, club.id, position]);
   return { players: rows.map((player) => {
     const { price_factor: priceFactor, ...visiblePlayer } = player;
     const fullyScouted = ['SCOUTED', 'SHORTLISTED', 'REJECTED'].includes(player.scoutStatus)
       && Number(player.scoutedPercent) === 100 && player.scoutedCompletedAt !== null;
+    const transfer = player.listingType === 'TRANSFER_LIST';
+    const price = deal({ wageCr: minimumWageDemand(player.ovr, player.wage_cr, priceFactor), feeCr: asNumber(player.askingFeeCr) },
+      talents, agents.has(player.id));
     return {
       ...visiblePlayer,
       age: Number(player.age),
@@ -202,11 +222,15 @@ async function getPlayerList(pool, userId, listingType, now = new Date()) {
       scoutedPercent: player.scoutStatus === 'SCOUTING' ? null : player.scoutedPercent,
       morale: Number(player.morale),
       energy: Number(player.energy),
-      wageCr: minimumWageDemand(player.ovr, player.wage_cr, priceFactor),
-      minimumWageCr: minimumWageDemand(player.ovr, player.wage_cr, priceFactor),
-      askingFeeCr: asNumber(player.askingFeeCr),
+      wageCr: price.minimumWageCr,
+      ...price,
+      agentDeal: agents.has(player.id),
+      squadRole: squadRole(player, best),
+      // The Contracts talent shows whether the price is good, once you have scouted him
+      value: talents.seesFairValue && fullyScouted
+        ? fairValue({ ovr: player.ovr, wageCr: price.minimumWageCr, feeCr: price.askingFeeCr }, transfer) : null,
     };
-  }) };
+  }), seesFairValue: talents.seesFairValue };
 }
 
 async function getReports(pool, userId, now = new Date()) {
@@ -239,7 +263,8 @@ async function startScouting(pool, userId, body, now = new Date()) {
       [playerId])).rows[0];
     if (!player) throw new HttpError(404, 'PLAYER_NOT_FOUND');
     const startedAt = new Date(now);
-    const finishesAt = new Date(startedAt.getTime() + durationHours * 60 * 60 * 1000);
+    const { SCOUT_TIME: fasterPct } = await talentTotals(db, club.id);
+    const finishesAt = new Date(startedAt.getTime() + Math.round(durationHours * 60 * 60 * 1000 * (1 - fasterPct / 100)));
     await db.query(
       `INSERT INTO scouting_reports(user_id, player_id, scout_id, duration_hours, scouted_percent, status,
                                     started_at_utc, finishes_at_utc, completed_at_utc)
@@ -266,7 +291,7 @@ async function updateReport(pool, userId, playerId, status) {
   return { status: 200, body: { playerId, status } };
 }
 
-async function createAgreement(pool, userId, body) {
+async function createAgreement(pool, userId, body) { // free agents
   const { playerId, wageCr, years = 1 } = body ?? {};
   if (!CONTRACT_YEARS.includes(years) || !UUID.test(playerId ?? '') || !Number.isSafeInteger(wageCr) || wageCr < 1) throw badRequest();
   return transaction(pool, async (db) => {
@@ -278,9 +303,8 @@ async function createAgreement(pool, userId, body) {
     if (!player) throw new HttpError(409, 'RECRUITMENT_PLAYER_NOT_AVAILABLE');
     const budget = await budgetStatus(db, userId, club, { fee: 0, wage: wageCr });
     if (budget.availableWageCr < wageCr) throw new HttpError(409, 'INSUFFICIENT_WAGE_BUDGET');
-    if (wageCr < minimumWageDemand(player.ovr, player.wage_cr, player.price_factor)) {
-      throw new HttpError(409, 'WAGE_BELOW_MINIMUM');
-    }
+    const { minimumWageCr } = deal({ wageCr: minimumWageDemand(player.ovr, player.wage_cr, player.price_factor), feeCr: 0 }, await talentTotals(db, club.id), false);
+    if (wageCr < minimumWageCr) throw new HttpError(409, 'WAGE_BELOW_MINIMUM');
     let result;
     try {
       result = await db.query(
@@ -352,7 +376,7 @@ async function cancelAgreement(pool, userId, agreementId) {
   });
 }
 
-async function createOffer(pool, userId, body) {
+async function createOffer(pool, userId, body, now = new Date()) {
   const { playerId, feeCr, wageCr, years = 1, type = 'TRANSFER' } = body ?? {};
   if (!CONTRACT_YEARS.includes(years) || !UUID.test(playerId ?? '') || !Number.isSafeInteger(feeCr) || feeCr < 0
     || !Number.isSafeInteger(wageCr) || wageCr < 1 || !['TRANSFER', 'LOAN'].includes(type)) throw badRequest();
@@ -368,15 +392,15 @@ async function createOffer(pool, userId, body) {
         FOR UPDATE OF p, seller`,
       [playerId, club.id])).rows[0];
     if (!player) throw new HttpError(409, 'RECRUITMENT_PLAYER_NOT_AVAILABLE');
-    if (type === 'TRANSFER' && feeCr < asNumber(player.asking_fee_cr)) {
+    const price = deal({ wageCr: minimumWageDemand(player.ovr, player.wage_cr, player.price_factor), feeCr: asNumber(player.asking_fee_cr) },
+      await talentTotals(db, club.id), (await agentDeals(db, now)).has(player.id));
+    if (type === 'TRANSFER' && feeCr < price.askingFeeCr) {
       throw new HttpError(400, 'OFFER_BELOW_ASKING_PRICE');
     }
     const budget = await budgetStatus(db, userId, club, { fee: feeCr, wage: wageCr });
     if (budget.availableBalanceCr < feeCr) throw new HttpError(409, 'INSUFFICIENT_BUDGET');
     if (budget.availableWageCr < wageCr) throw new HttpError(409, 'INSUFFICIENT_WAGE_BUDGET');
-    if (wageCr < minimumWageDemand(player.ovr, player.wage_cr, player.price_factor)) {
-      throw new HttpError(409, 'WAGE_BELOW_MINIMUM');
-    }
+    if (wageCr < price.minimumWageCr) throw new HttpError(409, 'WAGE_BELOW_MINIMUM');
 
     const botSale = player.seller_user_id === null;
     if (botSale) {
