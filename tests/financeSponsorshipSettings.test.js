@@ -50,7 +50,8 @@ test('finance reports ledger activity and current daily player wage commitments'
   assert.equal(result.body.days.length, 7);
   assert.ok(result.body.wageCommitments.length > 0);
   assert.ok(result.body.history.some((entry) => entry.reason === 'STARTER_KIT'));
-  assert.ok(result.body.analytics.expenses.some((entry) => entry.reason === 'PLAYER_WAGES_RUN_RATE'));
+  assert.strictEqual(result.body.wagesOwedCr, 0);
+  assert.strictEqual(new Date(result.body.nextPaydayUtc).getUTCDay(), 1);
 });
 
 test('sponsorship activation pays once and completed training missions are claimable once', async () => {

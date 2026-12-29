@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { View } from 'react-native';
 import { useLoad } from '../context';
-import { num } from '../format';
+import { num, when } from '../format';
 import { C } from '../theme';
 import SeasonReport from './SeasonReport';
 import { Card, Empty, Muted, Row, Screen, T, Tabs, Title, Waiting } from '../ui';
@@ -23,7 +23,7 @@ const LABELS = {
   STADIUM_UPGRADE: 'Stadium upgrade',
   SPONSOR_SIGNING: 'Sponsor signing bonus',
   SPONSOR_MISSION: 'Sponsorship mission reward',
-  PLAYER_WAGES_RUN_RATE: 'Player wages · daily run-rate',
+  PLAYER_WAGES: 'Player wages',
   XP_OVERFLOW: 'XP conversion',
   ADMIN_GRANT: 'Club grant',
   ADMIN_FUND_INJECTION: 'Club funds',
@@ -96,7 +96,9 @@ export default function Finance() {
           </Card>
           <Card>
             <T style={{ fontWeight: '700' }}>CURRENT PLAYER WAGES</T>
-            <Muted>Daily wage commitments, not yet deducted from the balance.</Muted>
+            <Row style={{ justifyContent: 'space-between' }}><Muted>Next payday</Muted><T style={{ fontWeight: '700' }}>{when(data.nextPaydayUtc)}</T></Row>
+            <Row style={{ justifyContent: 'space-between' }}><Muted>Built up so far</Muted><T style={{ fontWeight: '700', color: data.wagesOwedCr > data.balanceCr ? C.redSoft : C.white }}>{num(data.wagesOwedCr)} CR</T></Row>
+            <Muted>Wages build up every day and are paid once a week. If you cannot pay, your players lose morale.</Muted>
             {data.wageCommitments.slice(0, 5).map((player) => (
               <Row key={player.id} style={{ justifyContent: 'space-between' }}>
                 <Muted>{player.name}</Muted><T>{num(player.wageCr)} CR/day</T>
@@ -111,10 +113,9 @@ export default function Finance() {
         <>
           <Card style={{ borderColor: C.violet }}>
             <Row style={{ justifyContent: 'space-between' }}>
-              <T style={{ fontWeight: '700' }}>LAST 7 DAYS</T><Muted>Cashflow + wage run-rate</Muted>
+              <T style={{ fontWeight: '700' }}>LAST 7 DAYS</T><Muted>Money in and out</Muted>
             </Row>
             <ActivityChart days={data.days} values={data.analytics.dailyNet} valueKey="amountCr" height={82} />
-            <Muted>Estimated net subtracts current daily wages; wages are not posted cash transactions.</Muted>
           </Card>
           <Breakdown title="INCOME" items={data.analytics.income} positive />
           <Breakdown title="EXPENSES" items={data.analytics.expenses} />
@@ -139,7 +140,7 @@ export default function Finance() {
           )) : <Empty>No club transactions yet.</Empty>}
           <Card>
             <T style={{ fontWeight: '700' }}>PLAYER WAGE COMMITMENTS</T>
-            <Muted>Current daily wage rates; these are not historical payroll transactions.</Muted>
+            <Muted>What each player costs you a day.</Muted>
             {data.wageCommitments.map((player) => (
               <Row key={player.id} style={{ justifyContent: 'space-between' }}>
                 <Muted>{player.name}</Muted><T>−{num(player.wageCr)} CR/day</T>

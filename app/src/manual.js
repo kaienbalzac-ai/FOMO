@@ -44,6 +44,7 @@ export const MANUAL = [
   ] },
   { icon: '¤', title: 'Money and the board', lines: [
     'CR comes from matches, tickets, sponsors, missions and your daily reward.',
+    'Wages build up every day and are paid once a week. If you cannot pay, your players lose morale.',
     'Check your wage room before you sign a player.',
     'The board sets goals each season. Meet them for a bonus and more trust.',
     'Bigger stands have more seats, and that means more ticket money.',

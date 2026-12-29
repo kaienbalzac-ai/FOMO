@@ -1736,6 +1736,7 @@
     "minMatchesLeft": 6, "maxIn": 3, "fromPlace": 3, "toPlace": 8, "shown": 40, "feeShare": 0.15, "minFeeCr": 1000, "wageShare": 1,
     "appsPerPoint": 6, "maxGrowth": 4, "weakerAllowed": 8
   },
+  "wages": { "unpaidMoraleLoss": 6 },
   "sales": {
     "offers": 3, "share": [0.7, 1.05], "potentialPct": 1, "jackpotChance": 0.02, "jackpotShare": [1.8, 2.5],
     "minDays": 14, "maxPerSeason": 3, "newsShown": 60

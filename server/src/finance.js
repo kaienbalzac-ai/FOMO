@@ -3,6 +3,7 @@
 const DAY_MS = 24 * 60 * 60 * 1000;
 const asNumber = (value) => Number(value ?? 0);
 const { HttpError } = require('./db');
+const { nextPayday } = require('./wages');
 
 function utcDay(date) {
   return new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()));
@@ -14,7 +15,7 @@ function dayKey(date) {
 
 async function getFinance(db, userId, now = new Date()) {
   const club = (await db.query(
-    `SELECT c.id, c.club_balance_cash AS balance, COALESCE(sum(p.wage_cr), 0) AS daily_wage
+    `SELECT c.id, c.club_balance_cash AS balance, c.wages_owed_cr AS owed, COALESCE(sum(p.wage_cr), 0) AS daily_wage
        FROM clubs c LEFT JOIN players p ON p.club_id=c.id
       WHERE c.user_id=$1 GROUP BY c.id`, [userId])).rows[0];
   if (!club) throw new HttpError(404, 'CLUB_NOT_FOUND');
@@ -60,7 +61,6 @@ async function getFinance(db, userId, now = new Date()) {
       label: date.toLocaleDateString('en', { timeZone: 'UTC', weekday: 'narrow' }),
       activityCr,
       balanceCr: asNumber(club.balance) - futureLedgerActivity,
-      projectedNetCr: activityCr - dailyWageCr,
     };
   });
 
@@ -69,19 +69,18 @@ async function getFinance(db, userId, now = new Date()) {
     const [bucket] = key.split(':');
     grouped[bucket].push(value);
   }
-  if (dailyWageCr > 0) {
-    grouped.expenses.push({ reason: 'PLAYER_WAGES_RUN_RATE', amountCr: dailyWageCr });
-  }
 
   return {
     balanceCr: asNumber(club.balance),
     dailyWageCr,
+    wagesOwedCr: asNumber(club.owed),
+    nextPaydayUtc: nextPayday(now).toISOString(),
     wageCommitments: wages.rows.map((row) => ({ ...row, wageCr: asNumber(row.wageCr) })),
     days,
     analytics: {
       income: grouped.income,
       expenses: grouped.expenses,
-      dailyNet: days.map(({ date, projectedNetCr }) => ({ date, amountCr: projectedNetCr })),
+      dailyNet: days.map(({ date, activityCr }) => ({ date, amountCr: activityCr })),
     },
     history: history.rows.map((row) => ({
       ...row,
