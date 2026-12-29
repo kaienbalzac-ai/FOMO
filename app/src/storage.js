@@ -18,3 +18,16 @@ export async function saveToken(token) {
     else await SecureStore.deleteItemAsync(KEY);
   } catch { /* the session then lasts until the app closes */ }
 }
+
+// Small choices that belong to this phone, such as pinned screens
+export async function loadChoice(key) {
+  try {
+    return Platform.OS === 'web' ? globalThis.localStorage?.getItem(key) ?? null : await SecureStore.getItemAsync(key);
+  } catch { return null; }
+}
+
+export async function saveChoice(key, text) {
+  try {
+    if (Platform.OS === 'web') globalThis.localStorage.setItem(key, text); else await SecureStore.setItemAsync(key, text);
+  } catch { /* kept until the app closes */ }
+}

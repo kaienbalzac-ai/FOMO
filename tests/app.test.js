@@ -251,3 +251,27 @@ test('app: the market groups players by role, cheapest first, and agents bring t
   assert.deepStrictEqual(m.roleCounts(list), { ALL: 4, STAR: 2, IMPORTANT: 1, SQUAD: 1 });
   assert.deepStrictEqual(m.agentFeed(list).map((x) => x.name), ['B', 'A']);
 });
+
+test('app: club stats findings and radar follow the league places', async () => {
+  const s = await load('clubStats.js');
+  const m = (id, rank) => ({ id, rank, of: 14, value: 1, average: 1, best: 2 });
+  assert.deepStrictEqual([s.standing(m('goals', 1)), s.standing(m('goals', 14)), s.standing({ rank: 1, of: 1 })], [100, 0, 50]);
+  const found = s.findings([m('goals', 1), m('chances', 2), m('passing', 3), m('possession', 7), m('tackles', 13), m('conceded', 14)]);
+  assert.deepStrictEqual(found.map((x) => [x.id, x.good]), [['goals', true], ['chances', true], ['conceded', false], ['tackles', false]]);
+  assert.deepStrictEqual(s.findings([m('goals', 7)]), []);
+  const [top, , , bottom] = s.radarPoints([100, 0, 0, 100, 0, 0]);
+  assert.deepStrictEqual([top, bottom].map((p) => p.map(Math.round)), [[50, 0], [50, 100]]);
+  const p = (name, goals, rating) => ({ name, goals, assists: 0, rating, apps: 1 });
+  assert.deepStrictEqual(s.leaders([p('A', 1, null), p('B', 3, 7), p('C', 0, 8)]).map(([, l]) => l.map(([x]) => x.name)), [['B', 'A'], [], ['C', 'B']]);
+});
+
+test('app: shortcuts keep at most three known screens and survive bad saved data', async () => {
+  const s = await load('shortcuts.js');
+  assert.deepStrictEqual(s.readShortcuts(null), s.DEFAULTS);
+  assert.deepStrictEqual(s.readShortcuts('{broken'), s.DEFAULTS);
+  assert.deepStrictEqual(s.readShortcuts('{"pins":["squad","nope","squad","prep","stats","talent"],"start":"nope"}'), { pins: ['squad', 'prep', 'stats'], start: 'home' });
+  assert.deepStrictEqual(s.togglePin(['a', 'b', 'c'], 'd'), ['a', 'b', 'c']);
+  assert.deepStrictEqual([s.togglePin(['a', 'b'], 'b'), s.togglePin(['a'], 'd')], [['a'], ['a', 'd']]);
+  const app = fs.readFileSync(path.join(__dirname, '../app/src/App.js'), 'utf8');
+  for (const place of s.PLACES) assert.ok(app.includes(`route.name === '${place.go[0]}'`), place.id);
+});

@@ -1714,6 +1714,16 @@
     "bonusDays": { "LOW": 7, "NORMAL": 14, "GENEROUS": 30 },
     "fairValue": { "talentNode": 41 }
   },
+  "awards": { "minAppsForMedal": 5, "minAppsForBestPlayer": 10 },
+  "youth": {
+    "freeAgentsPerPosition": 6,
+    "newPerPosition": 2,
+    "age": [16, 19],
+    "ovr": [44, 56],
+    "growth": [12, 32],
+    "maxPotential": 95,
+    "countries": ["MY", "ID", "TH", "JP", "KR", "AU", "GB", "IE", "ES", "FR", "DE", "IT", "NL", "PT", "BR", "AR", "UY", "NG", "GH", "SN", "MA", "EG", "US", "MX"]
+  },
   "preparation": {
     "scoutMinutes": 3,
     "reportBase": 50,

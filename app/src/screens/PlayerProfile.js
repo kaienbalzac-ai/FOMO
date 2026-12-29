@@ -4,6 +4,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLoad } from '../context';
 import { num } from '../format';
 import { FIT_COLOR, fitTag } from '../lineupHelp';
+import { ratingColor } from '../matchReport';
 import { C } from '../theme';
 import { Button, Card, Muted, Row, T, Tabs, Waiting } from '../ui';
 import { RenewalContract } from './ContractSheet';
@@ -14,7 +15,7 @@ export const flag = (code) => (code
   ? String.fromCodePoint(...[...code.trim()].map((letter) => 127397 + letter.charCodeAt(0))) : '⚑');
 const words = (key) => key.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase());
 const initials = (name) => name.split(' ').map((part) => part[0]).slice(0, 2).join('');
-const SECTIONS = ['Chemistry', 'Traits', 'Form', 'Awards'];
+const SECTIONS = ['Season', 'History', 'Chemistry', 'Traits'];
 
 // Training lifts every attribute together until the overall rating reaches the player's potential
 const atPotential = (player, value) => Math.min(100, value + Math.max(0, player.potential - player.ovr));
@@ -38,15 +39,73 @@ function Positions({ player }) {
   );
 }
 
+const contestName = (id) => ({ LEAGUE: 'League', LOC_CUP: 'Cup', ULC: 'ULC', PLAYOFF: 'Playoff' }[id] ?? id.replace(/_/g, ' '));
+
+function Table({ first, lines }) {
+  const cell = (text, style) => <T style={[{ width: 38, textAlign: 'right', fontSize: 13 }, style]}>{text}</T>;
+  return (
+    <Card style={{ gap: 0 }}>
+      <Row style={{ minHeight: 26, gap: 2 }}><Muted style={{ flex: 1 }}>{first}</Muted>{['Apps', 'Goals', 'Ast', 'Rate'].map((x) => <Muted key={x} style={{ width: 38, textAlign: 'right', fontSize: 11 }}>{x}</Muted>)}</Row>
+      {lines.map((x) => (
+        <Row key={x.key} style={{ minHeight: 42, gap: 2, borderTopWidth: 1, borderTopColor: C.border }}>
+          <View style={{ flex: 1 }}><T style={{ fontSize: 13, fontWeight: '600' }}>{x.name}</T>{x.detail ? <Muted style={{ fontSize: 11 }}>{x.detail}</Muted> : null}</View>
+          {cell(x.apps)}{cell(x.goals)}{cell(x.assists)}{cell(x.rating === null ? '–' : x.rating.toFixed(1), { fontWeight: '800', color: x.rating === null ? C.muted : ratingColor(x.rating) })}
+        </Row>
+      ))}
+    </Card>
+  );
+}
+
+// This season by competition, then his last matches with a bar for each rating
+function Season({ player }) {
+  const { thisSeason, seasonLabel } = player.history;
+  const form = [...player.recentForm].reverse();
+  return (
+    <ScrollView style={{ flex: 1 }} contentContainerStyle={{ gap: 10 }}>
+      <Muted>{seasonLabel ?? 'No season running'}</Muted>
+      {thisSeason.length ? <Table first="Competition" lines={thisSeason.map((x) => ({ ...x, key: x.competition, name: contestName(x.competition), detail: `${x.minutes} minutes` }))} />
+        : <Card><Muted>He has not played an official match this season.</Muted></Card>}
+      {form.length ? (
+        <Card>
+          <T style={{ fontWeight: '700' }}>{form.length === 1 ? 'Last match' : `Last ${form.length} matches`}</T>
+          <Row style={{ alignItems: 'flex-end', gap: 8 }}>
+            {form.map((m) => (
+              <View key={m.id} style={{ flex: 1, maxWidth: 64, alignItems: 'center', gap: 4 }}>
+                <T style={{ fontWeight: '800', fontSize: 13, color: m.rating === null ? C.muted : ratingColor(m.rating) }}>{m.rating === null ? '–' : m.rating.toFixed(1)}</T>
+                <View style={{ width: 26, height: m.rating === null ? 4 : (m.rating - 2) * 12, borderRadius: 4, backgroundColor: m.rating === null ? C.border : ratingColor(m.rating) }} />
+                <T style={{ fontSize: 11, fontWeight: '700', color: m.result === 'WIN' ? C.lime : m.result === 'LOSS' ? C.redSoft : C.muted }}>{m.result[0]} {m.goalsFor}-{m.goalsAgainst}</T>
+              </View>
+            ))}
+          </Row>
+          {[...form].reverse().map((m) => <Muted key={m.id}>{m.result[0]} {m.goalsFor}-{m.goalsAgainst} v {m.opponent} · {contestName(m.competition)}{m.goals ? ` · ${m.goals} goal${m.goals > 1 ? 's' : ''}` : ''}{m.assists ? ` · ${m.assists} assist${m.assists > 1 ? 's' : ''}` : ''}</Muted>)}
+        </Card>
+      ) : null}
+    </ScrollView>
+  );
+}
+
+function History({ player }) {
+  return (
+    <ScrollView style={{ flex: 1 }} contentContainerStyle={{ gap: 10 }}>
+      <T style={{ fontWeight: '700' }}>Trophies</T>
+      {player.awards.length ? player.awards.map((a, i) => (
+        <Card key={i}><Row><T style={{ fontSize: 18 }}>{a.category === 'TEAM' ? '🏆' : '⭐'}</T><View style={{ flex: 1 }}><T style={{ fontWeight: '700' }}>{a.name}</T><Muted>{a.season}</Muted></View></Row></Card>
+      )) : <Card><Muted>None yet. Trophies are given at the end of each season.</Muted></Card>}
+      <T style={{ fontWeight: '700' }}>Career</T>
+      {player.history.career.length ? <Table first="Season" lines={player.history.career.map((x, i) => ({ ...x, key: i, name: x.club, detail: x.season }))} />
+        : <Card><Muted>His career table starts with his first official match.</Muted></Card>}
+    </ScrollView>
+  );
+}
+
 function Section({ player, name }) {
+  if (name === 'Season') return <Season player={player} />;
+  if (name === 'History') return <History player={player} />;
   const cards = {
     Chemistry: () => player.chemistry.map((mate) => [mate.playerId, mate.name, `${positionName(mate.position)} · ${mate.appearances} shared appearances`, `${mate.strength}%`, C.lime]),
     Traits: () => player.traitDetails.map((trait) => [trait.id, trait.name, trait.description]),
-    Form: () => player.recentForm.map((m) => [m.id, m.opponent, `${m.competition.replace(/_/g, ' ')} · ${new Date(m.kickoffUtc).toLocaleDateString()}`,
-      `${m.result} ${m.goalsFor}-${m.goalsAgainst}`, m.result === 'WIN' ? C.lime : m.result === 'LOSS' ? C.redSoft : C.muted]),
-    Awards: () => player.awards.map((award, i) => [i, award.name, `${award.category} · ${award.season}`]),
   }[name]();
-  const none = { Chemistry: 'No teammate links yet.', Traits: 'No preferred playing moves.', Form: 'No completed matches yet.', Awards: 'No awards earned yet.' };
+  const none = { Chemistry: 'No teammate links yet.', Traits: 'No preferred playing moves.' };
   return (
     <ScrollView style={{ flex: 1 }} contentContainerStyle={{ gap: 8 }}>
       {cards.length ? cards.map(([key, heading, detail, value, color]) => (

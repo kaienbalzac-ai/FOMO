@@ -3,7 +3,8 @@ import { BackHandler, Pressable, StatusBar, StyleSheet, View } from 'react-nativ
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { request } from './api';
 import { AppContext } from './context';
-import { loadToken, saveToken } from './storage';
+import { DEFAULTS, placeById, readShortcuts } from './shortcuts';
+import { loadChoice, loadToken, saveChoice, saveToken } from './storage';
 import { C } from './theme';
 import { Muted, T } from './ui';
 import Login from './screens/Login';
@@ -16,6 +17,7 @@ import Stadium from './screens/Stadium';
 import Competitions from './screens/Competitions';
 import Live from './screens/Live';
 import MatchPrep from './screens/MatchPrep';
+import ClubStats from './screens/ClubStats';
 import Matches from './screens/Matches';
 import Recruitment from './screens/Recruitment';
 import Settings from './screens/Settings';
@@ -31,6 +33,7 @@ const SCREEN_TITLES = {
   matches: 'Matches',
   live: 'Live Match',
   prep: 'Match Prep',
+  stats: 'Club Stats',
   recruitment: 'Recruitment',
   settings: 'Club Settings',
   inbox: 'Inbox',
@@ -38,11 +41,15 @@ const SCREEN_TITLES = {
   sponsorship: 'Sponsorship',
 };
 
+const SHORTCUTS_KEY = 'fomo.shortcuts';
+
 export default function App() {
   const [token, setToken] = useState(undefined); // undefined = still reading storage
   const [route, setRoute] = useState({ name: 'login' });
   const [toast, setToast] = useState(null);
   const toastTimer = useRef(null);
+  const [shortcuts, keepShortcuts] = useState(DEFAULTS);
+  const setShortcuts = useCallback((next) => { keepShortcuts(next); saveChoice(SHORTCUTS_KEY, JSON.stringify(next)); }, []);
 
   const signIn = useCallback(async (value) => {
     await saveToken(value);
@@ -68,7 +75,13 @@ export default function App() {
   }, [token, signIn]);
 
   useEffect(() => {
-    loadToken().then((saved) => { setToken(saved); if (saved) setRoute({ name: 'home' }); });
+    Promise.all([loadToken(), loadChoice(SHORTCUTS_KEY)]).then(([saved, text]) => {
+      const chosen = readShortcuts(text);
+      keepShortcuts(chosen);
+      setToken(saved);
+      const [name, params] = placeById(chosen.start)?.go ?? ['home'];
+      if (saved) setRoute({ name, ...params });
+    });
   }, []);
 
   // A match opened from Matches goes back there, to the same tab; everything else goes back to the Club Hub
@@ -86,7 +99,7 @@ export default function App() {
     return () => sub.remove();
   }, [route.name, token, back]);
 
-  const value = useMemo(() => ({ token, api, go, notify, signIn, route }), [token, api, go, notify, signIn, route]);
+  const value = useMemo(() => ({ token, api, go, notify, signIn, route, shortcuts, setShortcuts }), [token, api, go, notify, signIn, route, shortcuts, setShortcuts]);
 
   let screen = null;
   if (token === undefined) screen = <View style={s.splash}><T style={s.logo}>FOMO</T></View>;
@@ -99,7 +112,8 @@ export default function App() {
   else if (route.name === 'matches') screen = <Matches initial={route.tab} />;
   else if (route.name === 'live') screen = <Live key={route.fixtureId} fixtureId={route.fixtureId} />;
   else if (route.name === 'prep') screen = <MatchPrep fixtureId={route.fixtureId} />;
-  else if (route.name === 'recruitment') screen = <Recruitment position={route.position} />;
+  else if (route.name === 'recruitment') screen = <Recruitment position={route.position} section={route.section} />;
+  else if (route.name === 'stats') screen = <ClubStats />;
   else if (route.name === 'settings') screen = <Settings />;
   else if (route.name === 'finance') screen = <Finance />;
   else if (route.name === 'sponsorship') screen = <Sponsorship />;

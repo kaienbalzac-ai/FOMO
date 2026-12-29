@@ -13,6 +13,7 @@ const {
   assessTactics, resolvePlayerTactics,
 } = require('../../shared/tactics');
 const { loadClubTactics, loadTacticalContext } = require('./tactics');
+const { saveMatchStats } = require('./stats');
 const { loadReadiness } = require('./preparation');
 
 // Cup, playoff and ULC knockout ties must produce a winner; ULC group matches may be drawn
@@ -244,6 +245,7 @@ async function finishFixture(db, f, setup, result) {
     }
   }
 
+  if (!friendly) await saveMatchStats(db, f, clubs, result);
   if (friendly) {
     await db.query("UPDATE friendly_challenges SET status='COMPLETED', updated_at_utc=$2 WHERE fixture_id=$1", [f.id, f.kickoff_utc.toISOString()]);
     await db.query("UPDATE fixtures SET status='FINISHED' WHERE id=$1", [f.id]);

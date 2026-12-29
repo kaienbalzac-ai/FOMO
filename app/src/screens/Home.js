@@ -4,6 +4,7 @@ import { num, when } from '../format';
 import { C } from '../theme';
 import { Card, Muted, Row, Screen, T } from '../ui';
 import { Meter } from './MatchPrep';
+import Shortcuts from './Shortcuts';
 
 const MENU = [
   { id: 'inbox', title: 'Inbox', icon: '✉' },
@@ -15,6 +16,7 @@ const MENU = [
   { id: 'sponsorship', title: 'Sponsorship', icon: '★' },
   { id: 'squad', title: 'Players', icon: '♟' },
   { id: 'recruitment', title: 'Recruitment', icon: '⌕' },
+  { id: 'stats', title: 'Club Stats', icon: '▤' },
 ];
 
 function MenuCard({ item, onPress, detail }) {
@@ -62,6 +64,8 @@ export default function Home() {
         </Pressable>
       </Row>
 
+      <Shortcuts />
+
       {next ? (
         <Pressable accessibilityRole="button" onPress={() => go('prep', { fixtureId: next.id })}>
           <Card style={{ borderColor: C.violet, gap: 7, padding: 12 }}>
@@ -95,17 +99,6 @@ export default function Home() {
           return <MenuCard key={item.id} item={item} detail={detail} onPress={() => go(item.id)} />;
         })}
       </View>
-
-      <Pressable accessibilityRole="button" onPress={() => go('squad', { tab: 'tactics' })}>
-        <Card style={s.formation}>
-          <View style={s.formationPitch}><T style={s.pitchMark}>⚽</T></View>
-          <View style={{ flex: 1 }}>
-            <T style={s.formationTitle}>Formation</T>
-            <Muted>Set up your tactical lineup</Muted>
-          </View>
-          <T style={s.chevron}>›</T>
-        </Card>
-      </Pressable>
     </Screen>
   );
 }
@@ -126,8 +119,4 @@ const s = StyleSheet.create({
   menuIcon: { color: C.violetSoft, fontSize: 17, fontWeight: '700' },
   menuTitle: { fontSize: 14, fontWeight: '700' },
   chevron: { color: C.muted, fontSize: 20, lineHeight: 22 },
-  formation: { minHeight: 76, flexDirection: 'row', alignItems: 'center', padding: 12 },
-  formationPitch: { width: 48, height: 48, borderRadius: 10, borderColor: C.violet, borderWidth: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: C.black },
-  pitchMark: { color: C.lime, fontSize: 20 },
-  formationTitle: { fontSize: 16, fontWeight: '700' },
 });

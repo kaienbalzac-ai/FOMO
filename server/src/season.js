@@ -6,6 +6,8 @@ const { creditClub } = require('./progression');
 const { leagueTable } = require('./runner');
 const { createSeason, scheduleLeagues, drawCupRound, insertFixture, kickoff } = require('./schedule');
 const { drawUlc, advanceUlc } = require('./ulc');
+const { giveSeasonAwards } = require('./stats');
+const { refreshFreeAgents } = require('./youth');
 const { payStreakLeaderboard } = require('./leaderboard');
 
 const DIVISIONS = config.pyramid.divisions; // Apex first
@@ -97,7 +99,9 @@ function settleSeason(pool, seasonId, now) {
     const moves = await playoffMoves(db, seasonId);
     for (const league of leagues) {
       const tier = DIVISIONS.findIndex((d) => d.id === league.division);
-      for (const [i, row] of (await leagueTable(db, league.id)).entries()) {
+      const table = await leagueTable(db, league.id);
+      await giveSeasonAwards(db, seasonId, league.id, table[0].club_id, now);
+      for (const [i, row] of table.entries()) {
         const rank = i + 1;
         const to = moves.has(row.club_id) ? DIVISIONS[tier + moves.get(row.club_id)].id : nextDivision(league.division, rank);
         const club = (await db.query('SELECT user_id, managed_since_utc FROM clubs WHERE id=$1', [row.club_id])).rows[0];
@@ -151,6 +155,8 @@ async function rollover(pool, now = new Date()) {
       'SELECT year, number FROM seasons WHERE settled_at_utc IS NOT NULL ORDER BY starts_utc DESC LIMIT 1')).rows[0];
     if (previous) await openNextSeason(pool, previous);
   }
+  const newest = (await pool.query('SELECT id, youth_added_at_utc FROM seasons ORDER BY starts_utc DESC LIMIT 1')).rows[0];
+  if (newest && !newest.youth_added_at_utc) await refreshFreeAgents(pool, newest.id, now);
   const unpaid = (await pool.query('SELECT id FROM seasons WHERE streak_paid_at_utc IS NULL ORDER BY starts_utc')).rows;
   for (const { id } of unpaid) await payStreakLeaderboard(pool, id, now);
   // Covers a crash between a ULC result and the next draw

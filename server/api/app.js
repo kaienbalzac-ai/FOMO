@@ -7,6 +7,7 @@ const { getSquad, assignTask, completeTasks, releasePlayer, renewContract } = re
 const { saveTactics } = require('../src/tactics');
 const recruitment = require('../src/recruitment');
 const preparation = require('../src/preparation');
+const { clubStats } = require('../src/stats');
 const shop = require('../src/shop');
 const stadium = require('../src/stadium');
 const finance = require('../src/finance');
@@ -284,6 +285,7 @@ function createApp({ pool, now = () => new Date(), discordSecret = process.env.D
     if (dataHub) {
       return { status: 200, body: await views.matchDataHubView(pool, me.userId, dataHub[1]) };
     }
+    if (path === 'GET /club/stats') return { status: 200, body: await clubStats(pool, me.userId) };
     if (path === 'GET /preparation') {
       const fixtureId = new URL(req.url, 'http://localhost').searchParams.get('fixture');
       return { status: 200, body: await preparation.preparationView(pool, me.userId, at, fixtureId) };

@@ -58,24 +58,38 @@ function makeAttributes(rng, position, ovr) {
   return attrs;
 }
 
+function makePlayer(rng, position, ovr, name) {
+  const footSeed = [...name].reduce((sum, character) => sum + character.charCodeAt(0), 0);
+  const data = generatePlayerData(position, ovr, rng);
+  return {
+    name, position, isGoalkeeper: position === 'GK', ovr, potential: data.potential,
+    preferredFoot: footSeed % 2 === 0 ? 'LEFT' : 'RIGHT',
+    preferredFootRating: footSeed % 5 + 1,
+    attributes: data.attributes,
+    traits: traitsForPlayer(position, data.attributes),
+    hidden: data.hidden,
+    avatar: Object.fromEntries(Object.entries(AVATAR_PARTS).map(([k, n]) => [k, rng(n)])),
+  };
+}
+
 function generateSquad(rng = (n) => crypto.randomInt(n)) {
   const { composition, ovrRange } = config.newClub;
   const used = new Set();
   return Object.entries(composition).flatMap(([position, count]) => Array.from({ length: count }, () => {
     const ovr = between(rng, ovrRange[0], ovrRange[1]);
-    const name = makeName(rng, used);
-    const footSeed = [...name].reduce((sum, character) => sum + character.charCodeAt(0), 0);
-    const data = generatePlayerData(position, ovr, rng);
-    return {
-      name, position, isGoalkeeper: position === 'GK', ovr, potential: data.potential,
-      preferredFoot: footSeed % 2 === 0 ? 'LEFT' : 'RIGHT',
-      preferredFootRating: footSeed % 5 + 1,
-      attributes: data.attributes,
-      traits: traitsForPlayer(position, data.attributes),
-      hidden: data.hidden,
-      avatar: Object.fromEntries(Object.entries(AVATAR_PARTS).map(([k, n]) => [k, rng(n)])),
-    };
+    return makePlayer(rng, position, ovr, makeName(rng, used));
   }));
+}
+
+// A teenager with little ability today and a lot of room to grow
+function generateYouth(position, rng = (n) => crypto.randomInt(n)) {
+  const { age, ovr, growth, maxPotential, countries } = config.youth;
+  const now = between(rng, ovr[0], ovr[1]);
+  return {
+    ...makePlayer(rng, position, now, makeName(rng, new Set())),
+    potential: Math.min(maxPotential, now + between(rng, growth[0], growth[1])),
+    age: between(rng, age[0], age[1]), countryCode: pick(rng, countries),
+  };
 }
 
 function generatePlayerData(position, ovr, rng = (n) => crypto.randomInt(n)) {
@@ -96,4 +110,4 @@ function generateStaff(rng = (n) => crypto.randomInt(n)) {
     { role, tier: 1, name: makeName(rng, used), salaryCr: min + rng((max - min) / 1000 + 1) * 1000 }));
 }
 
-module.exports = { generateSquad, generateStaff, generatePlayerData };
+module.exports = { generateSquad, generateYouth, generateStaff, generatePlayerData };

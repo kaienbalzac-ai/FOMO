@@ -16,6 +16,7 @@ const { HttpError } = require('./db');
 const { dailyDrift } = require('../../engine/morale');
 const { leagueTable } = require('./runner');
 const { groupTables } = require('./ulc');
+const { playerHistory } = require('./stats');
 const { renewalDiscount } = require('./squad');
 const { talentTotals } = require('./talents');
 
@@ -191,13 +192,14 @@ async function playerProfile(db, userId, playerId, now) {
     `SELECT award_name AS name, category, season_label AS season, awarded_at_utc AS "awardedAt"
        FROM player_awards WHERE player_id=$1 ORDER BY awarded_at_utc DESC LIMIT 20`, [player.id]);
   const form = await rows(db,
-    `SELECT f.id, f.competition, f.kickoff_utc AS "kickoffUtc",
+    `SELECT f.id, f.competition, f.kickoff_utc AS "kickoffUtc", played.rating::float AS rating, played.goals, played.assists,
             CASE WHEN f.home_club_id=$2 THEN a.name ELSE h.name END AS opponent,
             CASE WHEN f.home_club_id=$2 THEN m.home_goals ELSE m.away_goals END AS "goalsFor",
             CASE WHEN f.home_club_id=$2 THEN m.away_goals ELSE m.home_goals END AS "goalsAgainst"
        FROM match_lineups lineup
        JOIN fixtures f ON f.id=lineup.fixture_id
        JOIN matches m ON m.fixture_id=f.id
+       JOIN player_match_stats played ON played.fixture_id=f.id AND played.player_id=lineup.player_id
        JOIN clubs h ON h.id=f.home_club_id JOIN clubs a ON a.id=f.away_club_id
       WHERE lineup.player_id=$1 AND lineup.club_id=$2 AND f.status='FINISHED' AND m.finished_at_utc IS NOT NULL
         AND f.competition<>'FRIENDLY'
@@ -232,11 +234,13 @@ async function playerProfile(db, userId, playerId, now) {
       strength: Math.min(100, Number(teammate.appearances) * 8 + Math.floor(Number(teammate.minutesTogether) / 10)),
     })),
     awards,
+    history: await playerHistory(db, player.id, now),
     recentForm: form.map((match) => {
       const goalsFor = Number(match.goalsFor);
       const goalsAgainst = Number(match.goalsAgainst);
       return {
         ...match,
+        rating: match.rating === null ? null : Number(match.rating),
         goalsFor,
         goalsAgainst,
         result: goalsFor > goalsAgainst ? 'WIN' : goalsFor < goalsAgainst ? 'LOSS' : 'DRAW',

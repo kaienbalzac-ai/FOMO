@@ -99,13 +99,13 @@ function AgentFeed({ players, onPick }) {
 }
 
 const PAGE = 20;
-const SOURCES = [['ALL', 'All'], ['FREE_AGENT', 'Free agents'], ['TRANSFER_LIST', 'Transfer list']];
+const SOURCES = [['ALL', 'All'], ['FREE_AGENT', 'Free'], ['TRANSFER_LIST', 'Transfer'], ['YOUNG', 'Young']];
 
 // What kind of player you need first, then who is on the market
 function Market({ players, source, position, onSource, onPosition, onPick, onBack }) {
   const [role, setRole] = useState('ALL');
   const [shown, setShown] = useState(PAGE);
-  const list = (players.data?.players ?? []).filter((p) => (!position || p.position === position) && (source === 'ALL' || p.listingType === source));
+  const list = (players.data?.players ?? []).filter((p) => (!position || p.position === position) && (source === 'YOUNG' ? p.age <= YOUNG : source === 'ALL' || p.listingType === source));
   const counts = roleCounts(list);
   const found = inRole(list, role);
   const choose = (change) => (value) => { setShown(PAGE); change(value); };
@@ -276,13 +276,13 @@ function ReportProfile({ report, onClose, onAction, busy }) {
   );
 }
 
-export default function Recruitment({ position: wanted = null }) {
+export default function Recruitment({ position: wanted = null, section: opened = 'menu' }) {
   const { api, notify } = useApp();
   const data = useLoad('/recruitment', 30000);
-  const [section, setSection] = useState(wanted ? 'players' : 'menu');
+  const [section, setSection] = useState(wanted ? 'players' : opened);
   const [position, setPosition] = useState(wanted);
   const [playerType, setPlayerType] = useState('ALL');
-  const players = useLoad(`/recruitment/players?type=${playerType}${position ? `&position=${position}` : ''}`);
+  const players = useLoad(`/recruitment/players?type=${playerType === 'YOUNG' ? 'ALL' : playerType}${position ? `&position=${position}` : ''}`);
   const market = useLoad('/recruitment/players?type=TRANSFER_LIST'); // for the agents
   const pick = (player) => setSelectedPlayer({ ...player, staff: data.data?.staff ?? [], seesFairValue: !!market.data?.seesFairValue });
   const reports = useLoad('/recruitment/reports');
