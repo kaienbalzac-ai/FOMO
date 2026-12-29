@@ -82,6 +82,12 @@ Set `ADMIN_API_URL` to use a different API address, or `ADMIN_PORT` to change th
 port. Sign in with an existing account; only accounts with the `ADMIN` role can enter.
 Bootstrap the first Admin using the SQL command above.
 
+## Test powers for your own account
+
+Register in the game, then in the server's terminal: `bash scripts/power.sh USERNAME`. The account becomes an admin with
+1,000,000,000 CR, 10,000 diamonds, 1,000 assistant matches, level 200, every look and every pass; building work finishes
+and players are rested. Run it again to refill. It cannot be reached from the web.
+
 ## Daily cup news on Discord
 
 Set `DISCORD_WEBHOOK_URL` to a channel's webhook address (Discord: channel settings, Integrations, Webhooks). The top
