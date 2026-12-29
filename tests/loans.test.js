@@ -93,7 +93,7 @@ test('loans out: he starts for a bot, plays there, and comes home better', async
   await q('UPDATE players SET ovr=52 WHERE id=$1', [lent.id]);
   lent.ovr = 52;
   await q('UPDATE players SET potential=95 WHERE id=$1', [lent.id]);
-  const weak = await q("SELECT id FROM players WHERE club_id=$1 AND position='AM' LIMIT 1", [user.clubId]);
+  const weak = await q("SELECT id FROM players WHERE club_id=$1 AND position='AM' AND id<>$2 LIMIT 1", [user.clubId, borrowed.id]); // the borrowed man is refused for another reason
   assert.strictEqual((await call(user, 'POST', '/loans/out', { playerId: weak[0].id })).body.error, 'NO_LOAN_CLUB', 'bots have no place for this position');
   const { lendable } = (await call(user, 'GET', '/loans')).body;
   assert.ok(lendable.includes(lent.id) && !lendable.includes(weak[0].id));
