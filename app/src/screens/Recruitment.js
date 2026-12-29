@@ -209,7 +209,7 @@ function PlayerProfile({ player, listingType, onClose, onScout, onContract }) {
                     {player.staff?.length ? (
                       <>
                         <Pressable accessibilityRole="button" onPress={() => setStaffPicker(!staffPicker)} style={s.dropdown}>
-                          <T>{player.staff.find((member) => member.id === staffId)?.name ?? 'Choose scout'}⌄</T>
+                          <T>{player.staff.find((member) => member.id === staffId)?.name ?? 'Choose scout'}  ⌄</T>
                         </Pressable>
                         {staffPicker ? player.staff.map((member) => (
                           <PickerOption key={member.id} label={`${member.name} · Tier ${member.tier}`} selected={staffId === member.id}

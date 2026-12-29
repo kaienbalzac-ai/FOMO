@@ -432,13 +432,16 @@ test('opposition marking changes defensive movement and corner roles survive a s
   const markedDefender = markedMatch.snapshot().players.find((player) => player.id === defender.id);
   assert.ok(Math.hypot(baselineDefender.x - markedDefender.x, baselineDefender.y - markedDefender.y) > 1);
 
-  const cornerSetup = setup(8803);
-  const outgoing = cornerSetup.home.starters.find((player) => player.position === 'ST');
-  const incoming = cornerSetup.home.bench.find((player) => player.position !== 'GK');
-  const cornerMatch = createMatch(cornerSetup);
-  cornerMatch.submit('home', { type: 'SUB', out: outgoing.id, in: incoming.id });
-  const result = cornerMatch.run();
-  const corner = result.events.find((event) => event.type === 'CORNER_TAKEN');
+  let cornerSetup, result, corner;
+  for (let seed = 8803; seed < 8823 && !corner; seed++) { // not every match has one
+    cornerSetup = setup(seed);
+    const outgoing = cornerSetup.home.starters.find((player) => player.position === 'ST');
+    const incoming = cornerSetup.home.bench.find((player) => player.position !== 'GK');
+    const cornerMatch = createMatch(cornerSetup);
+    cornerMatch.submit('home', { type: 'SUB', out: outgoing.id, in: incoming.id });
+    result = cornerMatch.run();
+    corner = result.events.find((event) => event.type === 'CORNER_TAKEN');
+  }
   assert.ok(corner);
   assert.strictEqual(corner.detail.targetArchetype, 'AERIAL_THREAT');
   assert.strictEqual(corner.detail.assignedAttackers, 4);

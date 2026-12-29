@@ -5,6 +5,12 @@ cd "$(dirname "$0")/.."
 # Codespaces calls this on every visit; the first one still running keeps the lock
 exec 9>/tmp/fomo-preview.lock
 flock -n 9 || { echo "The game is already starting or running. Open port 3000 from the Ports tab."; exit 0; }
+if [ -n "${CODESPACE_NAME:-}" ] && [ -z "${FOMO_UPDATED:-}" ]; then
+  echo "Looking for a newer version…"
+  # Local changes are kept. If this fails (offline, or a clash) the version already here starts instead.
+  timeout 60 git pull --autostash --ff-only 9>&- || echo "Could not update. Starting the version that is here."
+  FOMO_UPDATED=1 exec bash scripts/preview.sh
+fi
 B=$(ls -d /usr/lib/postgresql/*/bin | sort -V | tail -1)
 D=$HOME/.fomo-pg
 [ -d "$D/data" ] || { mkdir -p "$D"; "$B/initdb" -D "$D/data" -A trust -U postgres >/dev/null; }

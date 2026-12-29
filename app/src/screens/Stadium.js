@@ -8,7 +8,8 @@ import { Button, Card, Muted, Row, Screen, T, Title, Waiting } from '../ui';
 const SIDE_NAME = { NORTH: 'North', SOUTH: 'South', EAST: 'East', WEST: 'West' };
 const EFFECT_NAME = { MORALE: 'Morale', FAN_GAIN: 'Fan gain', TV_REVENUE: 'TV revenue', SPONSOR: 'Sponsor' };
 
-function StandCard({ stand, now, busy, cr, onUpgrade }) {
+function StandCard({ stand, now, busy, cr, wageCr, onUpgrade }) {
+  const [asking, setAsking] = useState(false);
   const perkText = stand.perk.map(({ effect, percent }) => `${EFFECT_NAME[effect] ?? effect} +${percent}%`).join(' · ');
   const construction = stand.construction;
   const left = construction ? new Date(construction.finishUtc) - now : 0;
@@ -42,8 +43,15 @@ function StandCard({ stand, now, busy, cr, onUpgrade }) {
           {upgrade.discountPercent > 0 ? (
             <Muted>{num(upgrade.baseCostCr)} CR · {upgrade.discountPercent}% talent discount</Muted>
           ) : null}
-          <Button label={busy ? 'UPGRADING…' : `UPGRADE · ${num(upgrade.costCr)} CR`}
-            onPress={() => onUpgrade(stand.side)} disabled={busy || cr < upgrade.costCr}
+          {asking ? (
+            <>
+              <T style={{ fontWeight: '600' }}>Spend {num(upgrade.costCr)} CR? You will have {num(cr - upgrade.costCr)} CR left.</T>
+              {wageCr && cr - upgrade.costCr < wageCr ? <T style={{ color: '#FACC15', fontSize: 13 }}>Careful: a week of player wages costs {num(wageCr)} CR.</T> : null}
+              <Button label="CANCEL" kind="quiet" disabled={busy} onPress={() => setAsking(false)} />
+            </>
+          ) : null}
+          <Button label={busy ? 'UPGRADING…' : asking ? 'YES, UPGRADE' : `UPGRADE · ${num(upgrade.costCr)} CR`}
+            onPress={() => { setAsking(!asking); if (asking) onUpgrade(stand.side); }} disabled={busy || cr < upgrade.costCr}
             reason={cr < upgrade.costCr ? 'Not enough CR.' : null} />
         </>
       ) : <Muted>Maximum level reached.</Muted>}
@@ -54,6 +62,7 @@ function StandCard({ stand, now, busy, cr, onUpgrade }) {
 export default function Stadium() {
   const { api, notify } = useApp();
   const stadium = useLoad('/stadium', 15000);
+  const finance = useLoad('/finance');
   const now = useNow();
   const [busy, setBusy] = useState(false);
   const key = useRef(null);
@@ -104,7 +113,7 @@ export default function Stadium() {
       </Card>
       <Title>Stands</Title>
       {stands.map((stand) => (
-        <StandCard key={stand.side} stand={stand} now={now} busy={busy} cr={cr} onUpgrade={upgrade} />
+        <StandCard key={stand.side} stand={stand} now={now} busy={busy} cr={cr} wageCr={finance.data ? finance.data.dailyWageCr * 7 : 0} onUpgrade={upgrade} />
       ))}
     </Screen>
   );

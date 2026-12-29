@@ -8,6 +8,7 @@ import { C } from '../theme';
 import CountryPicker from './CountryPicker';
 import ClubSong from './ClubSong';
 import Face from './Face';
+import { VERSION } from './Loading';
 import { Button, Card, Field, Muted, Row, Screen, T, Waiting } from '../ui';
 
 export default function Settings() {
@@ -122,6 +123,7 @@ export default function Settings() {
           setCountryCode(country.code);
           setCountryPicker(false);
         }} />
+      {VERSION ? <Muted style={{ textAlign: 'center' }}>Version {VERSION}</Muted> : null}
     </Screen>
   );
 }

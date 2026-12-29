@@ -1498,7 +1498,7 @@
         "KEEP_SIMPLE": { "tackleRange": 1, "tackle": 1, "foul": 1, "fatigue": 0.95, "shot": 0.7, "dribble": 0.95, "forward": -0.15, "passing": 0.05 }
       }
     },
-    "engineVersion": "0.14.0",
+    "engineVersion": "0.15.0",
     "tuning": {
       "abilityWeight": 0.7,
       "mentalities": {
@@ -1607,7 +1607,9 @@
       },
       "crowding": { "beyond": 60, "radius": 12, "loss": 0.045 },
       "tweakCooldownSeconds": 60,
-      "shotRate": 0.36,
+      "shotRate": 0.41,
+      "shotByPosition": { "ST": 0.5, "W": 1.35, "AM": 1.4, "CM": 2, "DM": 1.6, "FB": 1.6 },
+      "strikerSupport": 3,
       "cornerRate": 0.22,
       "cornerHeaderChance": 0.35,
       "foulRate": 0.2,

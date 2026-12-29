@@ -886,8 +886,11 @@ function createMatch(setup) {
     const eager = individual.includes('SHOOT_MORE') ? m.adherence : 0;
     const shotRange = 30 + 3 * eager + (shootOnSight ? 9 * m.adherence : 0) - (workIntoBox ? 11 * m.adherence : 0);
     const shotBias = shootOnSight ? 1 + 0.3 * m.adherence : workIntoBox ? 1 - 0.42 * m.adherence : 1;
+    // Goals come from the whole team: a striker looks for a better-placed friend, but not when he is up there alone
+    const support = teams[side].pitch.filter((q) => q !== p && q.position !== 'GK' && Math.hypot(gx - q.x, q.y - 34) < 30).length;
+    const share = (p.slotPositionIp ?? p.position) === 'ST' && support < TUNE.strikerSupport ? 1 : TUNE.shotByPosition[p.slotPositionIp ?? p.position] ?? 1;
     if (!closing && p.position !== 'GK' && range < shotRange
-      && rng.chance(TUNE.shotRate * m.attack * shotBias * (1 + 0.12 * eager) * orderOf(p).shot * (1 - range / 36))) return shoot(p, 'OPEN');
+      && rng.chance(TUNE.shotRate * share * m.attack * shotBias * (1 + 0.12 * eager) * orderOf(p).shot * (1 - range / 36))) return shoot(p, 'OPEN');
     const passChance = (range < 20 ? 0.45 : 0.7) + (traits.has('DICTATES_TEMPO') ? 0.04 : 0);
     if (rng.chance(passChance * (dribbleMore ? 1 - 0.35 * m.adherence : 1))) passBall(p);
     return undefined;

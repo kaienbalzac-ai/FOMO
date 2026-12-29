@@ -135,7 +135,7 @@ test('runner snapshots dual-phase shapes, player roles, staff ratings and instru
   assert.deepStrictEqual(setup.tactics.captainPriority, captainPriority);
   assert.strictEqual(setup.starters.find((player) => player.id === winger.id).oop.position, oopWinger.slotPosition);
   assert.ok(['LEFT', 'RIGHT'].includes(setup.starters.find((player) => player.id === winger.id).preferredFoot));
-  assert.strictEqual(config.match.engineVersion, '0.14.0');
+  assert.strictEqual(config.match.engineVersion, '0.15.0');
 });
 
 test('nothing runs before kickoff', async () => {

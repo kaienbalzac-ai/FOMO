@@ -4,6 +4,10 @@ import { TIPS } from '../manual';
 import { C } from '../theme';
 import { Muted, T } from '../ui';
 
+// Written into the web page when it is built; phone builds have none
+const written = globalThis.document?.querySelector?.('meta[name="version"]')?.content;
+export const VERSION = written && written !== 'FOMO_VERSION' ? written : null;
+
 const STEP = 40;
 
 // Shown while the game opens. The web page draws the same picture before this code has even arrived.
@@ -26,6 +30,7 @@ export default function Loading({ ms }) {
           <T style={[s.ball, { left: `${f * 100}%`, transform: [{ rotate: `${f * 720}deg` }] }]}>⚽</T>
         </View>
         <Muted style={{ textAlign: 'center' }}>{tip}</Muted>
+        {VERSION ? <Muted style={{ fontSize: 11 }}>Version {VERSION}</Muted> : null}
       </View>
     </View>
   );

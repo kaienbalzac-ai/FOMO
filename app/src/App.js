@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { BackHandler, Pressable, StatusBar, StyleSheet, View } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { request } from './api';
-import { AppContext } from './context';
+import { AppContext, forgetSeen } from './context';
 import { DEFAULTS, placeById, readShortcuts } from './shortcuts';
 import { loadChoice, loadToken, saveChoice, saveToken } from './storage';
 import { C } from './theme';
@@ -68,6 +68,7 @@ export default function App() {
   const setShortcuts = useCallback((next) => { keepShortcuts(next); saveChoice(SHORTCUTS_KEY, JSON.stringify(next)); }, []);
 
   const signIn = useCallback(async (value) => {
+    forgetSeen();
     await saveToken(value);
     setToken(value);
     setRoute({ name: value ? 'home' : 'login' });
@@ -158,9 +159,7 @@ export default function App() {
                 <T style={s.backArrow}>{fromMatches ? '‹ Matches' : '‹ Club Hub'}</T>
               </Pressable>
               <T style={s.headerTitle}>
-                {route.name === 'squad' && route.from === 'home'
-                  ? 'Club Hub'
-                  : route.name === 'squad' && route.tab === 'tactics' ? 'Formation' : SCREEN_TITLES[route.name] ?? ''}
+                {route.name === 'squad' && route.tab === 'tactics' ? 'Formation' : SCREEN_TITLES[route.name] ?? ''}
               </T>
             </View>
           ) : null}
