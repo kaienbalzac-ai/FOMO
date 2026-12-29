@@ -56,7 +56,7 @@ test('one line or one named player gets his own job', () => {
 
 test('in a match: orders are followed, legal, and the match replays exactly', () => {
   let followed = 0;
-  for (let i = 0; i < 6; i++) {
+  for (let i = 0; i < 30; i++) {
     const setup = makeSetup(`assistant-${i}`);
     const orders = readOrders('Kalau kalah, serang habis-habisan\nKalau menang, bertahan\nLepas minit 60, tukar pemain penat\nlepas minit 30, guna 4-4-2\nmidfield press\nlepas minit 50, keluarkan Bravo dan bertahan', [{ id: setup.home.starters[9].id, name: 'Bravo Tester' }]).rules;
     assert.equal(orders.length, 6);

@@ -58,7 +58,9 @@ function createAssistant(rules, side) {
         } else if (started && !(action.type === 'STRATEGY' && s.strategy === action.value) && !(action.type === 'FORMATION' && s.shape === action.value)) commands.push({ ...action, by: 'AI' });
       }
     });
-    return commands;
+    // Nobody gets a job in the moment he goes off, and nobody goes off twice
+    const off = new Map(commands.filter((c) => c.type === 'SUB').reverse().map((c) => [c.out, c]));
+    return commands.filter((c) => (c.type === 'SUB' ? off.get(c.out) === c : c.type !== 'PLAYER_ORDER' || !off.has(c.player)));
   };
 }
 const assistantsOf = (setup) => ['home', 'away'].filter((side) => setup[side].orders?.length).map((side) => ({ side, ask: createAssistant(setup[side].orders, side) }));
