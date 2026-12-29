@@ -3,6 +3,7 @@
 const crypto = require('node:crypto');
 const { config } = require('../../shared/rules');
 const { createMatch } = require('../../engine/match');
+const { assistantsOf } = require('../../engine/assistant');
 const { transaction } = require('../src/db');
 const { authenticate } = require('../src/auth');
 const { drawCupRound } = require('../src/schedule');
@@ -10,6 +11,10 @@ const { advanceUlc } = require('../src/ulc');
 const { rollover } = require('../src/season');
 const { botTrades } = require('../src/transfers');
 const { payWages } = require('../src/wages');
+const { dailyTalks } = require('../src/talks');
+const { runCups, advanceCup, cupIdOf } = require('../src/cups');
+const { drawWorldCup } = require('../src/worldCup');
+const { announce } = require('../src/discord');
 const { recoverEnergy } = require('../src/energy');
 const runner = require('../src/runner');
 const { clubSongs } = require('../src/songs');
@@ -31,7 +36,7 @@ function createLive({ pool, lobbySeconds = config.live.lobbySeconds, introSecond
 
   function host(fixture, setup, startedAt) {
     const m = {
-      fixture, setup, startedAt, engine: createMatch(setup, { view: true }), seen: 0, public: [], viewers: new Map(),
+      fixture, setup, startedAt, engine: createMatch(setup, { view: true }), helpers: assistantsOf(setup), seen: 0, public: [], viewers: new Map(),
       frame: null, dataHub: null, sent: { STRATEGY: { home: 0, away: 0 } }, commands: { home: 0, away: 0 },
       ready: { home: false, away: false }, bots: { home: true, away: true }, lobbyEnds: null,
       score: { home: 0, away: 0 }, done: false, saving: null, known: 0,
@@ -106,6 +111,7 @@ function createLive({ pool, lobbySeconds = config.live.lobbySeconds, introSecond
     while (!m.done && tick < target) {
       m.done = !m.engine.step();
       tick += 1;
+      if (!m.done) for (const h of m.helpers) for (const c of h.ask(m.engine, tick)) logInput(m, h.side, m.engine.submit(h.side, c));
       // publish at the frame rate, and at once around new events so VAR holds apply
       const added = m.engine.eventsFrom(m.known).length;
       m.known += added;
@@ -126,7 +132,7 @@ function createLive({ pool, lobbySeconds = config.live.lobbySeconds, introSecond
       });
       if (saved) {
         const rewards = (await pool.query(
-          `SELECT c.id AS club_id, r.match_cr, r.ticket_cr, r.prize_cr, r.jersey_cr, r.sponsor_cr, r.fans_gained, r.xp, r.attendance
+          `SELECT c.id AS club_id, r.match_cr, r.ticket_cr, r.prize_cr, r.jersey_cr, r.sponsor_cr, r.tv_cr, r.fans_gained, r.xp, r.attendance
              FROM match_rewards r JOIN clubs c ON c.id=r.club_id WHERE r.fixture_id=$1`, [id])).rows;
         for (const [conn, side] of m.viewers) {
           const clubId = side === 'home' ? m.fixture.home_club_id : side === 'away' ? m.fixture.away_club_id : null;
@@ -135,6 +141,7 @@ function createLive({ pool, lobbySeconds = config.live.lobbySeconds, introSecond
         }
         if (m.fixture.competition === 'LOC_CUP') await drawCupRound(pool, m.fixture.season_id, m.fixture.continent);
         if (m.fixture.competition === 'ULC') await advanceUlc(pool, m.fixture.season_id);
+        if (m.fixture.cup_stage) await advanceCup(pool, await cupIdOf(pool, id), now());
       }
       matches.delete(id);
     } catch (err) {
@@ -160,7 +167,7 @@ function createLive({ pool, lobbySeconds = config.live.lobbySeconds, introSecond
         const next = await transaction(pool, async (db) => {
           fixture = await runner.claimFixture(db, now(), skip());
           if (!fixture) return null;
-          const people = (await db.query('SELECT id FROM clubs WHERE id IN ($1,$2) AND user_id IS NOT NULL', [fixture.home_club_id, fixture.away_club_id])).rows.map((r) => r.id);
+          const people = (await db.query('SELECT id FROM clubs WHERE id IN ($1,$2) AND COALESCE(user_id, coach_user_id) IS NOT NULL', [fixture.home_club_id, fixture.away_club_id])).rows.map((r) => r.id);
           // A match between two bots needs no time to get ready
           const wait = people.length ? lobbySeconds : 0, intro = people.length && lobbySeconds ? introSeconds : 0;
           const lobbyEnds = new Date(now().getTime() + wait * 1000), startedAt = new Date(lobbyEnds.getTime() + intro * 1000);
@@ -202,7 +209,8 @@ function createLive({ pool, lobbySeconds = config.live.lobbySeconds, introSecond
       const m = host(fixture, saved.setup, saved.started_at_utc);
       const inputs = (await pool.query('SELECT tick, command FROM match_inputs WHERE fixture_id=$1 ORDER BY seq', [id])).rows;
       for (const { tick, command: { side, ...command } } of inputs) {
-        while (m.engine.snapshot().tick < tick) m.engine.step();
+        // The assistant watches again, so it knows what it has already said; its orders are in the log
+        while (m.engine.snapshot().tick < tick) { m.engine.step(); for (const h of m.helpers) h.ask(m.engine, m.engine.snapshot().tick); }
         m.engine.submit(side, command);
         m.commands[side] += 1;
       }
@@ -225,14 +233,16 @@ function createLive({ pool, lobbySeconds = config.live.lobbySeconds, introSecond
 
   // --- viewers -------------------------------------------------------------
   async function sideOf(m, userId) {
-    const club = (await pool.query('SELECT id FROM clubs WHERE user_id=$1', [userId])).rows[0];
-    if (club?.id === m.fixture.home_club_id) return 'home';
-    return club?.id === m.fixture.away_club_id ? 'away' : null; // null = spectator
+    // Your club, or the nation you coach
+    const yours = (await pool.query('SELECT id FROM clubs WHERE user_id=$1 OR coach_user_id=$1', [userId])).rows.map((c) => c.id);
+    if (yours.includes(m.fixture.home_club_id)) return 'home';
+    return yours.includes(m.fixture.away_club_id) ? 'away' : null; // null = spectator
   }
 
   function command(m, side, cmd) {
     if (!side) return { type: 'ERROR', code: 'NOT_YOUR_MATCH' };
     if (m.done) return { type: 'ERROR', code: 'MATCH_OVER' };
+    if (m.setup.fixedFormation && (cmd?.type === 'FORMATION')) return { type: 'ERROR', code: 'FIXED_FORMATION' };
     if (m.commands[side] >= config.live.maxCommandsPerSide) return { type: 'ERROR', code: 'TOO_MANY_COMMANDS' };
     advance(m); // stamp the input with the current server tick
     let entry;
@@ -246,12 +256,16 @@ function createLive({ pool, lobbySeconds = config.live.lobbySeconds, introSecond
     }
     m.commands[side] += 1;
     if (lobbyOf(m)) { m.engine.settle(); for (const [conn, s] of m.viewers) if (s === side) conn.send({ type: 'SHAPE', fixtureId: String(m.fixture.id), shape: m.engine.shape(side) }); }
+    logInput(m, side, entry);
+    return { type: 'ACCEPTED', seq: entry.seq, tick: entry.tick };
+  }
+
+  function logInput(m, side, entry) {
     const clubId = side === 'home' ? m.fixture.home_club_id : m.fixture.away_club_id;
     pool.query(
       `INSERT INTO match_inputs(fixture_id, seq, tick, club_id, command) VALUES ($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING`,
       [m.fixture.id, entry.seq, entry.tick, clubId, JSON.stringify({ side, ...entry.command })])
       .catch((err) => log(`input log failed: ${err.message}`)); // written again at full time
-    return { type: 'ACCEPTED', seq: entry.seq, tick: entry.tick };
   }
 
   function onConnection(conn) {
@@ -329,7 +343,7 @@ function createLive({ pool, lobbySeconds = config.live.lobbySeconds, introSecond
     every(1000 / HZ, () => { pump(); });
     every(1000, async () => { await startDue(); });
     every(5000, async () => { await heartbeat(); await recover(); });
-    every(60000, async () => { await ensureCupDraws(); await rollover(pool, now()); await recoverEnergy(pool, now().toISOString().slice(0, 10)); await botTrades(pool, now()); await payWages(pool, now()); });
+    every(60000, async () => { await ensureCupDraws(); await rollover(pool, now()); await recoverEnergy(pool, now().toISOString().slice(0, 10)); await botTrades(pool, now()); await payWages(pool, now()); await dailyTalks(pool, now()); await drawWorldCup(pool, now()); await runCups(pool, now()); await announce(pool, { now: now(), log }); });
     every(30000, () => { for (const c of conns) c.ping(); });
   }
   function stop() {

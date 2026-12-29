@@ -4,6 +4,7 @@ import { useApp, useLoad } from '../context';
 import { short, when } from '../format';
 import { C } from '../theme';
 import { SavedReport } from './MatchReport';
+import WorldCup from './WorldCup';
 import WorldMatches from './WorldMatches';
 import { Button, Card, Empty, Muted, Row, Screen, T, Tabs, Title, Waiting } from '../ui';
 
@@ -40,7 +41,7 @@ function Table({ data }) {
   );
 }
 
-function Tie({ tie, showDivision, onOpenLive }) {
+export function Tie({ tie, showDivision, onOpenLive, from = 'competitions', tab = 'watch' }) {
   const [open, setOpen] = useState(false);
   const { go } = useApp();
   const name = (side) => `${side.name}${showDivision && side.division ? ` (${side.division.replace('DIV_', '').toLowerCase()})` : ''}`;
@@ -51,7 +52,7 @@ function Tie({ tie, showDivision, onOpenLive }) {
     if (tie.status === 'FINISHED') setOpen((value) => !value);
     else {
       if (onOpenLive) onOpenLive(tie.fixtureId);
-      else go('live', { fixtureId: tie.fixtureId, back: 'competitions', tab: 'watch' });
+      else go('live', { fixtureId: tie.fixtureId, back: from, tab });
     }
   };
   return (
@@ -66,7 +67,7 @@ function Tie({ tie, showDivision, onOpenLive }) {
             <Muted style={tie.status === 'LIVE' && { color: C.redSoft }}>{state}</Muted>
           </View>
         </Row>
-        {open ? <Button label="WATCH FULL MATCH" kind="quiet" onPress={() => go('replay', { fixtureId: tie.fixtureId, back: 'competitions', tab: 'watch' })} /> : null}
+        {open ? <Button label="WATCH FULL MATCH" kind="quiet" onPress={() => go('replay', { fixtureId: tie.fixtureId, back: from, tab })} /> : null}
       </Card>
     </Pressable>
   );
@@ -190,8 +191,8 @@ export default function Competitions({ initial = 'league' }) {
   return (
     <Screen>
       <Title>Competitions</Title>
-      <Tabs value={tab} onChange={setTab} items={[['league', 'DIVISION'], ['cup', 'LOC'], ['ulc', 'ULC'], ['watch', 'WATCH']]} />
-      {tab === 'watch' ? <WorldMatches /> : <Panel key={tab} tab={tab} />}
+      <Tabs value={tab} onChange={setTab} items={[['league', 'DIVISION'], ['cup', 'LOC'], ['ulc', 'ULC'], ['world', 'WORLD'], ['watch', 'WATCH']]} />
+      {tab === 'watch' ? <WorldMatches /> : tab === 'world' ? <WorldCup /> : <Panel key={tab} tab={tab} />}
     </Screen>
   );
 }

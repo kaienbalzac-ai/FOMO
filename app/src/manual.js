@@ -35,6 +35,8 @@ export const MANUAL = [
     'Your academy finds three young players from your country each season. Look under Academy in the market.',
     'Every country is equally strong. Only names and flags are different.',
     'Fans give a player a title for playing well or winning awards, such as Rising Star or The Prodigy. He can lose it too.',
+    'Players talk to you: for a raise, a new contract, more matches, or because another club wants them. Every talk has a deadline.',
+    'Saying nothing is the worst answer. Keep your promises: a broken one hurts twice.',
     'Choose shirt numbers in the Dressing Room, or tap AUTO.',
     'Training lifts a player until he reaches his potential.',
   ] },
@@ -47,6 +49,25 @@ export const MANUAL = [
     'Agents bring players at a special price for one day.',
     'You can borrow up to three players until the season ends, or lend yours out to play.',
   ] },
+  { icon: '🏆', title: 'Daily Cup and World Cup', lines: [
+    'There is a new cup every day for 16 clubs. Join for free before entry closes. The champion is known the same day.',
+    'Each day has its own rule: a normal knockout, a youth cup, one shape for all, or only penalties.',
+    'The first three win CR and diamonds. The top four are invited to Sunday’s Invitational.',
+    'The World Cup is played in April, August and December with 32 countries.',
+    'Countries call up the best players from every club. The best-known manager of a country is its coach.',
+  ] },
+  { icon: '🤖', title: 'Your assistant', lines: [
+    'Write orders in Malay or English, for example: Kalau kalah lepas minit 70, serang.',
+    'The game shows you how it understood each order. If it did not, write it another way.',
+    'He follows them in every match, also when you are away. You can still give your own orders.',
+    'Name a line (striker, winger, midfield, bek) or one of your players to give him his own job, or to take him off.',
+    'You start with 10 matches. After that, more matches cost diamonds.',
+  ] },
+  { icon: '💎', title: 'Diamonds', lines: [
+    'You get diamonds for your daily reward and for finishing high in cups.',
+    'They buy stadium looks and assistant matches. They never make your players better.',
+    'You cannot buy them with money yet.',
+  ] },
   { icon: '¤', title: 'Money and the board', lines: [
     'CR comes from matches, tickets, sponsors, missions and your daily reward.',
     'Wages build up every day and are paid once a week. If you cannot pay, your players lose morale.',
@@ -55,6 +76,7 @@ export const MANUAL = [
     'Your reputation goes from 0 to 100. A better stadium, a higher division and good results raise it.',
     'More reputation means more fans, fuller stands, more jersey sales and better sponsors.',
     'A big stadium with a small reputation stays half empty. Grow both together.',
+    'Sponsor contracts last one season. Sign new ones when the next season starts and get the bonus again.',
     'Sponsors pay after every league, LOC and ULC match. Friendlies pay no CR.',
   ] },
   { icon: '◆', title: 'Leagues and cups', lines: [

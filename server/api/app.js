@@ -20,7 +20,11 @@ const sponsorship = require('../src/sponsorship');
 const friendlies = require('../src/friendlies');
 const { reputationView } = require('../src/reputation');
 const { rivalsView } = require('../src/rivals');
-const { chooseSkin } = require('../src/skins');
+const talks = require('../src/talks');
+const cups = require('../src/cups');
+const { worldCupView } = require('../src/worldCup');
+const assistant = require('../src/assistant');
+const { buySkin, wardrobe, PASSES, chooseSkin } = require('../src/skins');
 const views = require('../src/views');
 const numbers = require('../src/numbers');
 const watch = require('../src/watch');
@@ -120,6 +124,8 @@ function createApp({ pool, now = () => new Date(), discordSecret = process.env.D
     if (role) {
       return { status: 200, body: await admin.setUserRole(pool, me.userId, role[1], parse(raw).role, at) };
     }
+    const pass = /^(POST|DELETE) \/admin\/users\/([0-9a-f-]{36})\/passes\/([A-Z]{1,8})$/i.exec(path);
+    if (pass) return { status: 200, body: await admin.setPass(pool, me.userId, pass[2], pass[3], pass[1] === 'POST', at) };
     const funds = /^POST \/admin\/users\/([0-9a-f-]{36})\/funds$/i.exec(path);
     if (funds) {
       const body = parse(raw);
@@ -156,6 +162,18 @@ function createApp({ pool, now = () => new Date(), discordSecret = process.env.D
     if (path === 'GET /stadium') {
       return { status: 200, body: await stadium.getStadium(pool, me.userId, at) };
     }
+    if (path === 'GET /cups') return { status: 200, body: await cups.cupsView(pool, me.userId, at) };
+    if (path === 'POST /cups/join') return { status: 200, body: await cups.join(pool, me.userId, at) };
+    if (path === 'POST /cups/leave') return { status: 200, body: await cups.join(pool, me.userId, at, false) };
+    if (path === 'GET /world-cup') return { status: 200, body: await worldCupView(pool, me.userId, at) };
+    if (path === 'GET /shop/looks') return { status: 200, body: await wardrobe(pool, me.userId) };
+    if (path === 'POST /shop/looks') return { status: 200, body: await buySkin(pool, me.userId, parse(raw), at) };
+    if (path === 'GET /assistant') return { status: 200, body: await assistant.assistantView(pool, me.userId) };
+    if (path === 'PUT /assistant') return { status: 200, body: await assistant.saveOrders(pool, me.userId, parse(raw)) };
+    if (path === 'POST /assistant/matches') return { status: 200, body: await assistant.buyMatches(pool, me.userId, at) };
+    if (path === 'GET /talks') return { status: 200, body: await talks.talksView(pool, me.userId, at) };
+    const talk = /^POST \/talks\/(\d{1,18})$/.exec(path);
+    if (talk) return talks.answer(pool, me.userId, talk[1], parse(raw), at);
     if (path === 'GET /club/reputation') return { status: 200, body: await reputationView(pool, me.userId) };
     if (path === 'GET /club/rivals') return { status: 200, body: await rivalsView(pool, me.userId) };
     if (path === 'PUT /stadium/skin') return { status: 200, body: await chooseSkin(pool, me.userId, parse(raw)) };
@@ -196,9 +214,9 @@ function createApp({ pool, now = () => new Date(), discordSecret = process.env.D
     if (path === 'GET /fixtures') {
       const { rows } = await pool.query(
         `SELECT f.id, f.competition, f.matchday, f.kickoff_utc, f.status, h.name AS home, a.name AS away,
-                CASE WHEN h.user_id=$1 THEN 'home' ELSE 'away' END AS side
+                CASE WHEN $1 IN (h.user_id, h.coach_user_id) THEN 'home' ELSE 'away' END AS side
            FROM fixtures f JOIN clubs h ON h.id=f.home_club_id JOIN clubs a ON a.id=f.away_club_id
-          WHERE (h.user_id=$1 OR a.user_id=$1) AND f.status IN ('SCHEDULED','LIVE') ORDER BY f.kickoff_utc LIMIT 10`, [me.userId]);
+          WHERE ($1 IN (h.user_id, h.coach_user_id, a.user_id, a.coach_user_id)) AND f.status IN ('SCHEDULED','LIVE') ORDER BY f.kickoff_utc LIMIT 10`, [me.userId]);
       return { status: 200, body: { fixtures: rows } };
     }
     if (path === 'GET /squad') {

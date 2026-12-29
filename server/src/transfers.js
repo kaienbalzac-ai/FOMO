@@ -82,6 +82,32 @@ async function saleOffers(db, userId, playerId, now) {
   return { ...terms, offers: await offersFor(db, club, player, now) };
 }
 
+// Money, player and paperwork change hands. Call with both clubs locked.
+async function complete(db, { userId, club, player, offer, costCr, now }) {
+  const [paid] = await rows(db, 'UPDATE clubs SET club_balance_cash=club_balance_cash-$2 WHERE id=$1 RETURNING club_balance_cash', [offer.clubId, offer.feeCr]);
+  await db.query("INSERT INTO cr_ledger(club_id, amount, balance_after, reason) VALUES ($1,$2,$3,'BOT_TRANSFER_OUT')", [offer.clubId, -offer.feeCr, paid.club_balance_cash]);
+  await creditClub(db, userId, offer.feeCr, 'PLAYER_SALE');
+  await moveTo(db, player.id, club.id, offer.clubId);
+  await db.query('DELETE FROM recruitment_market WHERE player_id=$1', [player.id]);
+  // The buyer lets its weakest man in that position go, so bot squads keep their size
+  const [spare] = await rows(db,
+    `SELECT q.id FROM players q WHERE q.club_id=$1 AND q.position=$2 AND q.id<>$3 AND ${NOT_LOANED('q')} ORDER BY q.ovr, q.id LIMIT 1`, [offer.clubId, player.position, player.id]);
+  if (spare) {
+    await moveTo(db, spare.id, offer.clubId, null);
+    await db.query(`INSERT INTO recruitment_market(player_id, listing_type, asking_fee_cr) VALUES ($1,'FREE_AGENT',0)
+      ON CONFLICT (player_id) DO UPDATE SET listing_type='FREE_AGENT', asking_fee_cr=0`, [spare.id]);
+  }
+  await record(db, { player, from: club.id, to: offer.clubId, feeCr: offer.feeCr, kind: 'TRANSFER', costCr, jackpot: offer.jackpot, now });
+}
+
+// A sale agreed in a talk: the buyer must still be there, with the money
+async function sellTo(db, { userId, club, player, offer, now }) {
+  const [buyer] = await rows(db, 'SELECT user_id, club_balance_cash AS cash FROM clubs WHERE id=$1 FOR UPDATE', [offer.clubId]);
+  if (!buyer || buyer.user_id || Number(buyer.cash) < offer.feeCr) throw new HttpError(409, 'OFFER_GONE');
+  const { costCr } = await saleTerms(db, club.id, player, now);
+  await complete(db, { userId, club, player, offer, costCr, now });
+}
+
 function sell(pool, userId, playerId, body, now) {
   return transaction(pool, async (db) => {
     if (!UUID.test(body?.clubId ?? '')) throw new HttpError(400, 'BAD_OFFER');
@@ -92,20 +118,7 @@ function sell(pool, userId, playerId, body, now) {
     const { costCr } = await saleTerms(db, club.id, player, now);
     const offer = (await offersFor(db, club, player, now)).find((o) => o.clubId === body.clubId);
     if (!offer) throw new HttpError(409, 'OFFER_GONE');
-    const [paid] = await rows(db, 'UPDATE clubs SET club_balance_cash=club_balance_cash-$2 WHERE id=$1 RETURNING club_balance_cash', [offer.clubId, offer.feeCr]);
-    await db.query("INSERT INTO cr_ledger(club_id, amount, balance_after, reason) VALUES ($1,$2,$3,'BOT_TRANSFER_OUT')", [offer.clubId, -offer.feeCr, paid.club_balance_cash]);
-    await creditClub(db, userId, offer.feeCr, 'PLAYER_SALE');
-    await moveTo(db, player.id, club.id, offer.clubId);
-    await db.query('DELETE FROM recruitment_market WHERE player_id=$1', [player.id]);
-    // The buyer lets its weakest man in that position go, so bot squads keep their size
-    const [spare] = await rows(db,
-      `SELECT q.id FROM players q WHERE q.club_id=$1 AND q.position=$2 AND q.id<>$3 AND ${NOT_LOANED('q')} ORDER BY q.ovr, q.id LIMIT 1`, [offer.clubId, player.position, player.id]);
-    if (spare) {
-      await moveTo(db, spare.id, offer.clubId, null);
-      await db.query(`INSERT INTO recruitment_market(player_id, listing_type, asking_fee_cr) VALUES ($1,'FREE_AGENT',0)
-        ON CONFLICT (player_id) DO UPDATE SET listing_type='FREE_AGENT', asking_fee_cr=0`, [spare.id]);
-    }
-    await record(db, { player, from: club.id, to: offer.clubId, feeCr: offer.feeCr, kind: 'TRANSFER', costCr, jackpot: offer.jackpot, now });
+    await complete(db, { userId, club, player, offer, costCr, now });
     return { status: 200, body: { playerId: player.id, club: offer.club, feeCr: offer.feeCr, jackpot: offer.jackpot } };
   });
 }
@@ -160,4 +173,4 @@ async function news(db, userId) {
   })) };
 }
 
-module.exports = { record, saleOffers, sell, botTrades, news };
+module.exports = { chance, fairFee, saleTerms, sellTo, record, saleOffers, sell, botTrades, news };

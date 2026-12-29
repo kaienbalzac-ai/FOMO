@@ -62,19 +62,26 @@ function StandCard({ stand, now, busy, cr, wageCr, onUpgrade }) {
 }
 
 export default function Stadium() {
-  const { api, go, notify } = useApp();
+  const { api, go, notify, route } = useApp();
   const stadium = useLoad('/stadium', 15000);
   const finance = useLoad('/finance');
   const now = useNow();
   const [busy, setBusy] = useState(false);
   const key = useRef(null);
 
-  const [skin, setSkin] = useState(null); // the look being tried on
+  const [skin, setSkin] = useState(route.look ?? null); // the look being tried on
+  const [asking, setAsking] = useState(false);
   const [future, setFuture] = useState(false); // show it at the highest level
   const wear = async () => {
     setBusy(true);
     try { await api('/stadium/skin', { method: 'PUT', body: { skin } }); await stadium.reload(); notify('Your stadium has a new look.'); setSkin(null); } catch (e) { notify(errorText(e.code)); }
     setBusy(false);
+  };
+
+  const buy = async () => {
+    setBusy(true);
+    try { await api('/shop/looks', { body: { skin } }); await stadium.reload(); notify('It is yours, and your stadium wears it now.'); setSkin(null); } catch (e) { notify(errorText(e.code)); }
+    setBusy(false); setAsking(false);
   };
 
   const upgrade = async (side) => {
@@ -100,7 +107,7 @@ export default function Stadium() {
 
   if (!stadium.data) return <Screen><Title>Stadium</Title><Waiting {...stadium} /></Screen>;
   const { fans, cr, capacity, division, ticketing, stands } = stadium.data;
-  const shown = skin ?? stadium.data.skin;
+  const shown = skin ?? stadium.data.skin, look = stadium.data.skins.find((x) => x.id === shown), poor = !look.owned && stadium.data.diamonds < look.diamonds;
 
   return (
     <Screen>
@@ -111,14 +118,15 @@ export default function Stadium() {
       <MatchPitch frame={null} ground={{ levels: Object.fromEntries(stands.map((x) => [x.side, future ? 5 : x.level])), capacity, attendance: ticketing.expectedAttendance, skin: shown }} />
       <Row style={{ flexWrap: 'wrap', gap: 6 }}>
         {stadium.data.skins.map((x) => (
-          <Pressable key={x.id} accessibilityRole="button" accessibilityState={{ selected: x.id === shown }} onPress={() => setSkin(x.id)} style={{ minHeight: 44, flexGrow: 1, flexBasis: '30%', borderRadius: 10, borderWidth: 2, borderColor: x.id === shown ? C.lime : C.border, paddingHorizontal: 8, flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-            <View style={{ width: 14, height: 14, borderRadius: 7, backgroundColor: PALETTES[x.id].glow, borderWidth: 2, borderColor: PALETTES[x.id].best }} /><T style={{ fontSize: 12, fontWeight: '600' }}>{x.name}</T>
+          <Pressable key={x.id} accessibilityRole="button" accessibilityState={{ selected: x.id === shown }} onPress={() => { setSkin(x.id); setAsking(false); }} style={{ minHeight: 44, flexGrow: 1, flexBasis: '30%', borderRadius: 10, borderWidth: 2, borderColor: x.id === shown ? C.lime : C.border, paddingHorizontal: 8, flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+            <View style={{ width: 14, height: 14, borderRadius: 7, backgroundColor: PALETTES[x.id].glow, borderWidth: 2, borderColor: PALETTES[x.id].best }} /><View><T style={{ fontSize: 12, fontWeight: '600' }}>{x.name}</T>{x.owned ? null : <T style={{ fontSize: 11, color: '#67E8F9', fontWeight: '700' }}>💎 {x.diamonds}</T>}</View>
           </Pressable>
         ))}
       </Row>
       <Row>
         <View style={{ flex: 1 }}><Button label={future ? 'SHOW MY LEVEL' : 'SEE IT AT LEVEL 5'} kind="quiet" onPress={() => setFuture(!future)} /></View>
-        <View style={{ flex: 1 }}><Button label={shown === stadium.data.skin ? 'IN USE' : 'USE THIS LOOK'} disabled={busy || shown === stadium.data.skin} onPress={wear} /></View>
+        <View style={{ flex: 1 }}>{look.owned ? <Button label={shown === stadium.data.skin ? 'IN USE' : 'USE THIS LOOK'} disabled={busy || shown === stadium.data.skin} onPress={wear} />
+          : <Button label={asking ? `YES, SPEND ${look.diamonds} 💎` : `BUY · ${look.diamonds} 💎`} disabled={busy || poor} reason={poor ? `You have ${stadium.data.diamonds} diamonds.` : null} onPress={() => (asking ? buy() : setAsking(true))} />}</View>
       </Row>
       <Card style={{ borderColor: C.violet }}>
         <Row style={{ justifyContent: 'space-between' }}>

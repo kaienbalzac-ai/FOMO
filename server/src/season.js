@@ -123,6 +123,7 @@ function settleSeason(pool, seasonId, now) {
           `INSERT INTO season_results(season_id, club_id, rank, division_from, division_to, prize_cr, matches_managed)
            VALUES ($1,$2,$3,$4,$5,$6,$7)`, [seasonId, row.club_id, rank, league.division, to, prize, club.user_id ? managed : 0]);
         await db.query('UPDATE clubs SET current_division=$2 WHERE id=$1', [row.club_id, to]);
+        if (club.user_id) await db.query('DELETE FROM sponsorship_contracts WHERE user_id=$1', [club.user_id]); // one season each: new sponsors, new bonus
         const tiers = [league.division, to].map((id) => DIVISIONS.findIndex((d) => d.id === id)), { champion, promoted, relegated } = config.reputation.prestige;
         await addPrestige(db, row.club_id, (rank === 1 ? champion : 0) + (tiers[1] < tiers[0] ? promoted : tiers[1] > tiers[0] ? relegated : 0));
         if (prize) await creditClub(db, club.user_id, prize, 'RANK_PRIZE');

@@ -43,11 +43,12 @@ const LINES = {
   STRATEGY: (x) => [`You change the strategy: ${words(x.value)}.`],
   FORMATION: (x) => [`You change the shape to ${x.heard.name}.`],
   SWAP: (x) => [`${x.who} and ${x.swapped} swap places.`],
+  ASSISTANT: () => ['Your assistant follows your orders:'],
   SHOUT: (x) => [`You shout: “${SHOUT[x.value]}” ${x.heard.up ? `${x.heard.up} ${x.heard.up === 1 ? 'player lifts' : 'players lift'} their game.` : 'It changes little.'}${x.heard.down ? ` ${x.heard.down} did not like it.` : ''}`],
   PLAYER_ORDER: (x) => [`You tell ${x.who} to ${ORDER[x.value]}.`],
 };
 const BIG = new Set(['GOAL', 'RED_CARD', 'PENALTY_AWARDED', 'FULL_TIME']);
-const YOURS = new Set(['PLAN_WAITING', 'TWEAK', 'SHOUT', 'MENTALITY', 'STRATEGY', 'PLAYER_ORDER', 'FORMATION', 'SWAP']);
+const YOURS = new Set(['PLAN_WAITING', 'TWEAK', 'SHOUT', 'MENTALITY', 'STRATEGY', 'PLAYER_ORDER', 'FORMATION', 'SWAP', 'ASSISTANT']);
 
 // Newest first
 export function commentary(state) {

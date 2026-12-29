@@ -106,10 +106,10 @@ test('a league match brings tickets, jerseys, sponsors, fans and reputation', as
   const before = await club(a), view = (await call(a, 'GET', '/club/reputation')).body;
   assert.deepEqual([view.reputation, view.rank, view.slots.open, view.levels.length], [5, 'Local', 2, 5]);
   const id = await play('LEAGUE', a.clubId, bot), after = await club(a);
-  const [r] = await q('SELECT match_cr::int, ticket_cr::int, prize_cr::int, jersey_cr::int, sponsor_cr::int, fans_gained, attendance FROM match_rewards WHERE fixture_id=$1 AND club_id=$2', [id, a.clubId]);
+  const [r] = await q('SELECT match_cr::int, ticket_cr::int, prize_cr::int, jersey_cr::int, sponsor_cr::int, tv_cr::int, fans_gained, attendance FROM match_rewards WHERE fixture_id=$1 AND club_id=$2', [id, a.clubId]);
   assert.ok(r.ticket_cr >= view.homeMatch.ticketsCr[0] - 100 && r.ticket_cr <= view.homeMatch.ticketsCr[1] + 100);
   assert.ok(r.jersey_cr > 0 && r.sponsor_cr >= 1500 && r.fans_gained > 0);
-  assert.equal(after.cr - before.cr, r.match_cr + r.ticket_cr + r.prize_cr + r.jersey_cr + r.sponsor_cr);
+  assert.equal(after.cr - before.cr, r.match_cr + r.ticket_cr + r.prize_cr + r.jersey_cr + r.sponsor_cr + r.tv_cr);
   assert.equal(after.fans - before.fans, r.fans_gained);
   assert.notEqual(after.prestige, before.prestige);
 });

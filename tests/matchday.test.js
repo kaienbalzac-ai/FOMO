@@ -192,7 +192,8 @@ test('shirt numbers: everyone has one, taking one swaps, and it stays behind whe
   await q('UPDATE players SET club_id=$2 WHERE id=$1', [x.id, a.clubId]);
 });
 
-test('stadium looks: any of them can be worn, nothing else', async () => {
+test('stadium looks: one you own can be worn, nothing else', async () => {
+  await pool.query("INSERT INTO user_looks(user_id, look) SELECT id, 'INFERNO' FROM users WHERE id=$1", [a.userId]);
   assert.equal((await call(a, 'PUT', '/stadium/skin', { skin: 'INFERNO' })).body.skin, 'INFERNO');
   assert.equal((await call(a, 'GET', '/stadium')).body.skin, 'INFERNO');
   assert.equal((await call(a, 'PUT', '/stadium/skin', { skin: 'GOLD_PLATED' })).body.error, 'BAD_SKIN');

@@ -65,7 +65,7 @@ async function createBot(db, continentId, divisionId) {
 
 // Humans are dealt evenly across groups, then bots fill the gaps. Surplus bots sit the season out.
 async function composeGroups(db, continentId) {
-  const clubs = (await db.query('SELECT id, current_division AS division, user_id FROM clubs WHERE continent=$1', [continentId])).rows;
+  const clubs = (await db.query('SELECT id, current_division AS division, user_id FROM clubs WHERE continent=$1 AND nation IS NULL', [continentId])).rows;
   const plan = DIVISIONS.map((division) => {
     const humans = shuffle(clubs.filter((c) => c.user_id && c.division === division.id));
     const count = division.id === 'DIV_TERRA' ? Math.floor(humans.length / GROUP) + 1 : Math.ceil(humans.length / GROUP);
@@ -186,6 +186,6 @@ function drawCupRound(pool, seasonId, continentId) {
 }
 
 module.exports = {
-  shuffle, kickoff, insertFixture, lockSlots, createSeason, scheduleLeagues, scheduleLeaguesInTransaction,
+  shuffle, createBot, kickoff, insertFixture, lockSlots, createSeason, scheduleLeagues, scheduleLeaguesInTransaction,
   drawCupRound, drawCupRoundInTransaction, doubleRoundRobin, cupDay,
 };

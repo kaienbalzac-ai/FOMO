@@ -1,5 +1,6 @@
 import { Image, Pressable, StyleSheet, View } from 'react-native';
 import { useApp, useLoad } from '../context';
+import { cupName } from '../cups';
 import { num, when } from '../format';
 import { C } from '../theme';
 import { Card, Muted, Row, Screen, T } from '../ui';
@@ -9,12 +10,15 @@ import Shortcuts from './Shortcuts';
 const MENU = [
   { id: 'inbox', title: 'Inbox', icon: '✉' },
   { id: 'competitions', title: 'Competitions', icon: '◆' },
+  { id: 'cups', title: 'Daily Cup', icon: '♕' },
+  { id: 'assistant', title: 'Assistant', icon: '✎' },
   { id: 'matches', title: 'Matches', icon: '◉' },
   { id: 'talent', title: 'Talents', icon: '◇' },
   { id: 'shop', title: 'Shop', icon: '▣' },
   { id: 'finance', title: 'Finance', icon: '¤' },
   { id: 'sponsorship', title: 'Sponsorship', icon: '★' },
   { id: 'squad', title: 'Players', icon: '♟' },
+  { id: 'talks', title: 'Player Talks', icon: '☎' },
   { id: 'recruitment', title: 'Recruitment', icon: '⌕' },
   { id: 'stats', title: 'Club Stats', icon: '▤' },
   { id: 'board', title: 'The Board', icon: '◈' },
@@ -54,6 +58,10 @@ export default function Home() {
   const unread = inbox.data?.unread ?? 0;
   const prep = useLoad('/preparation', 60000);
   const next = prep.data?.fixture;
+  const talks = useLoad('/talks', 60000);
+  const cups = useLoad('/cups', 60000);
+  const assistant = useLoad('/assistant', 60000);
+  const waiting = talks.data?.open ?? [];
   const standing = useLoad('/club/reputation', 60000);
   const players = squad.data?.players ?? [];
   const selected = tactics.data?.inPossession?.starters?.length ?? 0;
@@ -94,9 +102,18 @@ export default function Home() {
         </Pressable>
       ) : null}
 
+      {waiting.length ? (
+        <Pressable accessibilityRole="button" onPress={() => go('talks')}>
+          <Card style={{ borderColor: '#FACC15', padding: 12 }}><Row><T style={{ fontSize: 22 }}>☎</T><View style={{ flex: 1, gap: 2 }}><T style={{ fontWeight: '700' }}>{waiting.length === 1 ? `${waiting[0].player.name} is waiting for your answer` : `${waiting.length} decisions are waiting for you`}</T><Muted>The first runs out {when(waiting[0].expiresAtUtc)}</Muted></View><T style={s.chevron}>›</T></Row></Card>
+        </Pressable>
+      ) : null}
+
       <View style={s.grid}>
         {MENU.map((item) => {
-          const detail = item.id === 'inbox' && inbox.data ? (unread ? `${unread} new ${unread === 1 ? 'message' : 'messages'}` : 'All read')
+          const detail = item.id === 'talks' && talks.data ? (waiting.length ? `${waiting.length} waiting` : 'Nobody is waiting')
+            : item.id === 'cups' && cups.data ? `${cups.data.next.joined ? 'You are in' : 'Join'} · ${cupName(cups.data.next)}`
+            : item.id === 'assistant' && assistant.data ? (assistant.data.rules.length ? `${assistant.data.rules.length} ${assistant.data.rules.length === 1 ? 'order' : 'orders'} · ${assistant.data.matches} matches` : 'Write your orders')
+            : item.id === 'inbox' && inbox.data ? (unread ? `${unread} new ${unread === 1 ? 'message' : 'messages'}` : 'All read')
             : item.id === 'reputation' && standing.data ? `${standing.data.reputation} of 100 · ${standing.data.rank}`
             : item.id === 'finance' && me.data
             ? `${num(me.data.cr)} CR available`
@@ -109,7 +126,7 @@ export default function Home() {
                     ? `${fixtures.data.fixtures[0].status === 'LIVE' ? 'Live now' : 'Next'} · ${fixtures.data.fixtures[0].home} v ${fixtures.data.fixtures[0].away}`
                     : 'No scheduled match')
               : null;
-          return <MenuCard key={item.id} item={item} detail={detail} alert={item.id === 'inbox' && unread > 0} onPress={() => go(item.id)} />;
+          return <MenuCard key={item.id} item={item} detail={detail} alert={(item.id === 'inbox' && unread > 0) || (item.id === 'talks' && waiting.length > 0)} onPress={() => go(item.id)} />;
         })}
       </View>
     </Screen>

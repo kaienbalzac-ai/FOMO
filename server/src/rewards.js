@@ -55,19 +55,21 @@ async function payRewards(db, f, result) {
     const attendance = ticketCr ? homeGate.attendance : 0;
     const jerseyCr = jerseysOf(club, f.id, attendance);
     const sponsorCr = Math.round((await activeSponsors(db, club.user_id)).reduce((t, x) => t + x.matchCr, 0) * (1 + perk(club, 'WEST', 'SPONSOR') / 100));
+    const tvCr = Math.round(matchCr * perk(club, 'EAST', 'TV_REVENUE') / 100);
     const fans = fansGained(club.reputation, outcome, perk(club, 'SOUTH', 'FAN_GAIN'), derby);
     const cup = f.competition === 'LOC_CUP', ulc = f.competition === 'ULC', final = stage === 'final' || f.stage === 'FINAL';
     await addPrestige(db, club.id, outcome === 'win'
       ? (cup ? PRESTIGE.cupWin : ulc ? PRESTIGE.ulcWin : PRESTIGE.win) + (final && cup ? PRESTIGE.cupTitle : final && ulc ? PRESTIGE.ulcTitle : 0) + (derby ? PRESTIGE.derbyWin : 0)
       : PRESTIGE[outcome]);
     await db.query(
-      `INSERT INTO match_rewards(fixture_id, club_id, match_cr, ticket_cr, prize_cr, xp, attendance, jersey_cr, sponsor_cr, fans_gained)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`, [f.id, club.id, matchCr, ticketCr, prizeCr, xp, attendance, jerseyCr, sponsorCr, fans]);
+      `INSERT INTO match_rewards(fixture_id, club_id, match_cr, ticket_cr, prize_cr, xp, attendance, jersey_cr, sponsor_cr, fans_gained, tv_cr)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`, [f.id, club.id, matchCr, ticketCr, prizeCr, xp, attendance, jerseyCr, sponsorCr, fans, tvCr]);
     await creditClub(db, club.user_id, matchCr, 'MATCH_RESULT');
     await creditClub(db, club.user_id, ticketCr, 'TICKETS');
     await creditClub(db, club.user_id, prizeCr, f.competition === 'ULC' ? 'ULC_PRIZE' : 'CUP_PRIZE');
     await creditClub(db, club.user_id, jerseyCr, 'JERSEYS', fans);
     await creditClub(db, club.user_id, sponsorCr, 'SPONSOR_MATCH');
+    await creditClub(db, club.user_id, tvCr, 'TV');
     if (xp) await awardXp(db, club.user_id, xp, 'MATCH');
   }
 }

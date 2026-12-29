@@ -2,6 +2,7 @@
 const crypto = require('node:crypto');
 const { config, utcDate, seasonDay, advanceStreak, grantEarnedFreezes } = require('../../shared/rules');
 const { transaction, HttpError } = require('./db');
+const { giveDiamonds } = require('./diamonds');
 const { lockUser, creditClub, awardXp } = require('./progression');
 
 const CHOICES = ['cr', 'fans', 'xp'];
@@ -62,8 +63,10 @@ async function claimDaily(pool, userId, key, choice, now) {
     await creditClub(db, userId, track?.cr ?? 0, 'DAILY_TRACK', track?.fans ?? 0);
     await creditClub(db, userId, freezes.overflowCr, 'FREEZE_OVERFLOW');
 
+    const diamonds = config.diamonds.dailyLogin;
+    await giveDiamonds(db, userId, diamonds, 'DAILY_LOGIN', now, `login:${today}`);
     const body = {
-      date: today, seasonDay: day, xpGained, level: xp.level, currentXp: xp.currentXp,
+      diamonds, date: today, seasonDay: day, xpGained, level: xp.level, currentXp: xp.currentXp,
       streak: streak.count, freezeUsed: streak.consumed,
       freezes: { earned: freezes.earned, bought: streak.bought },
       cr: (track?.cr ?? 0) + freezes.overflowCr + xp.overflowCr, fans: track?.fans ?? 0,

@@ -6,6 +6,8 @@ const {
   createSeason, scheduleLeaguesInTransaction, drawCupRoundInTransaction,
 } = require('./schedule');
 
+const { PASSES } = require('./skins');
+
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 async function assertAdmin(db, adminUserId) {
@@ -226,7 +228,22 @@ async function hiddenAbilities(pool, adminUserId, playerId, now) {
   });
 }
 
+// Client, Staff and Founder passes are given by hand
+async function setPass(pool, adminUserId, userId, pass, give, now) {
+  if (!UUID.test(userId)) throw new HttpError(400, 'BAD_USER_ID');
+  if (!PASSES.includes(pass)) throw new HttpError(400, 'BAD_PASS');
+  return transaction(pool, async (db) => {
+    await assertAdmin(db, adminUserId);
+    if (!(await db.query('SELECT 1 FROM users WHERE id=$1', [userId])).rows[0]) throw new HttpError(404, 'USER_NOT_FOUND');
+    if (give) await db.query('INSERT INTO user_passes(user_id, pass, given_by, given_at_utc) VALUES ($1,$2,$3,$4) ON CONFLICT DO NOTHING', [userId, pass, adminUserId, now.toISOString()]);
+    else await db.query('DELETE FROM user_passes WHERE user_id=$1 AND pass=$2', [userId, pass]);
+    await writeAudit(db, adminUserId, give ? 'PASS_GIVEN' : 'PASS_TAKEN', { targetUserId: userId, metadata: { pass } }, now);
+    return { passes: (await db.query('SELECT pass FROM user_passes WHERE user_id=$1 ORDER BY pass', [userId])).rows.map((r) => r.pass) };
+  });
+}
+
 module.exports = {
+  setPass,
   issueGrant, listGrants, searchUsers, searchPlayers, setUserRole, createFirstSeasonDraft,
   startFirstSeason, listSeasons, hiddenAbilities,
 };

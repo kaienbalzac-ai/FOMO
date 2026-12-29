@@ -1,6 +1,7 @@
 'use strict';
 const crypto = require('node:crypto');
 const { nameFrom } = require('../../shared/names');
+const { NATIONS } = require('../../shared/nations');
 const { talentTotals } = require('./talents');
 const { recoverEnergy } = require('./energy');
 const { transaction, HttpError } = require('./db');
@@ -16,13 +17,15 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 // Used for new human clubs and for bot clubs. Runs inside the caller's transaction.
 async function seedClub(db, clubId) {
+  const { rows: [club] } = await db.query('SELECT user_id FROM clubs WHERE id=$1', [clubId]);
   for (const p of generateSquad()) {
     const { rows } = await db.query(
       `INSERT INTO players(club_id, name, position, is_goalkeeper, ovr, attributes, avatar, preferred_foot, traits,
-                           preferred_foot_rating, potential)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING id`,
+                           preferred_foot_rating, potential, country_code)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING id`,
       [clubId, p.name, p.position, p.isGoalkeeper, p.ovr, JSON.stringify(p.attributes), JSON.stringify(p.avatar),
-        p.preferredFoot, JSON.stringify(p.traits), p.preferredFootRating, p.potential]);
+        p.preferredFoot, JSON.stringify(p.traits), p.preferredFootRating, p.potential,
+        club?.user_id ? 'GB' : NATIONS[crypto.randomInt(NATIONS.length)].code]); // bots field players from all over the world
     await db.query(
       `INSERT INTO player_hidden(player_id, consistency, important_matches, injury_proneness, dirtiness, versatility)
        VALUES ($1,$2,$3,$4,$5,$6)`,

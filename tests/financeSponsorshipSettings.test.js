@@ -61,8 +61,8 @@ test('sponsorship activation pays once and completed training missions are claim
     token: user.token, body: { slot: 1, sponsorId: 'northstar' },
   });
   assert.equal(activated.status, 200);
-  assert.equal(activated.body.bonusCr, 2500);
-  assert.equal((await call('/finance', { token: user.token })).body.balanceCr, before + 2500);
+  assert.equal(activated.body.bonusCr, 50000);
+  assert.equal((await call('/finance', { token: user.token })).body.balanceCr, before + 50000);
 
   const duplicate = await call('/sponsorship/contracts/activate', {
     token: user.token, body: { slot: 2, sponsorId: 'northstar' },

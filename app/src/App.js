@@ -23,6 +23,9 @@ import Stadium from './screens/Stadium';
 import Competitions from './screens/Competitions';
 import Live from './screens/Live';
 import MatchPrep from './screens/MatchPrep';
+import Cups from './screens/Cups';
+import Assistant from './screens/Assistant';
+import Talks from './screens/Talks';
 import Replay from './screens/Replay';
 import Reputation from './screens/Reputation';
 import ClubStats from './screens/ClubStats';
@@ -50,6 +53,9 @@ const SCREEN_TITLES = {
   inbox: 'Inbox',
   board: 'The Board',
   finance: 'Finance',
+  talks: 'Player Talks',
+  cups: 'Daily Cup',
+  assistant: 'Assistant',
   reputation: 'Reputation',
   sponsorship: 'Sponsorship',
   manual: 'Manual',
@@ -140,6 +146,9 @@ export default function App() {
   else if (route.name === 'stats') screen = <ClubStats />;
   else if (route.name === 'settings') screen = <Settings />;
   else if (route.name === 'reputation') screen = <Reputation />;
+  else if (route.name === 'talks') screen = <Talks />;
+  else if (route.name === 'cups') screen = <Cups />;
+  else if (route.name === 'assistant') screen = <Assistant />;
   else if (route.name === 'finance') screen = <Finance />;
   else if (route.name === 'sponsorship') screen = <Sponsorship />;
   else if (route.name === 'inbox') screen = <Inbox />;

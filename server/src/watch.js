@@ -12,7 +12,7 @@ const { cupStage } = require('./rewards');
 const { groundOf } = require('./ground');
 
 const gzip = promisify(zlib.gzip);
-const PRIVATE = new Set(['PLAN_WAITING', 'STRATEGY', 'MENTALITY', 'TWEAK', 'SHOUT', 'PLAYER_ORDER', 'INPUT_REJECTED', 'FORMATION', 'SWAP', 'LINEUP_CHANGE']); // only the owner sees these
+const PRIVATE = new Set(['PLAN_WAITING', 'STRATEGY', 'MENTALITY', 'TWEAK', 'SHOUT', 'PLAYER_ORDER', 'INPUT_REJECTED', 'FORMATION', 'SWAP', 'LINEUP_CHANGE', 'ASSISTANT']); // only the owner sees these
 const rows = async (db, sql, params) => (await db.query(sql, params)).rows;
 
 const seasonNow = async (db, now) => (await rows(db,
@@ -20,6 +20,7 @@ const seasonNow = async (db, now) => (await rows(db,
 
 async function isFinal(db, f) {
   if (f.competition === 'ULC') return f.stage === 'FINAL';
+  if (f.cup_stage) return f.cup_stage === 'FINAL';
   return f.competition === 'LOC_CUP' && await cupStage(db, f) === 'final';
 }
 
@@ -79,29 +80,31 @@ async function worldView(db, userId, query, now) {
   if (!club) throw new HttpError(404, 'CLUB_NOT_FOUND');
   const continent = query.get('continent') ?? club.continent, what = query.get('what') ?? club.current_division;
   const divisions = config.pyramid.divisions.map(({ id, name }) => ({ id, name }));
-  if (!config.continents.some((c) => c.id === continent) || !['LOC_CUP', 'ULC', 'FINALS', ...divisions.map((d) => d.id)].includes(what)) throw new HttpError(400, 'BAD_FILTER');
+  if (!config.continents.some((c) => c.id === continent) || !['LOC_CUP', 'ULC', 'WORLD_CUP', 'QUICK', 'FINALS', ...divisions.map((d) => d.id)].includes(what)) throw new HttpError(400, 'BAD_FILTER');
   const season = await seasonNow(db, now);
   const options = { continents: config.continents.map((c) => c.id), divisions };
   const base = { continent, what, options, season: season && { year: season.year, number: season.number } };
   if (!season) return { ...base, live: [], finished: [], next: [] };
-  const params = what === 'FINALS' ? [] : [season.id];
+  const outside = what === 'WORLD_CUP' || what === 'QUICK'; // these follow the calendar, not a season
+  const params = what === 'FINALS' ? [] : outside ? [what, season.starts_utc.toISOString()] : [season.id];
   let where = 'f.season_id=$1';
   if (what === 'FINALS') where = 'r.fixture_id IS NOT NULL';
+  else if (outside) where = 'f.competition=$1 AND f.kickoff_utc >= $2';
   else if (what === 'ULC') where += " AND f.competition='ULC'";
   else if (what === 'LOC_CUP') { params.push(continent); where += " AND f.competition='LOC_CUP' AND h.continent=$2"; }
   else { params.push(continent, what); where += " AND f.competition='LEAGUE' AND l.continent=$2 AND l.division=$3"; }
   const select = (status, order) => rows(db,
     `SELECT f.id, f.season_id, f.competition, f.matchday, f.kickoff_utc, f.status, h.name AS home, a.name AS away, h.continent AS continent, l.group_no,
-            u.stage, s.year, s.number, m.home_goals, m.away_goals, m.home_pens, m.away_pens, m.engine_version, m.config_version, r.fixture_id IS NOT NULL AS kept
+            COALESCE(u.stage, ct.stage) AS stage, s.year, s.number, m.home_goals, m.away_goals, m.home_pens, m.away_pens, m.engine_version, m.config_version, r.fixture_id IS NOT NULL AS kept
        FROM fixtures f JOIN clubs h ON h.id=f.home_club_id JOIN clubs a ON a.id=f.away_club_id
-       LEFT JOIN leagues l ON l.id=f.league_id LEFT JOIN ulc_fixtures u ON u.fixture_id=f.id LEFT JOIN seasons s ON s.id=f.season_id
+       LEFT JOIN leagues l ON l.id=f.league_id LEFT JOIN ulc_fixtures u ON u.fixture_id=f.id LEFT JOIN cup_ties ct ON ct.fixture_id=f.id LEFT JOIN seasons s ON s.id=f.season_id
        LEFT JOIN matches m ON m.fixture_id=f.id LEFT JOIN match_replays r ON r.fixture_id=f.id
       WHERE ${where} AND f.status='${status}' ORDER BY f.kickoff_utc ${order}, f.id LIMIT ${LIST}`, params);
   const show = (f) => {
     const done = f.status === 'FINISHED';
     return {
       fixtureId: String(f.id), competition: f.competition, matchday: f.matchday, stage: f.stage, group: f.group_no, continent: f.continent,
-      season: { year: f.year, number: f.number }, kickoffUtc: f.kickoff_utc.toISOString(), status: f.status, home: f.home, away: f.away,
+      season: f.year ? { year: f.year, number: f.number } : null, kickoffUtc: f.kickoff_utc.toISOString(), status: f.status, home: f.home, away: f.away,
       // A live score is watched, not read here
       score: done ? { home: f.home_goals, away: f.away_goals } : null,
       penalties: done && f.home_pens !== null ? { home: f.home_pens, away: f.away_pens } : null,

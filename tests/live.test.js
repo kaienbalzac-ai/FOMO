@@ -149,7 +149,7 @@ test('restart mid-match: the match is rebuilt from the log, finishes once and pa
   const diff = m.home_goals - m.away_goals;
   for (const [user, sign, isHome] of [[home, 1, true], [away, -1, false]]) {
     const outcome = diff * sign > 0 ? 'win' : diff * sign < 0 ? 'loss' : 'draw';
-    const [{ jersey, sponsor, ticket_cr: tickets, ...r }] = await q('SELECT match_cr::int AS match_cr, ticket_cr::int AS ticket_cr, jersey_cr::int AS jersey, sponsor_cr::int AS sponsor, xp FROM match_rewards WHERE fixture_id=$1 AND club_id=$2', [id, user.clubId]);
+    const [{ jersey, sponsor, tv, ticket_cr: tickets, ...r }] = await q('SELECT match_cr::int AS match_cr, ticket_cr::int AS ticket_cr, jersey_cr::int AS jersey, sponsor_cr::int AS sponsor, tv_cr::int AS tv, xp FROM match_rewards WHERE fixture_id=$1 AND club_id=$2', [id, user.clubId]);
     assert.deepStrictEqual(r, {
       match_cr: config.pyramid.divisions.at(-1).matchCr[outcome],
       xp: { win: 250, draw: 150, loss: 80 }[outcome],
@@ -157,8 +157,30 @@ test('restart mid-match: the match is rebuilt from the log, finishes once and pa
     // About 70% of 5,000 seats at 15 CR, a little different every match
     if (isHome) assert.ok(tickets > 3300 * 15 && tickets < 3700 * 15); else assert.strictEqual(tickets, 0);
     const [u] = await q(`SELECT u.current_xp + (u.level-1)*250 AS xp, c.club_balance_cash::int AS cr FROM users u JOIN clubs c ON c.user_id=u.id WHERE u.id=$1`, [user.userId]);
-    assert.deepStrictEqual(u, { xp: r.xp, cr: 1000000 + r.match_cr + tickets + jersey + sponsor });
+    assert.deepStrictEqual(u, { xp: r.xp, cr: 1000000 + r.match_cr + tickets + jersey + sponsor + tv });
   }
+});
+
+test('the assistant plays for an absent manager, also across a restart, and the match replays', async () => {
+  await q("UPDATE clubs SET assistant_text=$2 WHERE id=$1", [home.clubId, 'Lepas minit 10, bertahan\nLepas minit 30, serang\nLepas minit 60, guna 4-4-2\nLepas minit 75, press']);
+  const kick = new Date('2028-01-20T12:00:00Z');
+  const fx = await fixture('LEAGUE', away.clubId, home.clubId, 9, kick, leagueId);
+  const go = (s) => { clock = new Date(kick.getTime() + s * 1000); };
+  go(0);
+  const first = createLive({ pool, lobbySeconds: 0, now: () => clock, log: () => {} });
+  await first.startDue(); go(150); await first.pump(); await first.heartbeat();
+  await new Promise((r) => setTimeout(r, 100));
+  first.matches.clear();
+  const again = createLive({ pool, lobbySeconds: 0, now: () => clock, log: () => {} });
+  go(152 + config.live.leaseSeconds); await again.recover();
+  go(700); await again.pump();
+  const result = await replayFixture(pool, fx);
+  const told = result.inputs.map((i) => [i.side, i.command.by, i.command.type, i.command.value]);
+  assert.deepStrictEqual(told.map((t) => t.slice(0, 3)), [['away', 'AI', 'STRATEGY'], ['away', 'AI', 'STRATEGY'], ['away', 'AI', 'FORMATION'], ['away', 'AI', 'TWEAK']], 'each order once');
+  const [m] = await q('SELECT home_goals, away_goals FROM matches WHERE fixture_id=$1', [fx]);
+  assert.deepStrictEqual(result.score, { home: m.home_goals, away: m.away_goals });
+  assert.strictEqual((await q('SELECT assistant_matches AS n FROM clubs WHERE id=$1', [home.clubId]))[0].n, 9);
+  await q('UPDATE clubs SET assistant_text=NULL WHERE id=$1', [home.clubId]);
 });
 
 test('LoC final pays prizes, shares the gate and has a winner', async () => {

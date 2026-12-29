@@ -1,7 +1,7 @@
 'use strict';
 // Names the fans give a player. They come from what he has won and how he plays this season, so he can lose one too.
 const WON = [
-  ['FOMO Golden Ball', 'The Chosen One'], ['World Young Player', 'The Prodigy'], ['World Goalkeeper', 'The Wall'], ['World Top Scorer', 'The Goal Machine'],
+  ['World Cup Winner', 'World Champion'],  ['FOMO Golden Ball', 'The Chosen One'], ['World Young Player', 'The Prodigy'], ['World Goalkeeper', 'The Wall'], ['World Top Scorer', 'The Goal Machine'],
   ['Player of the Season', 'The Main Man'], ['Top Scorer', 'The Sharpshooter'],
 ];
 const MIN_APPS = 5;

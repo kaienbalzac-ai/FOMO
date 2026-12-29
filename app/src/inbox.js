@@ -1,7 +1,8 @@
 // Turns inbox facts into words. No React, so it can be tested alone.
+import { cupName, MEDAL, PLACE } from './cups.js';
 import { num, when } from './format.js';
 
-const CONTEST = { LEAGUE: 'League', LOC_CUP: 'Cup', ULC: 'ULC', PLAYOFF: 'Playoff', FRIENDLY: 'Friendly' };
+const CONTEST = { LEAGUE: 'League', LOC_CUP: 'Cup', ULC: 'ULC', PLAYOFF: 'Playoff', FRIENDLY: 'Friendly', QUICK: 'Daily Cup', WORLD_CUP: 'World Cup' };
 const seasonName = (d) => `${d.year} · Season ${d.number}`;
 const time = (d) => (d.kickoffUtc ? when(d.kickoffUtc) : 'as soon as you accept');
 
@@ -37,6 +38,15 @@ const COPY = {
   CHALLENGE: (d) => ({ icon: '📨', title: `${d.club} want a friendly`, body: `Kick-off: ${time(d)}.`, action: { label: 'ANSWER', go: ['matches', { tab: 'friendly' }] } }),
   CHALLENGE_YES: (d) => ({ icon: '🤝', title: `${d.club} said yes`, body: 'The friendly is on.', action: { label: 'SEE FRIENDLIES', go: ['matches', { tab: 'friendly' }] } }),
   CHALLENGE_NO: (d) => ({ icon: '🚫', title: `${d.club} said no`, body: 'They do not want to play this friendly.', action: { label: 'FIND ANOTHER CLUB', go: ['matches', { tab: 'friendly' }] } }),
+  TALK: (d) => ({ icon: { RAISE: '💰', CONTRACT: '✍️', BENCHED: '😤', OFFER: '📞' }[d.talk],
+    title: { RAISE: `${d.player} wants a raise`, CONTRACT: `${d.player} wants a new contract`, BENCHED: `${d.player} is tired of the bench`, OFFER: `${d.club} want to buy ${d.player}` }[d.talk],
+    body: `You have ${d.hours} hours to answer. ${d.talk === 'OFFER' ? 'After that the offer is gone.' : 'Saying nothing will hurt his morale.'}`, action: { label: 'ANSWER', go: ['talks'] } }),
+  PROMISE: (d) => ({ icon: d.kept ? '🤝' : '💔', title: d.kept ? `${d.player} is grateful` : `You broke your promise to ${d.player}`, body: d.kept ? 'You said he would play, and he did. His morale is up.' : 'You said he would play and he did not. His morale is down a lot.', action: { label: 'SEE YOUR PLAYERS', go: ['squad'] } }),
+  WONDERKID: (d) => ({ icon: '🌟', title: `${d.player} surprises everyone`, body: `Your coaches cannot believe it: his potential went up by ${d.by}. Let him play!`, action: { label: 'SEE YOUR PLAYERS', go: ['squad'] } }),
+  CUP_DRAW: (d) => ({ icon: '🎟️', title: `${cupName(d)}: the draw is made`, body: `Your first match is ${when(d.kickoffUtc)}. Lead your team live, or let it play by itself.`, action: { label: 'SEE THE CUP', go: ['cups'] } }),
+  CUP_RESULT: (d) => ({ icon: MEDAL[d.place] ?? '🏁', title: `${cupName(d)}: ${PLACE[d.place]}`, body: [d.cr ? `You earned ${num(d.cr)} CR${d.diamonds ? ` and ${d.diamonds} diamonds` : ''}.` : 'Better luck in the next one.', d.invited ? 'You are invited to Sunday’s Invitational!' : null].filter(Boolean).join(' '), action: d.kind === 'WORLD' ? { label: 'SEE THE WORLD CUP', go: ['competitions', { tab: 'world' }] } : { label: 'SEE THE CUP', go: ['cups'] } }),
+  NATION_COACH: (d) => ({ icon: '🌍', title: `You are the coach of ${d.nation}!`, body: `You are the best-known manager of your country. The World Cup starts ${when(d.startsUtc)}.`, action: { label: 'SEE YOUR GROUP', go: ['competitions', { tab: 'world' }] } }),
+  CALLED_UP: (d) => ({ icon: '🌍', title: `${d.nation} call up ${d.players.includes(', ') ? `${d.players.split(', ').length} of your players` : d.players}`, body: `${d.players} will play at the World Cup. They stay fit for your club.`, action: { label: 'SEE THE WORLD CUP', go: ['competitions', { tab: 'world' }] } }),
   WAGES_LATE: (d) => ({ icon: '💸', title: 'You could not pay all the wages', body: `You paid ${num(d.paidCr)} CR and still owe ${num(d.owedCr)} CR. Your players are unhappy. Sell a player or earn more before next Monday.`, action: { label: 'OPEN FINANCE', go: ['finance'] } }),
   LOAN_BACK: (d) => ({ icon: '↩️', title: `${d.player} is back from ${d.club}`, body: `He played ${d.apps} ${d.apps === 1 ? 'match' : 'matches'} there. ${d.growth ? `His ability went up by ${d.growth}!` : 'He did not play enough to improve.'}`, action: { label: 'SEE YOUR PLAYERS', go: ['squad'] } }),
   LOAN_OVER: (d) => ({ icon: '👋', title: `${d.player} has left`, body: `His loan is over and he is back at ${d.club}.`, action: { label: 'FIND A NEW PLAYER', go: ['recruitment', { section: 'loans' }] } }),

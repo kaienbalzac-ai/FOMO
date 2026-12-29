@@ -1715,6 +1715,32 @@
     "kickoffUtc": "14:00",
     "finalKickoffUtc": "17:30"
   },
+  "assistant": { "packMatches": 5, "packDiamonds": 20, "tiredBelow": 55 },
+  "diamonds": { "dailyLogin": 3 },
+  "cups": {
+    "size": 16, "kickoffsUtc": ["06:20", "09:20", "12:20", "14:40"], "closeMinutes": 10, "pauseMinutes": 10, "proFrom": 35, "winXp": 50,
+    "themes": ["KNOCKOUT", "KNOCKOUT", "YOUTH", "FORMATION", "PENALTY", "YOUTH", "KNOCKOUT"],
+    "youthAge": 21, "overagePenalty": 15,
+    "prizes": {
+      "ROOKIE": { "1": [150000, 30], "2": [75000, 15], "3": [30000, 8], "5": [10000, 0] },
+      "PRO": { "1": [500000, 30], "2": [250000, 15], "3": [100000, 8], "5": [35000, 0] },
+      "INVITE": { "1": [1500000, 100], "2": [750000, 50], "3": [300000, 25], "5": [100000, 10], "9": [40000, 5] }
+    }
+  },
+  "worldCup": {
+    "months": [4, 8, 12], "groupDays": [6, 9, 12], "knockoutDays": [16, 19, 22, 26], "kickoffUtc": "12:30", "drawDaysBefore": 3,
+    "prizes": { "1": [5000000, 250], "2": [2500000, 120], "3": [1200000, 60], "5": [600000, 30], "9": [300000, 15], "17": [100000, 5] }
+  },
+  "talks": {
+    "chancePerDay": 0.45, "maxOpen": 3, "restDays": 14, "formMatches": 5,
+    "hours": { "RAISE": 48, "CONTRACT": 72, "BENCHED": 48, "OFFER": 24 },
+    "raise": { "apps": 4, "rating": 6.9, "pct": [10, 30] },
+    "contract": { "morale": 55, "months": 24, "pct": 5 },
+    "offer": { "share": [1.1, 1.6] },
+    "promise": { "days": 5, "kept": 8, "broken": -18 },
+    "keepPct": 15, "halfAccepted": 0.55, "silenceMorale": -11,
+    "wonder": { "chancePerDay": 0.02, "maxAge": 19, "potential": 6 }
+  },
   "reputation": {
     "stadiumPoints": 30, "divisionPoints": 25, "resultPoints": 45,
     "ranks": [[0, "Local"], [15, "Regional"], [35, "National"], [60, "Continental"], [80, "World class"], [95, "Legendary"]],

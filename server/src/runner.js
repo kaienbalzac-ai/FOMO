@@ -1,12 +1,15 @@
 'use strict';
 const crypto = require('node:crypto');
 const { config, utcDate, daysBetween } = require('../../shared/rules');
-const { createMatch, replay } = require('../../engine/match');
+const { replay } = require('../../engine/match');
 const { pickDualLineup } = require('../../engine/lineup');
 const { applyResult, dailyDrift } = require('../../engine/morale');
 const { transaction } = require('./db');
 const { drawCupRound } = require('./schedule');
 const { advanceUlc } = require('./ulc');
+const { runMatch } = require('../../engine/assistant');
+const { ordersFor } = require('./assistant');
+const { cupRules, payCupMatch, advanceCup, cupIdOf } = require('./cups');
 const { payRewards, payFriendly } = require('./rewards');
 const {
   definitions: tacticsConfig, style: getStyle, styleFit, defaultInstructions, normalizeInstructions,
@@ -25,12 +28,13 @@ const { keepFinal } = require('./watch');
 const { weatherOf } = require('../../shared/weather');
 
 // Cup, playoff and ULC knockout ties must produce a winner; ULC group matches may be drawn
-const isKnockout = (f) => f.competition === 'LOC_CUP' || f.competition === 'PLAYOFF' || (f.competition === 'ULC' && f.stage !== 'GROUP');
+const OUTSIDE = new Set(['FRIENDLY', 'QUICK', 'WORLD_CUP']); // saved like any match, but they leave the season alone
+const isKnockout = (f) => f.competition === 'QUICK' || (f.competition === 'WORLD_CUP' && f.cup_stage !== 'GROUP') || f.competition === 'LOC_CUP' || f.competition === 'PLAYOFF' || (f.competition === 'ULC' && f.stage !== 'GROUP');
 
 const FIXTURE_COLUMNS = `f.id, f.season_id, f.competition, f.league_id, f.matchday, f.home_club_id, f.away_club_id,
   f.kickoff_utc, (SELECT continent FROM clubs WHERE id = f.home_club_id) AS continent,
   (SELECT division FROM leagues WHERE id = f.league_id) AS division,
-  (SELECT stage FROM ulc_fixtures WHERE fixture_id = f.id) AS stage`;
+  (SELECT stage FROM ulc_fixtures WHERE fixture_id = f.id) AS stage, (SELECT stage FROM cup_ties WHERE fixture_id = f.id) AS cup_stage`;
 const MIN_PARTNERSHIP_APPEARANCE_MINUTES = 10;
 
 // Earliest due fixture whose two clubs have nothing older still waiting. A friendly never holds up a real match.
@@ -51,20 +55,28 @@ async function claimFixture(db, now, skip) {
 }
 
 // Loads a squad and applies the daily pull toward neutral morale up to the match date.
-async function loadSquad(db, clubId, date, kickoffUtc) {
+async function loadSquad(db, clubId, date, kickoffUtc, cup = null) {
+  // A nation plays with the men it called up, wherever they earn their living
+  const nation = cup?.kind === 'WORLD';
   const { rows } = await db.query(
-    `SELECT p.id, p.name, p.position, p.ovr, p.attributes, p.energy, p.morale, p.morale_date::text AS morale_date,
+    `SELECT p.id, p.name, p.position, p.age, p.ovr, p.attributes, p.energy, p.morale, p.morale_date::text AS morale_date,
             (p.suspended_matches > 0 OR COALESCE(p.injured_until_utc > $2, FALSE)) AS unavailable,
             p.preferred_foot, p.traits, h.consistency, h.dirtiness,
             EXISTS (SELECT 1 FROM player_loans l JOIN clubs c ON c.id=l.borrower_club_id
                      WHERE l.player_id=p.id AND l.ended_at_utc IS NULL AND l.borrower_club_id=p.club_id AND c.user_id IS NULL) AS promised
        FROM players p LEFT JOIN player_hidden h ON h.player_id = p.id
-      WHERE p.club_id = $1 ORDER BY p.id FOR UPDATE OF p`, [clubId, kickoffUtc.toISOString()]);
+      WHERE ${nation ? 'p.id IN (SELECT player_id FROM nation_squads WHERE club_id = $1 AND cup_id = $3)' : 'p.club_id = $1'} ORDER BY p.id FOR UPDATE OF p`,
+    [clubId, kickoffUtc.toISOString(), ...(nation ? [cup.cupId] : [])]);
+  // In the Youth Cup older players are far below their best, so the young ones decide it
+  const weaker = (p) => (cup?.theme === 'YOUTH' && Number(p.age) > config.cups.youthAge ? config.cups.overagePenalty : 0);
   return rows.map((p) => {
     let morale = Number(p.morale);
     for (let d = p.morale_date ? daysBetween(p.morale_date, date) : 0; d > 0; d--) morale = dailyDrift(morale);
+    const less = weaker(p);
     return {
-      id: p.id, name: p.name, position: p.position, ovr: p.ovr, attributes: p.attributes, energy: Number(p.energy), morale, unavailable: p.unavailable,
+      id: p.id, name: p.name, position: p.position, ovr: Math.max(1, p.ovr - less),
+      attributes: less ? Object.fromEntries(Object.entries(p.attributes).map(([k, v]) => [k, Math.max(1, Number(v) - less)])) : p.attributes,
+      energy: nation ? 100 : Number(p.energy), morale: nation ? config.morale.neutral : morale, unavailable: nation ? false : p.unavailable,
       preferredFoot: p.preferred_foot,
       traits: p.traits ?? [],
       ...(p.promised && { promised: true }),
@@ -115,22 +127,27 @@ async function prepareFixture(db, f, startedAt, lease = null) {
   const clubs = { home: f.home_club_id, away: f.away_club_id };
   const lineups = {}, tiers = {}, tactics = {};
   await recoverEnergy(db, date, Object.values(clubs));
+  const cup = f.cup_stage ? await cupRules(db, f.id) : null;
   for (const [side, clubId] of Object.entries(clubs)) {
-    const squad = await loadSquad(db, clubId, date, f.kickoff_utc);
-    const saved = await loadClubTactics(db, clubId);
-    const staffContext = await loadTacticalContext(db, clubId);
+    const squad = await loadSquad(db, clubId, date, f.kickoff_utc, cup);
+    // A nation plays the way its coach's own club does
+    const [{ coach }] = (await db.query('SELECT (SELECT o.id FROM clubs o WHERE o.user_id=c.coach_user_id) AS coach FROM clubs c WHERE c.id=$1', [clubId])).rows;
+    const saved = await loadClubTactics(db, coach ?? clubId);
+    const staffContext = await loadTacticalContext(db, coach ?? clubId);
     const primaryIndex = saved.profiles.find((item) => item.isPrimary)?.slotIndex ?? 1;
     const profile = saved.profiles.find((item) => item.slotIndex === primaryIndex);
     const slotIndex = profile?.slotIndex ?? primaryIndex;
-    const formationIpId = profile?.formationIpId ?? tacticsConfig.defaultFormation;
-    const formationOopId = profile?.formationOopId ?? tacticsConfig.defaultFormation;
+    const formationIpId = cup?.formation ?? profile?.formationIpId ?? tacticsConfig.defaultFormation;
+    const formationOopId = cup?.formation ?? profile?.formationOopId ?? tacticsConfig.defaultFormation;
+    // Someone else's shape, or other players: the best eleven is picked for it
+    const own = !cup?.formation && !coach && cup?.theme !== 'YOUTH';
     const instructions = normalizeInstructions(profile?.instructions ?? defaultInstructions());
     const oppositionInstructions = profile?.oppositionInstructions ?? [];
     const setPiecePlan = profile?.setPiecePlan ?? tacticsConfig.setPieces.defaultPlan;
     const captainPriority = profile?.captainPriority ?? [];
     lineups[side] = pickDualLineup(squad,
-      { formationId: formationIpId, slots: saved.slots.get(`${slotIndex}:IP`) ?? null },
-      { formationId: formationOopId, slots: saved.slots.get(`${slotIndex}:OOP`) ?? null });
+      { formationId: formationIpId, slots: (own && saved.slots.get(`${slotIndex}:IP`)) || null },
+      { formationId: formationOopId, slots: (own && saved.slots.get(`${slotIndex}:OOP`)) || null });
     await fillNumbers(db, clubId, lineups[side].starters.map((p) => p.id));
     const partnerships = await loadPartnerships(db, clubId, lineups[side].starters);
     const ready = await loadReadiness(db, clubId, f.id, partnerships, staffContext, startedAt);
@@ -191,11 +208,13 @@ async function prepareFixture(db, f, startedAt, lease = null) {
     const division = (await db.query('SELECT current_division FROM clubs WHERE id=$1', [clubId])).rows[0].current_division;
     tiers[side] = config.pyramid.divisions.find((d) => d.id === division).tier;
   }
+  const orders = {};
+  for (const [side, clubId] of Object.entries(clubs)) orders[side] = await ordersFor(db, clubId);
   const seed = crypto.randomBytes(32).toString('hex');
   const setup = {
-    matchId: String(f.id), seed, competition: f.competition, knockout: isKnockout(f), weather: weatherOf(f.id),
-    home: { divisionTier: tiers.home, ...lineups.home, tactics: tactics.home },
-    away: { divisionTier: tiers.away, ...lineups.away, tactics: tactics.away },
+    matchId: String(f.id), seed, competition: f.competition, knockout: isKnockout(f), weather: weatherOf(f.id), ...(cup?.theme === 'PENALTY' && { penaltiesOnly: true }), ...(cup?.formation && { fixedFormation: cup.formation }),
+    home: { divisionTier: tiers.home, ...lineups.home, tactics: tactics.home, ...(orders.home.length && { orders: orders.home }) },
+    away: { divisionTier: tiers.away, ...lineups.away, tactics: tactics.away, ...(orders.away.length && { orders: orders.away }) },
   };
   await db.query(
     `INSERT INTO matches(fixture_id, seed, engine_version, config_version, setup, started_at_utc, lease_owner, lease_until_utc)
@@ -219,7 +238,7 @@ async function postResult(db, f, clubs, managers, setup, result, started) {
     const other = side === 'home' ? 'away' : 'home';
     const best = (result.dataHub?.players ?? []).filter((p) => p.side === side && typeof p.rating === 'number')
       .sort((x, y) => y.rating - x.rating || y.goals - x.goals)[0];
-    const reward = (await db.query('SELECT match_cr + ticket_cr + prize_cr + jersey_cr + sponsor_cr AS cr FROM match_rewards WHERE fixture_id=$1 AND club_id=$2', [f.id, me.id])).rows[0];
+    const reward = (await db.query('SELECT match_cr + ticket_cr + prize_cr + jersey_cr + sponsor_cr + tv_cr AS cr FROM match_rewards WHERE fixture_id=$1 AND club_id=$2', [f.id, me.id])).rows[0];
     await post(db, me.user_id, 'MATCH', `match:${f.id}`, {
       fixtureId: String(f.id), competition: f.competition, opponent: foe.name, home: side === 'home',
       goalsFor: result.score[side], goalsAgainst: result.score[other], outcome: !result.winner ? 'D' : result.winner === side ? 'W' : 'L',
@@ -244,7 +263,7 @@ async function finishFixture(db, f, setup, result) {
       JSON.stringify(result.dataHub ?? {}),
       new Date(started.getTime() + result.seconds * 1000).toISOString()]);
 
-  const friendly = f.competition === 'FRIENDLY'; // saved like any match, but changes nothing else
+  const friendly = OUTSIDE.has(f.competition);
   for (const partnership of friendly ? [] : result.dataHub?.partnerships ?? []) {
     if (partnership.adjacentMinutes < MIN_PARTNERSHIP_APPEARANCE_MINUTES) continue;
     const [playerAId, playerBId] = [partnership.playerAId, partnership.playerBId].sort();
@@ -292,6 +311,12 @@ async function finishFixture(db, f, setup, result) {
   }
   await keepFinal(db, f);
   if (friendly) {
+    if (f.competition !== 'FRIENDLY') {
+      await payCupMatch(db, f, result);
+      await postResult(db, f, clubs, managers, setup, result, started);
+      await db.query("UPDATE fixtures SET status='FINISHED' WHERE id=$1", [f.id]);
+      return;
+    }
     const inCharge = (id) => managers.find((c) => c.id === id);
     await payFriendly(db, { home: inCharge(clubs.home), away: inCharge(clubs.away) }, result, f.kickoff_utc);
     await postResult(db, f, clubs, managers, setup, result, started);
@@ -323,7 +348,7 @@ async function finishFixture(db, f, setup, result) {
 // Batch mode: the whole match at once (backfill and tests)
 async function playFixture(db, f) {
   const setup = await prepareFixture(db, f, f.kickoff_utc);
-  await finishFixture(db, f, setup, createMatch(setup).run());
+  await finishFixture(db, f, setup, runMatch(setup));
 }
 
 // Plays everything due at `now`, oldest first. Safe to run from several processes.
@@ -347,6 +372,7 @@ async function runDue(pool, now = new Date(), { limit = Infinity } = {}) {
     played.push(fixture.id);
     if (fixture.competition === 'LOC_CUP') await drawCupRound(pool, fixture.season_id, fixture.continent);
     if (fixture.competition === 'ULC') await advanceUlc(pool, fixture.season_id);
+    if (fixture.cup_stage) await advanceCup(pool, await cupIdOf(pool, fixture.id), now);
   }
   return { played, failed };
 }

@@ -19,6 +19,8 @@ services:
         fromDatabase:
           name: fomo-db
           property: connectionString
+      - key: DISCORD_WEBHOOK_URL   # optional: daily cup winners are posted there. Fill it in on Render, never here
+        sync: false
 
 databases:
   - name: fomo-db

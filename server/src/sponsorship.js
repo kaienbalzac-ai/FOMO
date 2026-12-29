@@ -7,10 +7,10 @@ const { SPONSORS, SLOTS, slotsFor } = require('../../shared/reputation');
 const { loadStanding } = require('./reputation');
 
 const MISSIONS = [
-  { id: 'play_match_daily', frequency: 'DAILY', title: 'Play 1 match', target: 1, cashCr: 500, xp: 20, progress: 'matches' },
-  { id: 'training_daily', frequency: 'DAILY', title: 'Assign 2 hours of Training', target: 2, cashCr: 350, xp: 15, progress: 'training' },
-  { id: 'win_match_weekly', frequency: 'WEEKLY', title: 'Win 1 match', target: 1, cashCr: 1500, xp: 60, progress: 'wins' },
-  { id: 'scout_weekly', frequency: 'WEEKLY', title: 'Complete 1 scouting report', target: 1, cashCr: 800, xp: 35, progress: 'scouting' },
+  { id: 'play_match_daily', frequency: 'DAILY', title: 'Play 1 match', target: 1, cashCr: 10000, xp: 20, progress: 'matches' },
+  { id: 'training_daily', frequency: 'DAILY', title: 'Assign 2 hours of Training', target: 2, cashCr: 7000, xp: 15, progress: 'training' },
+  { id: 'win_match_weekly', frequency: 'WEEKLY', title: 'Win 1 match', target: 1, cashCr: 30000, xp: 60, progress: 'wins' },
+  { id: 'scout_weekly', frequency: 'WEEKLY', title: 'Complete 1 scouting report', target: 1, cashCr: 16000, xp: 35, progress: 'scouting' },
 ];
 
 function utcDate(date) {

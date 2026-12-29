@@ -591,7 +591,7 @@ function createMatch(setup, { view: wanted = false } = {}) {
   // --- shootout ------------------------------------------------------------
   function startShootout() {
     S.phase = 'PENALTIES';
-    S.minuteMark = 120;
+    S.minuteMark = setup.penaltiesOnly ? 0 : 120;
     const first = init.chance(0.5) ? 'home' : 'away';
     S.pens = { home: 0, away: 0, taken: { home: 0, away: 0 }, next: first, winner: null };
     emit('PENALTIES', null, null, { first });
@@ -1090,7 +1090,9 @@ function createMatch(setup, { view: wanted = false } = {}) {
     return name;
   }
 
+  const told = new Set(); // a plan the assistant sent is taken in twice: when it is sent, and when it starts
   function apply({ side, command }) {
+    if (command.by === 'AI' && command.type !== 'PLAYER_ORDER' && !told.has(command)) { told.add(command); emit('ASSISTANT', side, null, { type: command.type, value: command.value ?? null }); }
     const t = teams[side], reject = (reason) => emit('INPUT_REJECTED', side, null, { reason });
     if (PLANS.includes(command.type) && !stopped()) {
       if (command.type === 'TWEAK' && S.tick < (t.tweakReady[command.value] ?? 0)) return reject('COOLDOWN');
@@ -1182,6 +1184,7 @@ function createMatch(setup, { view: wanted = false } = {}) {
     const ended = S.phase, mark = minute();
     const level = S.score.home === S.score.away;
     const to = (phase) => { S.phase = phase; S.phaseTick = 0; emit(phase, null, null); };
+    if (ended === 'PRE_MATCH' && setup.penaltiesOnly) return startShootout();
     if (ended === 'PRE_MATCH') { kickOff(firstKick); return to('FIRST_HALF'); }
     S.minuteMark = mark;
     if (ended === 'FIRST_HALF') return to('HALF_TIME');
@@ -1268,6 +1271,16 @@ function createMatch(setup, { view: wanted = false } = {}) {
       ball: view ? view.ball() : { x: S.ball.x, y: S.ball.y, z: S.ball.z },
       players: SIDES.flatMap((s) => teams[s].pitch.map((p) => ({ id: p.id, side: s, ...(view ? view.player(p) : { x: p.x, y: p.y }) }))),
     }),
+    // All the assistant may know: what a manager can see on the screen
+    situation(side) {
+      const t = teams[side], o = teams[other(side)];
+      return {
+        phase: S.phase, minute: minute(), lead: S.score[side] - S.score[other(side)], ourReds: S.stats[side].reds, theirReds: S.stats[other(side)].reds,
+        shape: t.formation, theirShape: o.formation, strategy: t.strategy, subsLeft: CFG.maxSubs - t.subsUsed,
+        pitch: t.pitch.map((p) => ({ id: p.id, position: p.position, place: p.slotPositionIp, energy: Math.round((1 - p.fatigue) * 100), ordered: !!p.order && S.tick < p.order.until })),
+        bench: t.bench.map((p) => ({ id: p.id, position: p.position, ovr: p.ovr })),
+      };
+    },
     // Where a side's players are meant to stand, for its own manager only
     shape: (side) => ({
       formation: teams[side].formation,

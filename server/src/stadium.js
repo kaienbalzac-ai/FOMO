@@ -1,7 +1,7 @@
 'use strict';
 const crypto = require('node:crypto');
 const { config } = require('../../shared/rules');
-const { SKINS } = require('../../shared/stadiumSkins');
+const { looksOf } = require('./skins');
 const { transaction, HttpError } = require('./db');
 const { rankOf } = require('../../shared/reputation');
 const { loadStanding, gateOf } = require('./reputation');
@@ -109,7 +109,7 @@ async function stadiumStatus(db, userId, now) {
       expectedAttendance,
       estimatedRevenueCr: expectedAttendance * ticketPrice(club.current_division),
     },
-    stands, skin: club.stadium_skin, skins: SKINS,
+    stands, skin: club.stadium_skin, skins: await looksOf(db, userId), diamonds: (await db.query('SELECT diamonds FROM users WHERE id=$1', [userId])).rows[0].diamonds,
   };
 }
 

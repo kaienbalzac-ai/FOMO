@@ -82,6 +82,12 @@ Set `ADMIN_API_URL` to use a different API address, or `ADMIN_PORT` to change th
 port. Sign in with an existing account; only accounts with the `ADMIN` role can enter.
 Bootstrap the first Admin using the SQL command above.
 
+## Daily cup news on Discord
+
+Set `DISCORD_WEBHOOK_URL` to a channel's webhook address (Discord: channel settings, Integrations, Webhooks). The top
+three of every daily cup are posted with their badges when the final ends. Keep the address out of the repository:
+anyone who has it can post in the channel.
+
 ## The app (app/)
 React Native with Expo SDK 58. Screens: Login, Register, Home, Squad / Tactics / Staff, Live match, League / LoC Cup / ULC,
 and Talent / Stadium / Shop as "Coming soon". Lineups are read-only.
@@ -101,7 +107,7 @@ The server address must be reachable from the phone (in Codespaces, set port 300
 ## Not built yet
 - Buying freezes (needs store payments)
 - Daily talent reset refill, talent unlocking
-- Discord bot; general rate limiting
+- General rate limiting; paying for diamonds
 
 ## Starter kit (my choices)
 3 GK, 5 CB, 4 FB, 2 DM, 4 CM, 2 AM, 2 W, 3 ST. OVR is the average of visible attributes.
