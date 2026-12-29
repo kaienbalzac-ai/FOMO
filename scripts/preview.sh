@@ -2,10 +2,13 @@
 # Codespaces or Linux: a local database, the current season, the web build and the server on port 3000.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+# Codespaces calls this on every visit; the first one still running keeps the lock
+exec 9>/tmp/fomo-preview.lock
+flock -n 9 || { echo "The game is already starting or running. Open port 3000 from the Ports tab."; exit 0; }
 B=$(ls -d /usr/lib/postgresql/*/bin | sort -V | tail -1)
 D=$HOME/.fomo-pg
 [ -d "$D/data" ] || { mkdir -p "$D"; "$B/initdb" -D "$D/data" -A trust -U postgres >/dev/null; }
-"$B/pg_ctl" -D "$D/data" status >/dev/null || "$B/pg_ctl" -D "$D/data" -o "-k $D -c listen_addresses=''" -l "$D/log" -w start >/dev/null
+"$B/pg_ctl" -D "$D/data" status >/dev/null || "$B/pg_ctl" -D "$D/data" -o "-k $D -c listen_addresses=''" -l "$D/log" -w start >/dev/null 9>&- # the database outlives this script, so it must not keep the lock
 psql "postgresql://postgres@/postgres?host=$D" -tAc "SELECT 1 FROM pg_database WHERE datname='fomo'" | grep -q 1 \
   || psql "postgresql://postgres@/postgres?host=$D" -qc "CREATE DATABASE fomo"
 export DATABASE_URL="postgresql://postgres@/fomo?host=$D"
@@ -18,4 +21,5 @@ npm run season -- "$year" "$number"
 echo "Playing matches that are already due (a few minutes the first time)…"
 npm run matches || echo "some fixtures could not be played; continuing"
 (cd app && npm run web)
+[ -z "${CODESPACE_NAME:-}" ] || printf '\n\nREADY - open the game here:\nhttps://%s-3000.%s\n\n' "$CODESPACE_NAME" "${GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN:-app.github.dev}"
 exec npm start

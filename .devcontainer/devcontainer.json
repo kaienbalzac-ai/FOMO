@@ -2,5 +2,7 @@
   "name": "FOMO",
   "image": "mcr.microsoft.com/devcontainers/javascript-node:22",
   "postCreateCommand": "sudo apt-get update && sudo apt-get install -y postgresql && npm install && (cd app && npm run setup)",
-  "forwardPorts": [3000, 4173]
+  "postAttachCommand": "bash scripts/preview.sh",
+  "forwardPorts": [3000, 4173],
+  "portsAttributes": { "3000": { "label": "FOMO game", "onAutoForward": "openBrowser" } }
 }
