@@ -22,8 +22,13 @@ const { talentPoints, squadCapacity, talentStatus, unlockTalent, resetTalents } 
 const { HttpError } = require('../src/db');
 const { songFor, validSong } = require('../../shared/songs');
 const songs = require('../src/songs');
+const honours = require('../src/honours');
+const transfers = require('../src/transfers');
 const countryCodes = new Set(require('../../shared/countryCodes.json'));
 const countryDisplayNames = new Intl.DisplayNames(['en'], { type: 'region' });
+const EMPTY_LANDS = new Set(['AQ', 'BV', 'HM', 'TF', 'GS', 'UM', 'IO']); // nobody lives there to play football
+const countries = [...countryCodes].filter((code) => !EMPTY_LANDS.has(code)).map((code) => ({ code, name: countryDisplayNames.of(code) }))
+  .filter(({ name, code }) => name && name !== code).sort((a, b) => a.name.localeCompare(b.name));
 const MAX_BODY_SIZE = 10000;
 const CLUB_SETTINGS_BODY_SIZE = 800000;
 
@@ -32,6 +37,15 @@ function bodySizeLimit(req) {
   return req.method === 'PUT' && (pathname === '/settings/club' || pathname === '/settings/song')
     ? CLUB_SETTINGS_BODY_SIZE
     : MAX_BODY_SIZE;
+}
+
+// A PNG or JPEG as a data address, checked by its first bytes and not only by its name
+function validPicture(value) {
+  if (typeof value !== 'string' || value.length > 760000) return false;
+  const match = /^data:image\/(png|jpeg);base64,([A-Za-z0-9+/]+={0,2})$/.exec(value);
+  if (!match) return false;
+  const start = { png: [137, 80, 78, 71, 13, 10, 26, 10], jpeg: [0xff, 0xd8, 0xff] }[match[1]];
+  return Buffer.from(match[2], 'base64').subarray(0, start.length).equals(Buffer.from(start));
 }
 
 function readBody(req, limit) {
@@ -68,6 +82,8 @@ function createApp({ pool, now = () => new Date(), discordSecret = process.env.D
       parse(raw);
       return { status: 200, body: await auth.linkDiscord(pool, discordSecret, req.headers, raw, at) };
     }
+    // Needed on the sign-up page, before there is an account
+    if (path === 'GET /settings/countries') return { status: 200, body: countries };
     const me = await auth.authenticate(pool, req.headers.authorization, at);
     if (path === 'POST /auth/logout') {
       await pool.query('DELETE FROM sessions WHERE token_hash=$1', [me.tokenHash]);
@@ -228,7 +244,7 @@ function createApp({ pool, now = () => new Date(), discordSecret = process.env.D
     }
     const completeAgreement = /^POST \/recruitment\/agreements\/([0-9a-f-]{36})\/complete$/i.exec(path);
     if (completeAgreement) {
-      return recruitment.completeAgreement(pool, me.userId, completeAgreement[1]);
+      return recruitment.completeAgreement(pool, me.userId, completeAgreement[1], at);
     }
     if (path === 'PUT /settings/club-name') {
       const name = parse(raw).clubName;
@@ -242,7 +258,7 @@ function createApp({ pool, now = () => new Date(), discordSecret = process.env.D
     }
     if (path === 'GET /settings/club') {
       const result = await pool.query(
-        `SELECT id, name AS "clubName", country_code AS "countryCode", logo_data AS "logoData", song,
+        `SELECT id, name AS "clubName", country_code AS "countryCode", logo_data AS "logoData", manager_photo AS "managerPhoto", song,
                 EXISTS (SELECT 1 FROM club_song_clips s WHERE s.club_id=clubs.id) AS "ownSong"
            FROM clubs WHERE user_id=$1`, [me.userId]);
       if (!result.rows[0]) throw new HttpError(404, 'CLUB_NOT_FOUND');
@@ -252,14 +268,17 @@ function createApp({ pool, now = () => new Date(), discordSecret = process.env.D
     if (path === 'PUT /settings/song') return { status: 200, body: await songs.saveClip(pool, me.userId, parse(raw).clip ?? null) };
     const clip = /^GET \/clubs\/([0-9a-f-]{36})\/song$/i.exec(path);
     if (clip) return { status: 200, body: await songs.getClip(pool, clip[1]) };
-    if (path === 'GET /settings/countries') {
-      return {
-        status: 200,
-        body: [...countryCodes].map((code) => ({ code, name: countryDisplayNames.of(code) }))
-          .filter(({ name, code }) => name && name !== code)
-          .sort((a, b) => a.name.localeCompare(b.name)),
-      };
-    }
+    const card = /^GET \/clubs\/([0-9a-f-]{36})\/card$/i.exec(path);
+    if (card) return { status: 200, body: await honours.clubCard(pool, card[1]) };
+    const shots = /^GET \/players\/([0-9a-f-]{36})\/shots$/i.exec(path);
+    if (shots) return { status: 200, body: await honours.shotRecord(pool, shots[1]) };
+    if (path === 'GET /club/history') return { status: 200, body: await honours.clubHistory(pool, me.userId, at) };
+    if (path === 'GET /awards') return { status: 200, body: await honours.awardsView(pool, at) };
+    if (path === 'GET /finance/seasons') return { status: 200, body: await honours.seasonReport(pool, me.userId) };
+    if (path === 'GET /transfers') return { status: 200, body: await transfers.news(pool, me.userId) };
+    const sale = /^(GET|POST) \/squad\/players\/([^/]+)\/sale$/.exec(path);
+    if (sale?.[1] === 'GET') return { status: 200, body: await transfers.saleOffers(pool, me.userId, sale[2], at) };
+    if (sale) return transfers.sell(pool, me.userId, sale[2], parse(raw), at);
     if (path === 'PUT /settings/club') {
       const body = parse(raw);
       const hasName = Object.hasOwn(body, 'clubName');
@@ -267,32 +286,25 @@ function createApp({ pool, now = () => new Date(), discordSecret = process.env.D
       const hasLogo = Object.hasOwn(body, 'logoData');
       const hasSong = Object.hasOwn(body, 'song');
       if (hasSong && !validSong(body.song)) throw new HttpError(400, 'BAD_SONG');
-      if (!hasName && !hasCountry && !hasLogo && !hasSong) throw new HttpError(400, 'EMPTY_SETTINGS');
+      if (!hasName && !hasCountry && !hasLogo && !hasSong && !Object.hasOwn(body, 'managerPhoto')) throw new HttpError(400, 'EMPTY_SETTINGS');
       if (hasName && (typeof body.clubName !== 'string' || body.clubName.trim().length < 3 || body.clubName.trim().length > 48)) {
         throw new HttpError(400, 'BAD_CLUB_NAME');
       }
       if (hasCountry && (typeof body.countryCode !== 'string' || !countryCodes.has(body.countryCode))) {
         throw new HttpError(400, 'BAD_COUNTRY_CODE');
       }
-      if (hasLogo && body.logoData !== null) {
-        if (typeof body.logoData !== 'string' || body.logoData.length > 760000) throw new HttpError(400, 'BAD_CLUB_LOGO');
-        const match = /^(data:image\/(?:png|jpeg);base64,)([A-Za-z0-9+/]+={0,2})$/.exec(body.logoData);
-        if (!match) throw new HttpError(400, 'BAD_CLUB_LOGO');
-        const bytes = Buffer.from(match[2], 'base64');
-        const png = bytes.length >= 8 && bytes.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]));
-        const jpeg = bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
-        if ((match[1] === 'data:image/png;base64,' && !png)
-          || (match[1] === 'data:image/jpeg;base64,' && !jpeg)) throw new HttpError(400, 'BAD_CLUB_LOGO');
-      }
+      if (hasLogo && body.logoData !== null && !validPicture(body.logoData)) throw new HttpError(400, 'BAD_CLUB_LOGO');
+      const hasPhoto = Object.hasOwn(body, 'managerPhoto');
+      if (hasPhoto && body.managerPhoto !== null && !validPicture(body.managerPhoto)) throw new HttpError(400, 'BAD_CLUB_LOGO');
       const result = await pool.query(
         `UPDATE clubs SET name=COALESCE($2,name), country_code=COALESCE($3,country_code),
                 logo_data=CASE WHEN $4 THEN $5 ELSE logo_data END,
-                song=COALESCE($6,song)
+                song=COALESCE($6,song), manager_photo=CASE WHEN $7 THEN $8 ELSE manager_photo END
           WHERE user_id=$1
-          RETURNING name AS "clubName", country_code AS "countryCode", logo_data AS "logoData", id, song,
+          RETURNING name AS "clubName", country_code AS "countryCode", logo_data AS "logoData", manager_photo AS "managerPhoto", id, song,
                     EXISTS (SELECT 1 FROM club_song_clips s WHERE s.club_id=clubs.id) AS "ownSong"`,
         [me.userId, hasName ? body.clubName.trim() : null, hasCountry ? body.countryCode : null, hasLogo,
-          hasLogo ? body.logoData : null, hasSong ? body.song : null]);
+          hasLogo ? body.logoData : null, hasSong ? body.song : null, hasPhoto, hasPhoto ? body.managerPhoto : null]);
       if (!result.rows[0]) throw new HttpError(404, 'CLUB_NOT_FOUND');
       const { id, song, ...club } = result.rows[0];
       return { status: 200, body: { clubId: id, ...club, song: song ?? songFor(id) } };

@@ -1,5 +1,6 @@
 'use strict';
 // Season-long loans with bot clubs. A bot answers at once; the player always goes home when the season is settled.
+const { record } = require('./transfers');
 const { config } = require('../../shared/rules');
 const { transaction, HttpError } = require('./db');
 const { creditClub, squadCapacity } = require('./progression');
@@ -120,6 +121,7 @@ async function borrow(pool, userId, body, now) {
       [player.id, player.club_id, club.id, season.season_id, cost.feeCr, ownerWage, now.toISOString()]);
     await db.query(`INSERT INTO recruitment_history(user_id, player_id, player_name, event_type, fee_cr, wage_cr) VALUES ($1,$2,$3,'LOAN',$4,$5)`,
       [userId, player.id, player.name, cost.feeCr, cost.wageCr]);
+    await record(db, { player, from: player.club_id, to: club.id, feeCr: cost.feeCr, kind: 'LOAN', now });
     return { status: 201, body: { playerId: player.id, club: player.club, ...cost } };
   });
 }

@@ -71,6 +71,7 @@ function PlayerCard({ player, onPress }) {
         <View style={{ alignItems: 'flex-end', gap: 4 }}>
           <T style={{ fontSize: 11, fontWeight: '800', color: ROLE_COLOR[player.squadRole] }}>{ROLE_TEXT[player.squadRole]}</T>
           {player.ovr ? <T style={{ fontWeight: '800', fontSize: 16 }}>{player.ovr}</T> : null}
+          {player.academy ? <T style={{ fontSize: 10, fontWeight: '700', color: C.lime }}>YOUR ACADEMY</T> : null}
           {player.agentDeal ? <T style={{ fontSize: 10, fontWeight: '700', color: C.violetSoft }}>AGENT DEAL</T> : null}
         </View>
       </Card>
@@ -101,13 +102,13 @@ function AgentFeed({ players, onPick }) {
 }
 
 const PAGE = 20;
-const SOURCES = [['ALL', 'All'], ['FREE_AGENT', 'Free'], ['TRANSFER_LIST', 'Transfer'], ['YOUNG', 'Young']];
+const SOURCES = [['ALL', 'All'], ['FREE_AGENT', 'Free'], ['TRANSFER_LIST', 'Transfer'], ['YOUNG', 'Young'], ['ACADEMY', 'Academy']];
 
 // What kind of player you need first, then who is on the market
 function Market({ players, source, position, onSource, onPosition, onPick, onBack }) {
   const [role, setRole] = useState('ALL');
   const [shown, setShown] = useState(PAGE);
-  const list = (players.data?.players ?? []).filter((p) => (!position || p.position === position) && (source === 'YOUNG' ? p.age <= YOUNG : source === 'ALL' || p.listingType === source));
+  const list = (players.data?.players ?? []).filter((p) => (!position || p.position === position) && (source === 'YOUNG' ? p.age <= YOUNG : source === 'ACADEMY' ? p.academy : source === 'ALL' || p.listingType === source));
   const counts = roleCounts(list);
   const found = inRole(list, role);
   const choose = (change) => (value) => { setShown(PAGE); change(value); };
@@ -285,7 +286,7 @@ export default function Recruitment({ position: wanted = null, section: opened =
   const [section, setSection] = useState(wanted ? 'players' : opened);
   const [position, setPosition] = useState(wanted);
   const [playerType, setPlayerType] = useState('ALL');
-  const players = useLoad(`/recruitment/players?type=${playerType === 'YOUNG' ? 'ALL' : playerType}${position ? `&position=${position}` : ''}`);
+  const players = useLoad(`/recruitment/players?type=${['YOUNG', 'ACADEMY'].includes(playerType) ? 'ALL' : playerType}${position ? `&position=${position}` : ''}`);
   const market = useLoad('/recruitment/players?type=TRANSFER_LIST'); // for the agents
   const pick = (player) => setSelectedPlayer({ ...player, staff: data.data?.staff ?? [], seesFairValue: !!market.data?.seesFairValue });
   const reports = useLoad('/recruitment/reports');

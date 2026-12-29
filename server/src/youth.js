@@ -1,5 +1,6 @@
 'use strict';
 // Keeps the free-agent pool fresh: once a season, new teenagers arrive and the oldest listings leave.
+const crypto = require('node:crypto');
 const { transaction } = require('./db');
 const { post } = require('./inbox');
 const { config } = require('../../shared/rules');
@@ -7,7 +8,7 @@ const { generateYouth } = require('../../shared/starter');
 
 const RULES = config.youth;
 
-async function addYouth(db, player) {
+async function addYouth(db, player, academyClubId = null) {
   const id = (await db.query(
     `INSERT INTO players(club_id, name, position, is_goalkeeper, ovr, potential, attributes, avatar, preferred_foot, traits,
                          preferred_foot_rating, age, country_code, wage_cr)
@@ -19,7 +20,16 @@ async function addYouth(db, player) {
   await db.query(
     `INSERT INTO player_hidden(player_id, consistency, important_matches, injury_proneness, dirtiness, versatility)
      VALUES ($1,$2,$3,$4,$5,$6)`, [id, h.consistency, h.important_matches, h.injury_proneness, h.dirtiness, h.versatility]);
-  await db.query("INSERT INTO recruitment_market(player_id, listing_type, asking_fee_cr) VALUES ($1,'FREE_AGENT',0)", [id]);
+  await db.query("INSERT INTO recruitment_market(player_id, listing_type, asking_fee_cr, academy_club_id) VALUES ($1,'FREE_AGENT',0,$2)", [id, academyClubId]);
+}
+
+// New teenagers from the club's own country, for that club alone. Every country's academy is equally good.
+async function openAcademy(db, clubId, country) {
+  const positions = Object.keys(config.newClub.composition).filter((p) => p !== 'GK');
+  for (let i = 0; i < RULES.academyPlayers; i++) {
+    const [position] = positions.splice(crypto.randomInt(positions.length), 1);
+    await addYouth(db, generateYouth(position, undefined, country), clubId);
+  }
 }
 
 // Returns how many arrived, or 0 if this season already had its intake
@@ -27,6 +37,8 @@ function refreshFreeAgents(pool, seasonId, now) {
   return transaction(pool, async (db) => {
     const season = (await db.query('SELECT youth_added_at_utc FROM seasons WHERE id=$1 FOR UPDATE', [seasonId])).rows[0];
     if (!season || season.youth_added_at_utc) return 0;
+    // Last season's academy players nobody signed are now free for everyone
+    await db.query('UPDATE recruitment_market SET academy_club_id=NULL WHERE academy_club_id IS NOT NULL');
     let added = 0;
     for (const position of Object.keys(config.newClub.composition)) {
       // A player somebody is about to sign is counted but never removed
@@ -42,10 +54,13 @@ function refreshFreeAgents(pool, seasonId, now) {
       added += arrivals;
     }
     await db.query('UPDATE seasons SET youth_added_at_utc=$2 WHERE id=$1', [seasonId, now.toISOString()]);
-    const { rows: managers } = await db.query('SELECT user_id FROM clubs WHERE user_id IS NOT NULL ORDER BY user_id');
-    for (const m of managers) await post(db, m.user_id, 'YOUTH', `youth:${seasonId}`, { count: added }, now);
+    const { rows: managers } = await db.query('SELECT id, user_id, country_code FROM clubs WHERE user_id IS NOT NULL ORDER BY user_id');
+    for (const m of managers) {
+      await openAcademy(db, m.id, m.country_code.trim());
+      await post(db, m.user_id, 'YOUTH', `youth:${seasonId}`, { count: added, academy: RULES.academyPlayers }, now);
+    }
     return added;
   });
 }
 
-module.exports = { refreshFreeAgents };
+module.exports = { refreshFreeAgents, openAcademy };

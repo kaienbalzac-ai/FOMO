@@ -30,6 +30,7 @@ const LINES = {
   RED_CARD: (x) => [`RED CARD! ${x.who} is sent off. ${x.club} are a man down.`],
   VAR_CHECK: (x) => [`VAR is checking ${CHECK[x.kind] ?? 'the decision'}…`],
   PENALTY_AWARDED: (x) => [`PENALTY to ${x.club}! ${x.who} was fouled in the box.`],
+  PENALTY_READY: (x) => [`${x.who} puts the ball on the spot.`],
   PENALTY_OVERTURNED: () => ['No penalty. VAR changes the decision.'],
   SUBSTITUTION: (x) => [`${x.club} make a change: ${x.who} on, ${x.other} off.`],
   SHOOTOUT_GOAL: (x) => [`${x.who} scores his penalty.`],

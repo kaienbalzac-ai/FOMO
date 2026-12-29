@@ -5,9 +5,11 @@ const { promisify } = require('node:util');
 const { config } = require('../../shared/rules');
 const { transaction, HttpError } = require('./db');
 const { creditClub } = require('./progression');
-const { seedClub } = require('./squad');
+const { seedClub, settleIn } = require('./squad');
+const { openAcademy } = require('./youth');
 const { takeOverBot } = require('./takeover');
 
+const countryCodes = new Set(require('../../shared/countryCodes.json'));
 const scrypt = promisify(crypto.scrypt);
 const sha256 = (s) => crypto.createHash('sha256').update(s).digest('hex');
 const SESSION_DAYS = 30, MAX_FAILURES = 5, LOCK_MINUTES = 15;
@@ -30,11 +32,12 @@ async function createSession(db, userId, now) {
 
 const validPassword = (p) => typeof p === 'string' && p.length >= 8 && p.length <= 128;
 
-async function register(pool, { username, password, clubName, continent } = {}, now) {
+async function register(pool, { username, password, clubName, continent, countryCode = 'GB' } = {}, now) {
   if (typeof username !== 'string' || !/^[A-Za-z0-9_]{3,32}$/.test(username)) throw new HttpError(400, 'BAD_USERNAME');
   if (!validPassword(password)) throw new HttpError(400, 'BAD_PASSWORD');
   if (typeof clubName !== 'string' || clubName.trim().length < 3 || clubName.length > 48) throw new HttpError(400, 'BAD_CLUB_NAME');
   if (!config.continents.some((c) => c.id === continent)) throw new HttpError(400, 'BAD_CONTINENT');
+  if (!countryCodes.has(countryCode)) throw new HttpError(400, 'BAD_COUNTRY_CODE');
   const passwordHash = await hashPassword(password);
   try {
     return await transaction(pool, async (db) => {
@@ -48,6 +51,9 @@ async function register(pool, { username, password, clubName, continent } = {}, 
           [userId, clubName.trim(), continent, now.toISOString()])).rows[0].id;
         await seedClub(db, clubId);
       }
+      const { id: clubId } = (await db.query('UPDATE clubs SET country_code=$2 WHERE user_id=$1 RETURNING id', [userId, countryCode])).rows[0];
+      await settleIn(db, clubId, countryCode);
+      await openAcademy(db, clubId, countryCode);
       await creditClub(db, userId, config.newClub.cr, 'STARTER_KIT');
       await db.query("INSERT INTO stadium_stands(user_id, side) SELECT $1, unnest(ARRAY['NORTH','SOUTH','EAST','WEST'])", [userId]);
       await post(db, userId, 'WELCOME', 'welcome', { club: clubName.trim(), cr: config.newClub.cr }, now);

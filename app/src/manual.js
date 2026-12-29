@@ -29,11 +29,16 @@ export const MANUAL = [
   { icon: '♟', title: 'Players', lines: [
     'The heart is morale and the lightning is energy. Both change how a player performs.',
     'Matches cost energy and it comes back with time. Rest tired players or use your bench.',
+    'Your academy finds three young players from your country each season. Look under Academy in the market.',
+    'Every country is equally strong. Only names and flags are different.',
     'Training lifts a player until he reaches his potential.',
   ] },
   { icon: '⌕', title: 'Buying and borrowing', lines: [
     'Scout a player first to see more about him.',
     'Offers close to the fair value have the best chance.',
+    'To sell a player, open his profile, tap ⋮ and choose SELL. Offers change every day.',
+    'You can sell three players a season, and a new player only after 14 days.',
+    'Now and then a club pays about double. That is a jackpot, and everyone sees it in Transfer News.',
     'Agents bring players at a special price for one day.',
     'You can borrow up to three players until the season ends, or lend yours out to play.',
   ] },
@@ -48,6 +53,12 @@ export const MANUAL = [
     'The top of the table goes up and the bottom goes down. Some places play a playoff on day 27.',
     'Your continent has its own cup: lose and you are out.',
     'Clubs with (Bot) in the name have no manager. A new manager can take one over.',
+  ] },
+  { icon: '♛', title: 'Trophies and awards', lines: [
+    'The Trophy Room shows what your club has won, season by season.',
+    'The FOMO Golden Ball goes to the best player in the world when a season ends. Follow the race in Awards.',
+    'Finance, then SEASONS, shows your profit or loss and the players you sold.',
+    'Open a player and tap Shots to see where he aims.',
   ] },
   { icon: '♪', title: 'Your club song', lines: [
     'Open the settings with ⚙ on the Club Hub.',

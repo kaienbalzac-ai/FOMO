@@ -27,6 +27,7 @@ const goalX = (s) => (s === 'home' ? 105 : 0); // goal that side s attacks
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 const round = (v) => Math.round(v * 10) / 10 + 0; // + 0 turns -0 into 0: the database cannot keep -0
+const cm = (v) => Math.round(v * 100) / 100 + 0;
 const toPitch = (side, x, y) => (side === 'home' ? { x, y } : { x: 105 - x, y: 68 - y });
 
 function createMatch(setup) {
@@ -491,7 +492,7 @@ function createMatch(setup) {
       const angle = Math.abs(from.y - P.GOAL.centreY) / Math.max(range, 1);
       const quality = kind === 'PENALTY' ? X.penalty : clamp(X.close * Math.exp(-range / X.falloff) * (1 - X.angle * angle) * (kind === 'FREE_KICK' ? X.freeKick : 1), 0.01, 0.9);
       const local = side === 'home' ? from : { x: 105 - from.x, y: 68 - from.y };
-      S.shot.log = { tick: S.tick, minute: minute(), side, playerId: player.id, x: round(local.x), y: round(local.y), quality: Math.round(quality * 100) / 100, result: 'MISS' };
+      S.shot.log = { tick: S.tick, minute: minute(), side, playerId: player.id, x: round(local.x), y: round(local.y), quality: Math.round(quality * 100) / 100, result: 'MISS', kind, keeperId: keeper?.id ?? null, hitY: null, hitZ: null };
       shotLog.push(S.shot.log);
       pressure(side, 4);
     }
@@ -516,6 +517,8 @@ function createMatch(setup) {
     if ((px - gx) * (b.x - gx) > 0 && b.t < 4) return undefined; // still in flight
     const f = b.x === px ? 0 : clamp((gx - px) / (b.x - px), 0, 1);
     const hit = { y: py + (b.y - py) * f, z: pz + (b.z - pz) * f };
+    // As the shooter sees the goal: metres right of the middle, and height
+    if (sh.log && b.t < 4) Object.assign(sh.log, { hitY: cm(sh.side === 'home' ? hit.y - 34 : 34 - hit.y), hitZ: cm(Math.max(0, hit.z)) });
     const defending = other(sh.side);
     const inShootout = S.phase === 'PENALTIES';
     const restart = () => (inShootout ? shootoutKick(sh.side, false) : setPiece('GOAL_KICK', defending, toPitch(defending, 6, 34)));
@@ -571,6 +574,7 @@ function createMatch(setup) {
 
   function nextKick() {
     const side = S.pens.next;
+    announceTaker(side, shootoutTaker(side));
     setPiece('SHOOTOUT', side, { x: goalX(side) - 11 * dir(side), y: 34 }, SHOOTOUT.secondsPerKick * HZ);
   }
 
@@ -629,7 +633,8 @@ function createMatch(setup) {
         emit('PENALTY_OVERTURNED', side, victim);
         return setPiece('GOAL_KICK', tackler.side, toPitch(tackler.side, 6, 34));
       }
-      return setPiece('PENALTY', side, { x: goalX(side) - 11 * dir(side), y: 34 });
+      announceTaker(side, penaltyTaker(side));
+      return setPiece('PENALTY', side, { x: goalX(side) - 11 * dir(side), y: 34 }, PENALTY_WAIT);
     }
     return setPiece('FREE_KICK', side, spot);
   }
@@ -671,23 +676,32 @@ function createMatch(setup) {
     return { attackers, defenders };
   }
 
+  const PENALTY_WAIT = 4 * HZ; // time to place the ball, and for the managers to see the taker's record
+  const strongest = (side, ...n) => teams[side].pitch.filter((p) => p.position !== 'GK').reduce((a, p) => (!a || skill(p, ...n) > skill(a, ...n) ? p : a), null);
+  const penaltyTaker = (side) => chosenTaker(side, 'penalty') ?? bestArchetype(side, teams[side].setPiecePlan.penaltyTaker) ?? strongest(side, 'shooting', 'decisions');
+  const announceTaker = (side, taker) => { if (taker) emit('PENALTY_READY', side, taker, { keeperId: keeperOf(other(side))?.id ?? null }); };
+  function shootoutTaker(side) {
+    const squad = teams[side].pitch;
+    const preferred = chosenTaker(side, 'penalty') ?? bestArchetype(side, teams[side].setPiecePlan.penaltyTaker);
+    const order = [...squad].sort((a, b) => {
+      const keeper = Number(a.position === 'GK') - Number(b.position === 'GK');
+      if (keeper) return keeper;
+      if (a === b) return 0;
+      if (a === preferred) return -1;
+      if (b === preferred) return 1;
+      return skill(b, 'shooting', 'decisions') - skill(a, 'shooting', 'decisions')
+        || String(a.id).localeCompare(String(b.id));
+    });
+    return order[S.pens.taken[side] % order.length];
+  }
+
   function takeSetPiece() {
     const { kind, side, spot } = S.dead;
     const squad = teams[side].pitch;
     const best = (...n) => squad.filter((p) => p.position !== 'GK').reduce((a, p) => (!a || skill(p, ...n) > skill(a, ...n) ? p : a), null);
     let taker;
     if (kind === 'SHOOTOUT') {
-      const preferred = chosenTaker(side, 'penalty') ?? bestArchetype(side, teams[side].setPiecePlan.penaltyTaker);
-      const order = [...squad].sort((a, b) => {
-        const keeper = Number(a.position === 'GK') - Number(b.position === 'GK');
-        if (keeper) return keeper;
-        if (a === b) return 0;
-        if (a === preferred) return -1;
-        if (b === preferred) return 1;
-        return skill(b, 'shooting', 'decisions') - skill(a, 'shooting', 'decisions')
-          || String(a.id).localeCompare(String(b.id));
-      });
-      taker = order[S.pens.taken[side] % order.length];
+      taker = shootoutTaker(side);
       Object.assign(taker, spot);
       return shoot(taker, 'PENALTY');
     }
@@ -734,7 +748,7 @@ function createMatch(setup) {
       }
       return giveBall(clearance, 4);
     }
-    if (kind === 'PENALTY') taker = chosenTaker(side, 'penalty') ?? bestArchetype(side, teams[side].setPiecePlan.penaltyTaker) ?? best('shooting', 'decisions');
+    if (kind === 'PENALTY') taker = penaltyTaker(side);
     else if (kind === 'GOAL_KICK') taker = keeperOf(side);
     else if (kind === 'FREE_KICK') taker = chosenTaker(side, 'freeKick') ?? bestArchetype(side, teams[side].setPiecePlan.freeKickTaker) ?? best('shooting', 'technique');
     else taker = nearest(side, spot);

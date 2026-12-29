@@ -17,6 +17,9 @@ import { Button, Card, Muted, Row, Screen, T, Tabs, Title, Waiting } from '../ui
 import { MatchReport } from './MatchReport';
 import MatchPitch from './MatchPitch';
 import Highlights from './Highlights';
+import { Room } from './DressingRoom';
+import { MatchIntro, PenaltyCard } from './MatchIntro';
+import { penaltyNow } from '../story';
 
 const STRATEGIES = ['DEFENSIVE', 'BALANCED', 'ATTACKING', 'OVERLOAD'];
 const MENTALITIES = ['VERY_DEFENSIVE', 'DEFENSIVE', 'BALANCED', 'ATTACKING', 'VERY_ATTACKING'];
@@ -380,9 +383,28 @@ function DataHub({ state }) {
   );
 }
 
+// Half time: your team in the dressing room, with how each player is doing
+function HalfTime({ state, logo, onPick }) {
+  const { pitch, bench } = teamSheet(state, state.side);
+  const numbers = new Map((state.dataHub?.players ?? []).map((p) => [p.playerId, p]));
+  const seat = (p, starter) => {
+    const d = numbers.get(p.id), rated = starter && typeof d?.rating === 'number';
+    return { id: p.id, name: p.name, starter, line: rated ? `${d.rating.toFixed(1)}${d.energy === null ? '' : ` ⚡${d.energy}`}` : p.position, warn: rated && (isStruggling(d.rating) || d.energy < 35) };
+  };
+  return (
+    <Room club={state.clubs[state.side]} logo={logo} players={[...pitch.map((p) => seat(p, true)), ...bench.map((p) => seat(p, false))]}
+      onPick={(id) => (pitch.some((p) => p.id === id) ? onPick(id) : null)}>
+      <T style={{ fontWeight: '800', fontSize: 15 }}>{state.phase === 'HALF_TIME' ? 'HALF TIME' : 'BREAK'}</T>
+      <T style={{ fontSize: 26, fontWeight: '900' }}>{state.score.home} - {state.score.away}</T>
+      <Muted style={{ textAlign: 'center' }}>Talk to the team or change your plan below.</Muted>
+    </Room>
+  );
+}
+
 export default function Live({ fixtureId }) {
   const { token, api } = useApp();
   const { state, send, dispatch } = useLiveMatch(token, fixtureId);
+  const club = useLoad('/settings/club');
   const sound = useMatchSounds(state, api);
   const [picked, setPicked] = useState(null); // the player whose sheet is open
   const [subs, setSubs] = useState(null); // { out } while the substitution sheet is open
@@ -406,6 +428,8 @@ export default function Live({ fixtureId }) {
   const canSub = !!state.side && !state.over && used < MAX_SUBS;
   const playing = !!state.side && !state.over;
   const live = playing && state.dataHub ? new Map(state.dataHub.players.map((p) => [p.playerId, p])) : null;
+  const penalty = penaltyNow(state);
+  const resting = playing && (state.phase === 'HALF_TIME' || state.phase === 'ET_BREAK');
   const onPitch = playing && picked && teamSheet(state, state.side).pitch.some((p) => p.id === picked);
   return (
     <Screen>
@@ -423,7 +447,9 @@ export default function Live({ fixtureId }) {
       {entering ? <T style={{ textAlign: 'center', fontWeight: '700', color: entering.side === (state.side ?? 'home') ? C.lime : C.violetSoft }} accessibilityLiveRegion="polite">♪ {state.clubs[entering.side]} walk out</T>
         : state.phase === 'PRE_MATCH' ? <T style={{ textAlign: 'center', fontWeight: '700' }}>Get ready</T> : null}
       {review ? <T style={s.banner} accessibilityLiveRegion="assertive">{review}</T> : null}
-      <MatchPitch frame={walkout(state.frame)} mine={state.side ?? 'home'} live={live} ordered={(id) => activeOrder(state, id)} onPick={playing ? setPicked : null} />
+      {penalty ? <PenaltyCard key={penalty.seq} penalty={penalty} /> : null}
+      {resting ? <HalfTime state={state} logo={club.data?.logoData} onPick={setPicked} /> : <MatchPitch frame={walkout(state.frame)} mine={state.side ?? 'home'} live={live} ordered={(id) => activeOrder(state, id)} onPick={playing ? setPicked : null} />}
+      {state.phase === 'PRE_MATCH' && state.songs ? <MatchIntro songs={state.songs} active={entering?.side} /> : null}
       {state.side && !state.over ? (
         <Row style={{ justifyContent: 'center' }}>
           {Array.from({ length: MAX_SUBS }, (_, i) => <T key={i} style={{ color: i < MAX_SUBS - used ? C.lime : C.line, fontWeight: '700' }}>⇄</T>)}

@@ -33,7 +33,7 @@ const COPY = {
   }),
   BOARD_GOALS: (d) => ({ icon: '🎯', title: `The board’s goals for ${seasonName(d)}`, body: d.goals.map((g) => `${goalText(g)} (${num(g.rewardCr)} CR).`).join(' '), action: { label: 'SEE THE BOARD', go: ['board'] } }),
   AWARD: (d) => ({ icon: '⭐', title: `${d.player} wins an award`, body: `${d.award}, ${d.season}.`, action: { label: 'SEE YOUR PLAYERS', go: ['squad'] } }),
-  YOUTH: (d) => ({ icon: '🌱', title: 'New young players', body: `${d.count} teenagers are looking for their first club. Scout them before another manager does.`, action: { label: 'OPEN THE MARKET', go: ['recruitment', { section: 'players' }] } }),
+  YOUTH: (d) => ({ icon: '🌱', title: 'New young players', body: `${d.academy ? `Your academy has ${d.academy} new players from your country. Only you can sign them this season. ` : ''}${d.count} more teenagers are looking for their first club.`, action: { label: 'OPEN THE MARKET', go: ['recruitment', { section: 'players' }] } }),
   CHALLENGE: (d) => ({ icon: '📨', title: `${d.club} want a friendly`, body: `Kick-off: ${time(d)}.`, action: { label: 'ANSWER', go: ['matches', { tab: 'friendly' }] } }),
   CHALLENGE_YES: (d) => ({ icon: '🤝', title: `${d.club} said yes`, body: 'The friendly is on.', action: { label: 'SEE FRIENDLIES', go: ['matches', { tab: 'friendly' }] } }),
   CHALLENGE_NO: (d) => ({ icon: '🚫', title: `${d.club} said no`, body: 'They do not want to play this friendly.', action: { label: 'FIND ANOTHER CLUB', go: ['matches', { tab: 'friendly' }] } }),

@@ -2,6 +2,7 @@
 // Starter squad and staff generator. rng(n) returns an integer from 0 to n-1.
 const crypto = require('node:crypto');
 const { config } = require('./rules');
+const { nameFrom } = require('./names');
 const { traitsForPlayer } = require('./playerTraits');
 
 const OUTFIELD = ['aerial', 'crossing', 'dribbling', 'passing', 'shooting', 'tackling', 'technique', 'aggression',
@@ -82,13 +83,14 @@ function generateSquad(rng = (n) => crypto.randomInt(n)) {
 }
 
 // A teenager with little ability today and a lot of room to grow
-function generateYouth(position, rng = (n) => crypto.randomInt(n)) {
+function generateYouth(position, rng = (n) => crypto.randomInt(n), country = null) {
   const { age, ovr, growth, maxPotential, countries } = config.youth;
   const now = between(rng, ovr[0], ovr[1]);
+  const countryCode = country ?? pick(rng, countries); // changes his name and flag, never his numbers
   return {
-    ...makePlayer(rng, position, now, makeName(rng, new Set())),
+    ...makePlayer(rng, position, now, nameFrom(countryCode, rng)),
     potential: Math.min(maxPotential, now + between(rng, growth[0], growth[1])),
-    age: between(rng, age[0], age[1]), countryCode: pick(rng, countries),
+    age: between(rng, age[0], age[1]), countryCode,
   };
 }
 

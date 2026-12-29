@@ -388,7 +388,7 @@ test('set-piece instructions validate, change corners, use the chosen taker, and
   assert.deepStrictEqual(play(8803, () => older, older).result, play(8803, () => neutral, neutral).result);
 
   let taken = 0;
-  for (let seed = 8810; seed < 8818; seed++) {
+  for (let seed = 8810; seed < 8840; seed++) {
     const { result, taker } = play(seed, (id) => ({ ...neutral, takers: { ...takers, corner: id }, corner: { aim: 'FAR_POST', delivery: 'OUTSWINGER', commitment: 'STAY_HIGH' } }),
       { ...neutral, cornerDefence: { marking: 'PLAYER', posts: 'BOTH', commitment: 'COUNTER' } });
     const sentOff = result.events.some((e) => e.type === 'RED_CARD' && e.playerId === taker.id);

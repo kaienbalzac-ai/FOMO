@@ -1,6 +1,7 @@
 'use strict';
 const { transaction, HttpError } = require('./db');
 const { config } = require('../../shared/rules');
+const { record } = require('./transfers');
 const { squadCapacity } = require('./progression');
 const { talentTotals } = require('./talents');
 const { RULES: MARKET, bestByPosition, deal, fairValue, squadRole } = require('../../shared/market');
@@ -193,13 +194,14 @@ async function getPlayerList(pool, userId, listingType, now = new Date(), positi
   const agents = await agentDeals(pool, now);
   const best = bestByPosition((await pool.query('SELECT position, ovr FROM players WHERE club_id=$1', [club.id])).rows);
   const { rows } = await pool.query(
-    `SELECT ${PLAYER_SELECT}, p.price_factor, m.listing_type AS "listingType", m.asking_fee_cr AS "askingFeeCr",
+    `SELECT ${PLAYER_SELECT}, p.price_factor, m.listing_type AS "listingType", m.asking_fee_cr AS "askingFeeCr", m.academy_club_id IS NOT NULL AS academy,
             COALESCE(r.status, 'NOT_SCOUTED') AS "scoutStatus", r.scouted_percent AS "scoutedPercent",
             r.finishes_at_utc AS "scoutingFinishesAt", r.completed_at_utc AS "scoutedCompletedAt"
        FROM recruitment_market m
        JOIN players p ON p.id=m.player_id
        LEFT JOIN scouting_reports r ON r.user_id=$1 AND r.player_id=p.id
       WHERE ($2='ALL' OR m.listing_type=$2) AND (r.status IS NULL OR r.status <> 'REJECTED')
+        AND (m.academy_club_id IS NULL OR m.academy_club_id=$3)
         AND ((m.listing_type='FREE_AGENT' AND p.club_id IS NULL)
           OR (m.listing_type='TRANSFER_LIST' AND p.club_id IS NOT NULL AND p.club_id <> $3))
         AND ($4::text IS NULL OR p.position=$4)
@@ -259,8 +261,9 @@ async function startScouting(pool, userId, body, now = new Date()) {
     if (activeJob) throw new HttpError(409, 'SCOUT_BUSY');
     const player = (await db.query(
       `SELECT p.id FROM players p JOIN recruitment_market m ON m.player_id=p.id
-        WHERE p.id=$1 AND m.listing_type IN ('FREE_AGENT','TRANSFER_LIST')`,
-      [playerId])).rows[0];
+        WHERE p.id=$1 AND m.listing_type IN ('FREE_AGENT','TRANSFER_LIST')
+          AND (m.academy_club_id IS NULL OR m.academy_club_id=$2)`,
+      [playerId, club.id])).rows[0];
     if (!player) throw new HttpError(404, 'PLAYER_NOT_FOUND');
     const startedAt = new Date(now);
     const { SCOUT_TIME: fasterPct } = await talentTotals(db, club.id);
@@ -298,8 +301,9 @@ async function createAgreement(pool, userId, body) { // free agents
     const club = await clubForUser(db, userId, true);
     const player = (await db.query(
       `SELECT p.id, p.ovr, p.wage_cr, p.price_factor FROM players p JOIN recruitment_market m ON m.player_id=p.id
-        WHERE p.id=$1 AND m.listing_type='FREE_AGENT' AND p.club_id IS NULL FOR UPDATE OF p`,
-      [playerId])).rows[0];
+        WHERE p.id=$1 AND m.listing_type='FREE_AGENT' AND p.club_id IS NULL
+          AND (m.academy_club_id IS NULL OR m.academy_club_id=$2) FOR UPDATE OF p`,
+      [playerId, club.id])).rows[0];
     if (!player) throw new HttpError(409, 'RECRUITMENT_PLAYER_NOT_AVAILABLE');
     const budget = await budgetStatus(db, userId, club, { fee: 0, wage: wageCr });
     if (budget.availableWageCr < wageCr) throw new HttpError(409, 'INSUFFICIENT_WAGE_BUDGET');
@@ -318,12 +322,12 @@ async function createAgreement(pool, userId, body) { // free agents
   });
 }
 
-async function completeAgreement(pool, userId, agreementId) {
+async function completeAgreement(pool, userId, agreementId, now = new Date()) {
   if (!UUID.test(agreementId ?? '')) throw badRequest();
   return transaction(pool, async (db) => {
     const club = await clubForUser(db, userId, true);
     const agreement = (await db.query(
-      `SELECT a.id, a.player_id, a.fee_cr, a.wage_cr, a.contract_years, p.name, p.club_id
+      `SELECT a.id, a.player_id, a.fee_cr, a.wage_cr, a.contract_years, p.name, p.position, p.club_id
          FROM provisional_agreements a JOIN players p ON p.id=a.player_id
         WHERE a.id=$1 AND a.user_id=$2 AND a.status='PENDING' FOR UPDATE OF a,p`,
       [agreementId, userId])).rows[0];
@@ -345,6 +349,7 @@ async function completeAgreement(pool, userId, agreementId) {
     if (!debited.rows[0]) throw new HttpError(409, 'INSUFFICIENT_BUDGET');
     await db.query('UPDATE players SET club_id=$2, wage_cr=$3, contract_months=$4 WHERE id=$1',
       [agreement.player_id, club.id, agreement.wage_cr, agreement.contract_years * 12]);
+    await db.query('UPDATE recruitment_market SET academy_club_id=NULL WHERE player_id=$1', [agreement.player_id]); // he is no longer waiting
     await db.query(
       `UPDATE provisional_agreements
           SET status='CANCELLED'
@@ -359,6 +364,7 @@ async function completeAgreement(pool, userId, agreementId) {
       `INSERT INTO recruitment_history(user_id, player_id, player_name, event_type, fee_cr, wage_cr)
        VALUES ($1,$2,$3,'SIGNING',$4,$5)`,
       [userId, agreement.player_id, agreement.name, agreement.fee_cr, agreement.wage_cr]);
+    await record(db, { player: { id: agreement.player_id, name: agreement.name, position: agreement.position }, to: club.id, feeCr: asNumber(agreement.fee_cr), kind: 'FREE', now });
     return { status: 200, body: { playerId: agreement.player_id, balanceCr: asNumber(debited.rows[0].club_balance_cash) } };
   });
 }
@@ -439,6 +445,7 @@ async function createOffer(pool, userId, body, now = new Date()) {
         `INSERT INTO recruitment_history(user_id, player_id, player_name, event_type, fee_cr, wage_cr)
          VALUES ($1,$2,$3,'TRANSFER',$4,$5)`,
         [userId, player.id, player.name, feeCr, wageCr]);
+      await record(db, { player, from: player.club_id, to: club.id, feeCr, kind: 'TRANSFER', now });
     }
     return { status: 201, body: { id: result.rows[0].id, playerId, status } };
   });

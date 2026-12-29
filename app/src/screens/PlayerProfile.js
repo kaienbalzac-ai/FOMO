@@ -9,13 +9,15 @@ import { C } from '../theme';
 import { Button, Card, Muted, Row, T, Tabs, Waiting } from '../ui';
 import { RenewalContract } from './ContractSheet';
 import Face from './Face';
+import SellPlayer from './SellPlayer';
+import Shots from './Shots';
 
 const POSITION_NAMES = { GK: 'Goalkeeper', CB: 'Centre Back', FB: 'Full Back', DM: 'Defensive Midfielder', CM: 'Midfielder', AM: 'Attacking Midfielder', W: 'Winger', ST: 'Striker' };
 export const positionName = (position) => POSITION_NAMES[position] ?? position;
 export const flag = (code) => (code
   ? String.fromCodePoint(...[...code.trim()].map((letter) => 127397 + letter.charCodeAt(0))) : '⚑');
 const words = (key) => key.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase());
-const SECTIONS = ['Season', 'History', 'Chemistry', 'Traits'];
+const SECTIONS = ['Shots', 'Season', 'History', 'Chemistry', 'Traits'];
 
 // Training lifts every attribute together until the overall rating reaches the player's potential
 const atPotential = (player, value) => Math.min(100, value + Math.max(0, player.potential - player.ovr));
@@ -99,6 +101,7 @@ function History({ player }) {
 }
 
 function Section({ player, name }) {
+  if (name === 'Shots') return <ScrollView style={{ flex: 1 }} contentContainerStyle={{ gap: 8 }}><Shots playerId={player.id} /></ScrollView>;
   if (name === 'Season') return <Season player={player} />;
   if (name === 'History') return <History player={player} />;
   const cards = {
@@ -195,6 +198,7 @@ export default function PlayerProfile({ playerId, onClose, onRelease, onChanged 
   const [renewing, setRenewing] = useState(false);
   const player = profile.data;
   const { api, notify } = useApp();
+  const [selling, setSelling] = useState(false);
   const [lending, setLending] = useState(false);
   const [problem, setProblem] = useState(null);
   const lend = async () => {
@@ -232,13 +236,14 @@ export default function PlayerProfile({ playerId, onClose, onRelease, onChanged 
           {menu ? (
             <View style={s.menu}>
               {player.contract.loanFrom ? <Muted>He belongs to {player.contract.loanFrom}.</Muted> : (
-                <><Button label={lending ? 'ASKING CLUBS…' : 'LEND OUT'} disabled={lending} onPress={lend} /><Button label="RELEASE PLAYER" kind="quiet" onPress={() => { setMenu(false); onRelease(player); }} /></>
+                <><Button label="SELL" onPress={() => { setMenu(false); setSelling(true); }} /><Button kind="quiet" label={lending ? 'ASKING CLUBS…' : 'LEND OUT'} disabled={lending} onPress={lend} />{onRelease ? <Button label="RELEASE PLAYER" kind="quiet" onPress={() => { setMenu(false); onRelease(player); }} /> : null}</>
               )}
               {problem ? <T style={{ color: C.redSoft, fontSize: 13 }}>{problem}</T> : null}
             </View>
           ) : null}
         </View>
       </SafeAreaView>
+      {selling ? <SellPlayer player={player} onClose={() => setSelling(false)} onSold={() => { onChanged(); onClose(); }} /> : null}
       {renewing ? <RenewalContract player={player} onClose={(signed) => { setRenewing(false); if (signed) { profile.reload(); onChanged(); } }} /> : null}
     </Modal>
   );

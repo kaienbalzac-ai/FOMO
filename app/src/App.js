@@ -9,6 +9,10 @@ import { C } from './theme';
 import { T } from './ui';
 import Loading from './screens/Loading';
 import Manual from './screens/Manual';
+import DressingRoom from './screens/DressingRoom';
+import TransferNews from './screens/TransferNews';
+import ClubHistory from './screens/ClubHistory';
+import Awards from './screens/Awards';
 import Login from './screens/Login';
 import Register from './screens/Register';
 import Home from './screens/Home';
@@ -45,6 +49,10 @@ const SCREEN_TITLES = {
   finance: 'Finance',
   sponsorship: 'Sponsorship',
   manual: 'Manual',
+  room: 'Dressing Room',
+  news: 'Transfer News',
+  history: 'Trophy Room',
+  awards: 'Awards',
 };
 const LOADING_MS = 1500; // long enough to read the tip
 
@@ -129,6 +137,10 @@ export default function App() {
   else if (route.name === 'sponsorship') screen = <Sponsorship />;
   else if (route.name === 'inbox') screen = <Inbox />;
   else if (route.name === 'board') screen = <Board />;
+  else if (route.name === 'room') screen = <DressingRoom />;
+  else if (route.name === 'news') screen = <TransferNews />;
+  else if (route.name === 'history') screen = <ClubHistory />;
+  else if (route.name === 'awards') screen = <Awards />;
   else if (route.name === 'manual') screen = <Manual />;
   else screen = <Home />;
 

@@ -1,4 +1,6 @@
 'use strict';
+const crypto = require('node:crypto');
+const { nameFrom } = require('../../shared/names');
 const { talentTotals } = require('./talents');
 const { recoverEnergy } = require('./energy');
 const { transaction, HttpError } = require('./db');
@@ -29,6 +31,18 @@ async function seedClub(db, clubId) {
   for (const s of generateStaff()) {
     await db.query('INSERT INTO staff(club_id, role, tier, name, salary_cr) VALUES ($1,$2,$3,$4,$5)',
       [clubId, s.role, s.tier, s.name, s.salaryCr]);
+  }
+}
+
+// The first squad and staff of a new manager come from his country. Only names and flags change, so every
+// country starts exactly as strong as any other.
+async function settleIn(db, clubId, countryCode) {
+  const rng = (n) => crypto.randomInt(n), used = new Set();
+  for (const table of ['players', 'staff']) {
+    for (const { id } of (await db.query(`SELECT id FROM ${table} WHERE club_id=$1 ORDER BY id`, [clubId])).rows) {
+      if (table === 'players') await db.query('UPDATE players SET name=$2, country_code=$3 WHERE id=$1', [id, nameFrom(countryCode, rng, used), countryCode]);
+      else await db.query('UPDATE staff SET name=$2 WHERE id=$1', [id, nameFrom(countryCode, rng, used)]);
+    }
   }
 }
 
@@ -232,4 +246,4 @@ async function renewContract(pool, userId, playerId, body) {
   });
 }
 
-module.exports = { renewContract, renewalDiscount, seedClub, getSquad, assignTask, completeTasks, releasePlayer };
+module.exports = { settleIn, renewContract, renewalDiscount, seedClub, getSquad, assignTask, completeTasks, releasePlayer };

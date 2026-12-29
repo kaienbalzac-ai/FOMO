@@ -102,17 +102,18 @@ test('end of season: champions, top scorer and best player get their trophies on
 test('youth: every new season tops the free agents up to the same size, with new teenagers, once', async () => {
   const { freeAgentsPerPosition: size, newPerPosition: fresh } = config.youth;
   const positions = Object.keys(config.newClub.composition).length;
-  const free = () => q(`SELECT p.*, m.listed_at_utc FROM recruitment_market m JOIN players p ON p.id=m.player_id WHERE m.listing_type='FREE_AGENT' AND p.club_id IS NULL`);
+  const all = () => q(`SELECT p.*, m.listed_at_utc, m.academy_club_id FROM recruitment_market m JOIN players p ON p.id=m.player_id WHERE m.listing_type='FREE_AGENT' AND p.club_id IS NULL`);
+  const free = async () => (await all()).filter((p) => !p.academy_club_id); // academy players are for one club only
   const first = await free(); // added by the rollover above
   assert.strictEqual(first.length, size * positions);
   const [latest] = await q('SELECT id FROM seasons ORDER BY starts_utc DESC LIMIT 1');
   assert.strictEqual(await refreshFreeAgents(pool, latest.id, clock), 0, 'only once per season');
+  const known = new Set((await all()).map((p) => p.id));
   const next = await createSeason(pool, 2031, 5);
   const [a, b] = await Promise.all([refreshFreeAgents(pool, next, clock), refreshFreeAgents(pool, next, clock)]);
   assert.strictEqual(a + b, fresh * positions);
   const second = await free();
   assert.strictEqual(second.length, size * positions);
-  const known = new Set(first.map((p) => p.id));
   const young = second.filter((p) => !known.has(p.id));
   assert.strictEqual(young.length, fresh * positions);
   assert.ok(young.every((p) => p.age >= 16 && p.age <= 19 && p.potential > p.ovr && p.potential <= config.youth.maxPotential));

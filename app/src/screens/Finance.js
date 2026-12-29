@@ -3,6 +3,7 @@ import { View } from 'react-native';
 import { useLoad } from '../context';
 import { num } from '../format';
 import { C } from '../theme';
+import SeasonReport from './SeasonReport';
 import { Card, Empty, Muted, Row, Screen, T, Tabs, Title, Waiting } from '../ui';
 
 const LABELS = {
@@ -14,6 +15,9 @@ const LABELS = {
   DAILY_TRACK: 'Daily mission reward',
   RECRUITMENT_SIGNING: 'Player signing',
   LOAN_FEE: 'Loan fee',
+  PLAYER_SALE: 'Player sold',
+  BOT_TRANSFER_OUT: 'Player bought',
+  RANK_PRIZE: 'League prize money',
   BOARD_BONUS: 'Board goals bonus',
   SHOP_PURCHASE: 'Shop purchase',
   STADIUM_UPGRADE: 'Stadium upgrade',
@@ -72,9 +76,10 @@ export default function Finance() {
   return (
     <Screen>
       <Tabs value={tab} onChange={setTab} items={[
-        ['overview', 'OVERVIEW'], ['analytics', 'ANALYTICS'], ['history', 'HISTORY'],
+        ['overview', 'OVERVIEW'], ['analytics', 'ANALYTICS'], ['history', 'HISTORY'], ['season', 'SEASONS'],
       ]} />
 
+      {tab === 'season' ? <SeasonReport label={reasonLabel} /> : null}
       {tab === 'overview' ? (
         <>
           <Card style={{ alignItems: 'center', borderColor: C.violet }}>

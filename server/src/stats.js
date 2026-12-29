@@ -3,6 +3,7 @@
 const { config } = require('../../shared/rules');
 const { HttpError } = require('./db');
 const { post } = require('./inbox');
+const { saveShots } = require('./honours');
 
 const rows = async (db, sql, params) => (await db.query(sql, params)).rows;
 const oneDecimal = (value) => Math.round(value * 10) / 10;
@@ -12,6 +13,7 @@ const seasonLabel = (s) => `${s.year} · Season ${s.number}`;
 async function saveMatchStats(db, f, clubs, result) {
   const hub = result.dataHub;
   if (!hub?.teamStats) return;
+  await saveShots(db, f, result);
   await db.query(
     `INSERT INTO player_match_stats(fixture_id, player_id, club_id, minutes, goals, shots, assists, tackles, saves, rating)
      SELECT * FROM jsonb_to_recordset($1::jsonb)

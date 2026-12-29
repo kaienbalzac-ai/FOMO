@@ -19,6 +19,10 @@ const MENU = [
   { id: 'stats', title: 'Club Stats', icon: '▤' },
   { id: 'board', title: 'The Board', icon: '◈' },
   { id: 'stadium', title: 'Stadium', icon: '⌂' },
+  { id: 'room', title: 'Dressing Room', icon: '▥' },
+  { id: 'news', title: 'Transfer News', icon: '⇄' },
+  { id: 'history', title: 'Trophy Room', icon: '♛' },
+  { id: 'awards', title: 'Awards', icon: '✪' },
   { id: 'manual', title: 'Manual', icon: '?' },
 ];
 
