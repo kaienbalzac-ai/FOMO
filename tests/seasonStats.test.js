@@ -66,6 +66,25 @@ test('season stats: players and clubs add up to the real results', async () => {
   assert.ok(profile.recentForm.every((m) => m.rating >= 3 && m.rating <= 10));
 });
 
+test('energy: matches tire the players who played, the next match uses it, and days bring it back', async () => {
+  const today = (await q("SELECT max(energy_date)::text AS d FROM players"))[0].d;
+  const rows = await q('SELECT p.energy::float AS energy, (SELECT count(*) FROM player_match_stats s WHERE s.player_id=p.id)::int AS apps FROM players p WHERE club_id=$1', [clubId]);
+  assert.ok(rows.filter((p) => p.apps >= 5).every((p) => Number(p.energy) < 85));
+  assert.ok(rows.filter((p) => p.apps === 0).every((p) => Number(p.energy) === 100));
+  const setups = await q(`SELECT m.setup FROM matches m JOIN fixtures f ON f.id=m.fixture_id WHERE f.home_club_id=$1 ORDER BY f.kickoff_utc DESC LIMIT 1`, [clubId]);
+  assert.ok(setups[0].setup.home.starters.some((p) => p.energy < 95));
+  const { recoverEnergy } = require('../server/src/energy');
+  const later = new Date(Date.parse(today) + 86400000).toISOString().slice(0, 10);
+  const total = async () => Number((await q('SELECT sum(100-energy) AS s FROM players'))[0].s);
+  await recoverEnergy(pool, today);
+  const before = await total();
+  await recoverEnergy(pool, later);
+  const after = await total();
+  assert.ok(Math.abs(after - before / 2) < before * 0.02, `${before} -> ${after}`);
+  await recoverEnergy(pool, later);
+  assert.strictEqual(await total(), after, 'running it twice on one day changes nothing');
+});
+
 test('end of season: champions, top scorer and best player get their trophies once', async () => {
   await q("UPDATE fixtures SET status='VOID' WHERE status='SCHEDULED'");
   const champion = (await leagueTable(pool, league))[0].club_id;

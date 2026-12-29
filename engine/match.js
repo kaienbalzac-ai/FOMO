@@ -73,7 +73,9 @@ function createMatch(setup) {
         form: moraleModifier(p.morale ?? config.morale.neutral) * (1 + init.range(-1, 1) * (100 - consistency) / 2000),
         baseIp: { x: sx, y: sy },
         baseOop: { x: Number(oop.x), y: Number(oop.y) },
-        ...toPitch(side, Math.min(sx, 50), sy), fatigue: 0, yellow: false, tackleReady: 0,
+        ...toPitch(side, Math.min(sx, 50), sy), yellow: false,
+        // Tired legs from earlier matches: part of the missing energy is there from kick-off
+        fatigue: clamp((100 - (p.energy ?? 100)) / 100 * CFG.startFatigueShare, 0, 1), tackleReady: 0,
       };
     };
     const instructions = t.tactics?.instructions ?? defaultInstructions();
@@ -109,7 +111,7 @@ function createMatch(setup) {
   const S = {
     tick: 0, phase: 'PRE_MATCH', phaseTick: 0, resume: null, varTicks: 0, reviews: 0,
     score: { home: 0, away: 0 }, ball: { x: 52.5, y: 34, z: 0 },
-    owner: null, pass: null, shot: null, dead: null, decideAt: 0, lastPass: null,
+    owner: null, pass: null, shot: null, dead: null, decideAt: 0, lastPass: null, counter: null,
     stats: { home: blank(), away: blank() }, pens: null, minuteMark: 0,
   };
   function blank() { return { shots: 0, onTarget: 0, fouls: 0, yellows: 0, reds: 0, freeKickShots: 0, freeKickGoals: 0, possessionTicks: 0 }; }
@@ -297,7 +299,7 @@ function createMatch(setup) {
   const mods = (side) => {
     const t = teams[side], s = TUNE.strategies[t.strategy], w = t.tweak ? TUNE.tweaks[t.tweak.name] : null;
     const mentality = TUNE.mentalities[t.mentality];
-    const adherence = t.instructionAdherence;
+    const adherence = t.instructionAdherence, breaking = counterPower(side);
     const attacking = possessionSide() === side;
     const ip = t.instructions.inPossession, oop = t.instructions.outOfPossession;
     const target = S.owner?.side === other(side) ? S.owner
@@ -315,7 +317,7 @@ function createMatch(setup) {
     const tackling = 1 + ({ CAUTIOUS: 0.72, NORMAL: 1, COMMITTED: 1.3 }[oop.tackling] - 1) * adherence;
     const timeWasting = (oop.timeWasting || w?.timeWasting) && S.score[side] >= S.score[other(side)] && minute() >= 65;
     return {
-      attack: s.attack * t.style.attack * (w?.attack ?? 1),
+      attack: s.attack * t.style.attack * (w?.attack ?? 1) * (1 + TUNE.counter.attack * breaking),
       // Sitting back keeps the team compact; chasing everywhere stretches it
       defence: s.defence * t.style.defence * (w?.defence ?? 1)
         * (1 + ({ SIT_BACK: 0.07, ALL_OVER: -0.07 }[oop.lineEngagement] ?? 0) * adherence),
@@ -326,9 +328,9 @@ function createMatch(setup) {
       passRange: t.style.passRange * (1 + (passing.range - 1) * adherence)
         * (timeWasting ? 1 - 0.1 * adherence : 1),
       forwardBias: t.style.forwardBias + passing.forward * adherence + (timeWasting ? -0.12 * adherence : 0)
-        + (w?.buildFromBack ? -0.08 : 0),
+        + (w?.buildFromBack ? -0.08 : 0) + TUNE.counter.forward * breaking,
       flankBias: t.style.flankBias,
-      tempo: mentality.tempo * (w?.tempo ?? 1),
+      tempo: mentality.tempo * (w?.tempo ?? 1) * (1 + TUNE.counter.tempo * breaking),
       forwardRuns: mentality.forwardRuns * (w?.forwardRuns ?? 1),
       throughBallRisk: mentality.throughBallRisk,
       width: w?.width ?? 1,
@@ -353,13 +355,17 @@ function createMatch(setup) {
     return teams[side].division > teams[other(side)].division || avg(other(side)) - avg(side) >= 12;
   };
 
+  const everyone = SIDES.flatMap((s) => teams[s].pitch);
+  const level = everyone.reduce((sum, p) => sum + p.ovr, 0) / everyone.length;
   const skill = (p, ...names) => {
     const phase = possessionSide() === p.side ? 'ip' : 'oop';
     const penalty = p.familiarityPenaltyPct[phase] ?? 0;
     const roleFit = p.roleSuitability[phase] ?? 100;
     const footPressure = possessionSide() === p.side
       && hasOppositionInstruction(other(p.side), p, 'SHOW_WEAKER_FOOT') ? 0.94 : 1;
-    return names.reduce((a, n) => a + (p.attrs[n] ?? p.ovr), 0) / names.length * p.form
+    // Differences count for a little less than their face value, so a weaker side always has a chance
+    const value = names.reduce((a, n) => a + (p.attrs[n] ?? p.ovr), 0) / names.length;
+    return (level + (value - level) * TUNE.abilityWeight) * p.form
       * (1 - 0.15 * p.fatigue) * (1 - penalty / 100)
     * (0.9 + roleFit / 1000) * teams[p.side].preparationModifier * footPressure;
   };
@@ -394,7 +400,20 @@ function createMatch(setup) {
     S.decideAt = S.tick + delay;
   }
 
+  // Winning the ball while many opponents are upfield opens a counter-attack: the more of them caught
+  // in your half, the better. A team that defends deep is set up to use it.
+  function winBall(player) {
+    const { from, full, seconds, ready } = TUNE.counter;
+    const side = player.side;
+    const caught = teams[other(side)].pitch.filter((p) => p.position !== 'GK' && (side === 'home' ? p.x : 105 - p.x) < 52.5).length;
+    const power = clamp((caught - from) / (full - from), 0, 1) * ready[teams[side].instructions.outOfPossession.defensiveLine];
+    S.counter = power > 0 ? { side, power, until: S.tick + seconds * HZ } : null;
+    giveBall(player);
+  }
+  const counterPower = (side) => (S.counter?.side === side && S.tick < S.counter.until && possessionSide() === side ? S.counter.power : 0);
+
   function setPiece(kind, side, spot, delay = 30) {
+    S.counter = null;
     S.owner = null; S.pass = null; S.shot = null;
     Object.assign(S.ball, { x: spot.x, y: spot.y, z: 0 });
     S.dead = { kind, side, spot, at: S.tick + delay };
@@ -769,13 +788,17 @@ function createMatch(setup) {
     const defend = skill(marker, 'positioning', 'tackling') * mods(marker.side).defence;
     const beatsTrap = traits.has('BEATS_OFFSIDE_TRAP') || to.traits.includes('BEATS_OFFSIDE_TRAP');
     const trap = mods(marker.side).offsideTrap && (to.x - from.x) * dir(side) > 18 ? (beatsTrap ? 0.04 : 0.08) : 0;
+    // Attackers standing close together are covered by the same defenders: two is normal, three is a crowd
+    const upfield = (side === 'home' ? to.x : 105 - to.x) > TUNE.crowding.beyond;
+    const crowd = !upfield ? 0 : teams[side].pitch.filter((p) => p !== to && p !== from && dist(p, to) < TUNE.crowding.radius).length;
     const partnershipKey = [from.id, to.id].sort().join(':');
     const chemistry = teams[side].partnerships.get(partnershipKey) ?? 0;
     const executionError = teams[side].executionErrorProbability;
     const errorReduction = Math.min(0.02, chemistry * 0.0002);
     const traitErrorReduction = traits.has('DICTATES_TEMPO') ? 0.015 : 0;
     const success = clamp(0.84 + (attack - defend) / 120 - length / 220
-      + Math.min(dist(marker, to), 8) / 60 - trap - executionError + errorReduction + traitErrorReduction + orderOf(from).passing, 0.35, 0.97);
+      + Math.min(dist(marker, to), 8) / 60 - trap - executionError + errorReduction + traitErrorReduction + orderOf(from).passing
+      - crowd * crowd * TUNE.crowding.loss, 0.35, 0.97);
     const ticks = Math.max(4, Math.round(length / (20 * m.tempo) * HZ));
     recordPass(from.id, to.id, null);
     S.owner = null;
@@ -820,7 +843,7 @@ function createMatch(setup) {
         recordLoss(p.id, side, p.x, p.y, 'TACKLED');
         tally(marker, 'tackles');
         S.lastPass = null;
-        return giveBall(marker);
+        return winBall(marker);
       }
     }
 
@@ -1029,7 +1052,7 @@ function createMatch(setup) {
             if (!completed && receiver.side !== ps.side) {
               recordLoss(ps.fromPlayerId, ps.side, ps.from.x, ps.from.y, 'INTERCEPTED');
             }
-            giveBall(receiver);
+            if (receiver.side === ps.side) giveBall(receiver); else winBall(receiver);
           }
         } else if (S.owner && teams[S.owner.side].pitch.includes(S.owner)) carry();
         else giveBall(nearest('home', S.ball));

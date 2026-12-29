@@ -4,6 +4,7 @@ const { pickDualLineup } = require('../../engine/lineup');
 const { definitions, defaultInstructions, normalizeInstructions } = require('../../shared/tactics');
 const { RULES, chemistryScore, hintsShown, opponentHints, readiness, reportQuality } = require('../../shared/preparation');
 const { loadClubTactics, loadTacticalContext } = require('./tactics');
+const { RULES: ENERGY } = require('../../shared/energy');
 const { talentTotals } = require('./talents');
 
 const tierOf = (staffContext) => staffContext.staffContributions.performanceAnalystScout.tier;
@@ -26,7 +27,7 @@ async function loadReadiness(db, clubId, fixtureId, partnerships, staffContext, 
 // The saved primary tactic with today's likely eleven, for any club
 async function likelyTeam(db, clubId, kickoff) {
   const players = (await db.query(
-    `SELECT id, name, position, ovr, attributes, morale,
+    `SELECT id, name, position, ovr, attributes, morale, energy,
             (suspended_matches > 0 OR COALESCE(injured_until_utc > $2, FALSE)) AS unavailable
        FROM players WHERE club_id=$1 ORDER BY id`, [clubId, kickoff.toISOString()])).rows;
   const saved = await loadClubTactics(db, clubId);
@@ -78,6 +79,8 @@ async function preparationView(db, userId, now, fixtureId = null) {
     fixture: { id: String(f.id), competition: f.competition, kickoffUtc: f.kickoff_utc.toISOString(), home: f.home, opponent: f.opponent_name },
     readiness: ready,
     lineupReady: !!mine,
+    tired: (mine?.ids ?? []).filter((p) => Number(p.energy) < ENERGY.tiredBelow)
+      .map((p) => ({ id: p.id, name: p.name, position: p.position, energy: Math.round(Number(p.energy)) })).sort((a, b) => a.energy - b.energy),
     report: {
       status, scoutTier: tier, minutes: await scoutMinutes(db, f.club_id), possible: tier > 0,
       finishesAtUtc: report?.finishes_at_utc.toISOString() ?? null,

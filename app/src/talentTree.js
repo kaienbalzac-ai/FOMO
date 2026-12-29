@@ -6,12 +6,12 @@ const NAMES = {
   EARLY_TERMINATION: ['Early Exit', 'contract termination cost'],
   TRANSFER_FEE: ['Transfer Fees', 'transfer fees'], WAGE_BILL: ['Wage Control', 'wages of new signings'], SPONSOR: ['Sponsors', 'sponsor income'],
   STADIUM_UPGRADE: ['Stadium', 'stand upgrade cost'], FACILITY_BUILD: ['Facilities', 'facility cost'], MAINTENANCE: ['Upkeep', 'maintenance cost'],
-  LOSS_MORALE: ['Team Spirit', 'morale lost after a defeat'], STAMINA: ['Fitness', 'player stamina'],
+  LOSS_MORALE: ['Team Spirit', 'morale lost after a defeat'], STAMINA: ['Fitness', 'energy saved in matches'],
   CHEMISTRY: ['Chemistry', 'team chemistry'], ADAPTATION: ['Adaptation', 'time to settle in'], SYNDICATE: ['Syndicate', ''],
 };
 export const BRANCHES = ['SQUAD & SCOUTING', 'CONTRACTS', 'MONEY', 'STADIUM', 'TEAM'];
 // Only these change anything in the game today; the rest are saved but wait for their feature
-const ACTIVE = new Set(['SQUAD_SLOT', 'LOSS_MORALE', 'STADIUM_UPGRADE', 'RENEWAL', 'TRANSFER_FEE', 'WAGE_BILL', 'SCOUT_TIME', 'CHEMISTRY']);
+const ACTIVE = new Set(['SQUAD_SLOT', 'LOSS_MORALE', 'STADIUM_UPGRADE', 'RENEWAL', 'TRANSFER_FEE', 'WAGE_BILL', 'SCOUT_TIME', 'CHEMISTRY', 'STAMINA']);
 
 // Levels that open something besides their own number; the server's list is in config/balance.json
 const HINT = 'one more hint in scout reports';

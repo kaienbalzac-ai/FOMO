@@ -76,7 +76,7 @@ export default function MatchPrep({ fixtureId }) {
   const state = useLoad(fixtureId ? `/preparation?fixture=${fixtureId}` : '/preparation', 30000);
   const now = useNow();
   if (!state.data) return <Screen><Waiting {...state} /></Screen>;
-  const { fixture, readiness, report, lineupReady } = state.data;
+  const { fixture, readiness, report, lineupReady, tired = [] } = state.data;
   if (!fixture) return <Screen><Empty>No match to prepare for. Send a challenge under Matches to play now.</Empty></Screen>;
   const left = new Date(fixture.kickoffUtc) - now;
   return (
@@ -93,6 +93,13 @@ export default function MatchPrep({ fixtureId }) {
         <Part name="Team chemistry" value={readiness.chemistry} help="Grows when the same players play next to each other." />
       </Card>
       {lineupReady ? null : <Card style={{ borderColor: C.red }}><T style={{ color: C.redSoft }}>You do not have eleven available players with a goalkeeper.</T></Card>}
+      {tired.length ? (
+        <Card style={{ borderColor: '#FACC15' }}>
+          <T style={heading}>Tired starters</T>
+          {tired.slice(0, 5).map((p) => <Row key={p.id}><T style={{ width: 30, fontWeight: '700', fontSize: 12 }}>{p.position}</T><T style={{ flex: 1 }} numberOfLines={1}>{p.name}</T><T style={{ color: '#FACC15', fontWeight: '700' }}>⚡ {p.energy}%</T></Row>)}
+          <Muted>{tired.length > 5 ? `And ${tired.length - 5} more. ` : ''}Tired players start the match weaker. Rest them, or play someone fresh.</Muted>
+        </Card>
+      ) : null}
       <Report fixture={fixture} report={report} reload={state.reload} />
     </Screen>
   );

@@ -1,5 +1,6 @@
 'use strict';
 const { talentTotals } = require('./talents');
+const { recoverEnergy } = require('./energy');
 const { transaction, HttpError } = require('./db');
 const { taskImpact, durations } = require('../../shared/playerTasks');
 const { generateSquad, generateStaff } = require('../../shared/starter');
@@ -38,6 +39,7 @@ function currentMorale(value, from, date) {
 }
 
 async function completeReadyTasks(db, clubId, now) {
+  await recoverEnergy(db, utcDate(now), [clubId]);
   const { rows: tasks } = await db.query(
     `SELECT id, task_type, duration_hours
        FROM squad_tasks
@@ -65,7 +67,7 @@ async function completeReadyTasks(db, clubId, now) {
         `UPDATE players
             SET experience=$2, ovr=LEAST(potential, ovr+$3), attributes=$4,
                 morale=LEAST(100,GREATEST(0,$5::numeric+$6::numeric)), morale_date=$7,
-                energy=LEAST(100,GREATEST(0,energy+$8::numeric))
+                energy=LEAST(100,GREATEST(0,energy+$8::numeric)), energy_date=$7
           WHERE id=$1`,
         [player.id, nextExperience, abilityGain, JSON.stringify(attributes), morale, impact.morale,
           utcDate(now), impact.condition]);

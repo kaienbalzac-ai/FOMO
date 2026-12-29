@@ -8,6 +8,7 @@ const { authenticate } = require('../src/auth');
 const { drawCupRound } = require('../src/schedule');
 const { advanceUlc } = require('../src/ulc');
 const { rollover } = require('../src/season');
+const { recoverEnergy } = require('../src/energy');
 const runner = require('../src/runner');
 const ws = require('./ws');
 
@@ -289,7 +290,7 @@ function createLive({ pool, now = () => new Date(), owner = crypto.randomUUID(),
     every(1000 / HZ, () => { pump(); });
     every(1000, async () => { await startDue(); });
     every(5000, async () => { await heartbeat(); await recover(); });
-    every(60000, async () => { await ensureCupDraws(); await rollover(pool, now()); });
+    every(60000, async () => { await ensureCupDraws(); await rollover(pool, now()); await recoverEnergy(pool, now().toISOString().slice(0, 10)); });
     every(30000, () => { for (const c of conns) c.ping(); });
   }
   function stop() {

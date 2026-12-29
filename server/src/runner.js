@@ -13,6 +13,7 @@ const {
   assessTactics, resolvePlayerTactics,
 } = require('../../shared/tactics');
 const { loadClubTactics, loadTacticalContext } = require('./tactics');
+const { recoverEnergy, spendEnergy } = require('./energy');
 const { saveMatchStats } = require('./stats');
 const { loadReadiness } = require('./preparation');
 
@@ -45,7 +46,7 @@ async function claimFixture(db, now, skip) {
 // Loads a squad and applies the daily pull toward neutral morale up to the match date.
 async function loadSquad(db, clubId, date, kickoffUtc) {
   const { rows } = await db.query(
-    `SELECT p.id, p.name, p.position, p.ovr, p.attributes, p.morale, p.morale_date::text AS morale_date,
+    `SELECT p.id, p.name, p.position, p.ovr, p.attributes, p.energy, p.morale, p.morale_date::text AS morale_date,
             (p.suspended_matches > 0 OR COALESCE(p.injured_until_utc > $2, FALSE)) AS unavailable,
             p.preferred_foot, p.traits, h.consistency, h.dirtiness
        FROM players p LEFT JOIN player_hidden h ON h.player_id = p.id
@@ -54,7 +55,7 @@ async function loadSquad(db, clubId, date, kickoffUtc) {
     let morale = Number(p.morale);
     for (let d = p.morale_date ? daysBetween(p.morale_date, date) : 0; d > 0; d--) morale = dailyDrift(morale);
     return {
-      id: p.id, name: p.name, position: p.position, ovr: p.ovr, attributes: p.attributes, morale, unavailable: p.unavailable,
+      id: p.id, name: p.name, position: p.position, ovr: p.ovr, attributes: p.attributes, energy: Number(p.energy), morale, unavailable: p.unavailable,
       preferredFoot: p.preferred_foot,
       traits: p.traits ?? [],
       hidden: { consistency: p.consistency ?? 50, dirtiness: p.dirtiness ?? 50 },
@@ -103,6 +104,7 @@ async function prepareFixture(db, f, startedAt, lease = null) {
   const date = utcDate(f.kickoff_utc);
   const clubs = { home: f.home_club_id, away: f.away_club_id };
   const lineups = {}, tiers = {}, tactics = {};
+  await recoverEnergy(db, date, Object.values(clubs));
   for (const [side, clubId] of Object.entries(clubs)) {
     const squad = await loadSquad(db, clubId, date, f.kickoff_utc);
     const saved = await loadClubTactics(db, clubId);
@@ -245,7 +247,10 @@ async function finishFixture(db, f, setup, result) {
     }
   }
 
-  if (!friendly) await saveMatchStats(db, f, clubs, result);
+  if (!friendly) {
+    await saveMatchStats(db, f, clubs, result);
+    await spendEnergy(db, clubs, result, date);
+  }
   if (friendly) {
     await db.query("UPDATE friendly_challenges SET status='COMPLETED', updated_at_utc=$2 WHERE fixture_id=$1", [f.id, f.kickoff_utc.toISOString()]);
     await db.query("UPDATE fixtures SET status='FINISHED' WHERE id=$1", [f.id]);
