@@ -16,7 +16,11 @@ function serveWeb(server, dir) {
       try { name = decodeURIComponent(name); } catch { name = ''; }
       const file = path.resolve(root, `.${name === '/' ? '/index.html' : name}`);
       if (file.startsWith(root) && fs.statSync(file, { throwIfNoEntry: false })?.isFile()) {
-        res.writeHead(200, { 'content-type': TYPES[path.extname(file)] ?? 'application/octet-stream' });
+        res.writeHead(200, {
+          'content-type': TYPES[path.extname(file)] ?? 'application/octet-stream',
+          // Expo puts a fingerprint in these file names, so a new version always has a new name
+          'cache-control': name.startsWith('/_expo/static/') ? 'public, max-age=31536000, immutable' : 'no-cache',
+        });
         if (req.method === 'HEAD') return res.end();
         return fs.createReadStream(file).pipe(res);
       }

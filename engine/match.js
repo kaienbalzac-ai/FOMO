@@ -26,7 +26,7 @@ const dir = (s) => (s === 'home' ? 1 : -1);
 const goalX = (s) => (s === 'home' ? 105 : 0); // goal that side s attacks
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
-const round = (v) => Math.round(v * 10) / 10;
+const round = (v) => Math.round(v * 10) / 10 + 0; // + 0 turns -0 into 0: the database cannot keep -0
 const toPitch = (side, x, y) => (side === 'home' ? { x, y } : { x: 105 - x, y: 68 - y });
 
 function createMatch(setup) {
@@ -234,7 +234,7 @@ function createMatch(setup) {
 
   const focusOf = (id) => {
     const player = SIDES.flatMap((side) => teams[side].pitch).find((p) => p.id === id);
-    return player ? Math.round(player.focus * 100) : null; // only for those on the pitch
+    return player ? Math.round(player.focus * 100) + 0 : null; // only for those on the pitch
   };
   const energyOf = (id) => {
     for (const side of SIDES) {

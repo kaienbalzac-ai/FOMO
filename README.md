@@ -12,6 +12,12 @@ Match engine in engine/, live server, scheduler and rewards in server/. No game 
 Install PostgreSQL server tools and run `npm install` before running the suite; the suite
 uses the real `pg` driver when available.
 
+## Online (Render)
+`render.yaml` describes the whole setup: one always-on server and one database, both in Singapore.
+Before each new version starts, `npm run prepare-host` applies new migrations; on a brand-new database
+it also opens the current season and plays the matches already missed. A push goes live only after the
+tests pass. Keep it at ONE instance: viewers must reach the process that hosts their match.
+
 ## API
 | Route | Notes |
 |---|---|
