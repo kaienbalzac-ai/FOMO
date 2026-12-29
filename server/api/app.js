@@ -7,6 +7,8 @@ const { getSquad, assignTask, completeTasks, releasePlayer, renewContract } = re
 const { saveTactics } = require('../src/tactics');
 const recruitment = require('../src/recruitment');
 const preparation = require('../src/preparation');
+const inbox = require('../src/inbox');
+const { boardView } = require('../src/board');
 const { clubStats } = require('../src/stats');
 const shop = require('../src/shop');
 const stadium = require('../src/stadium');
@@ -155,7 +157,7 @@ function createApp({ pool, now = () => new Date(), discordSecret = process.env.D
     if (path === 'POST /friendlies/challenges') {
       return { status: 201, body: await friendlies.createChallenge(pool, me.userId, parse(raw), at) };
     }
-    const friendly = /^POST \/friendlies\/(\d{1,18})\/(accept|decline|cancel|schedule)$/.exec(path);
+    const friendly = /^POST \/friendlies\/(\d{1,18})\/(accept|decline|cancel|schedule|instant)$/.exec(path);
     if (friendly) {
       const [, id, action] = friendly;
       const args = action === 'schedule' ? [parse(raw), at] : [at];
@@ -285,6 +287,12 @@ function createApp({ pool, now = () => new Date(), discordSecret = process.env.D
     if (dataHub) {
       return { status: 200, body: await views.matchDataHubView(pool, me.userId, dataHub[1]) };
     }
+    const highlights = /^GET \/matches\/(\d+)\/highlights$/.exec(path);
+    if (highlights) return { status: 200, body: await views.highlightsView(pool, me.userId, highlights[1]) };
+    if (path === 'GET /inbox') return { status: 200, body: await inbox.getInbox(pool, me.userId, at) };
+    if (path === 'GET /inbox/unread') return { status: 200, body: { unread: await inbox.unreadCount(pool, me.userId) } };
+    if (path === 'POST /inbox/read') return { status: 200, body: await inbox.markRead(pool, me.userId, parse(raw), at) };
+    if (path === 'GET /board') return { status: 200, body: await boardView(pool, me.userId, at) };
     if (path === 'GET /club/stats') return { status: 200, body: await clubStats(pool, me.userId) };
     if (path === 'GET /preparation') {
       const fixtureId = new URL(req.url, 'http://localhost').searchParams.get('fixture');

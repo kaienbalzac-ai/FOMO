@@ -1,0 +1,51 @@
+// Turns inbox facts into words. No React, so it can be tested alone.
+import { num, when } from './format.js';
+
+const CONTEST = { LEAGUE: 'League', LOC_CUP: 'Cup', ULC: 'ULC', PLAYOFF: 'Playoff', FRIENDLY: 'Friendly' };
+const seasonName = (d) => `${d.year} · Season ${d.number}`;
+const time = (d) => (d.kickoffUtc ? when(d.kickoffUtc) : 'as soon as you accept');
+
+export const place = (n) => `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : { 1: 'st', 2: 'nd', 3: 'rd' }[n % 10] ?? 'th'}`;
+
+export function goalText({ goal, target }) {
+  if (goal === 'LEAGUE_RANK') return target === 1 ? 'Win the league' : `Finish ${place(target)} or higher`;
+  if (goal === 'HOME_WINS') return `Win ${target} home ${target === 1 ? 'match' : 'matches'}`;
+  return `Play a player aged 21 or under in ${target} matches`;
+}
+
+const COPY = {
+  WELCOME: (d) => ({ icon: '👋', title: `Welcome to ${d.club}`, body: `The board has given you ${num(d.cr)} CR to start. Set up your tactic, then play a friendly to try it.`, action: { label: 'OPEN TACTICS', go: ['squad', { tab: 'tactics' }] } }),
+  MATCH: (d) => ({
+    icon: { W: '✅', D: '➖', L: '❌' }[d.outcome],
+    title: `${{ W: 'You beat', D: 'You drew with', L: 'You lost to' }[d.outcome]} ${d.opponent} ${d.goalsFor}-${d.goalsAgainst}`,
+    body: [`${CONTEST[d.competition] ?? d.competition}, ${d.home ? 'home' : 'away'}.`, d.penalties ? `Penalties ${d.penalties.for}-${d.penalties.against}.` : null,
+      d.best?.name ? `${d.best.name} was your best player (${d.best.rating.toFixed(1)}).` : null, d.cr > 0 ? `The match earned ${num(d.cr)} CR.` : null].filter(Boolean).join(' '),
+    action: { label: 'MATCH REPORT', fixtureId: d.fixtureId },
+  }),
+  SEASON: (d) => ({
+    icon: d.rank === 1 ? '🏆' : { UP: '⬆️', DOWN: '⬇️', STAY: '🏁' }[d.move],
+    title: d.rank === 1 ? `Champions of ${d.division}!` : `You finished ${place(d.rank)} in ${d.division}`,
+    body: [{ UP: `You are promoted to ${d.nextDivision}!`, DOWN: `You go down to ${d.nextDivision}.`, STAY: `You stay in ${d.nextDivision}.` }[d.move],
+      d.prizeCr > 0 ? `Prize money: ${num(d.prizeCr)} CR.` : null,
+      ...(d.goals ?? []).map((g) => `${g.met ? '✓' : '✗'} ${goalText(g)}.`),
+      d.bonusCr > 0 ? `Board bonus: ${num(d.bonusCr)} CR.` : null].filter(Boolean).join(' '),
+    action: { label: 'SEE THE BOARD', go: ['board'] },
+  }),
+  BOARD_GOALS: (d) => ({ icon: '🎯', title: `The board’s goals for ${seasonName(d)}`, body: d.goals.map((g) => `${goalText(g)} (${num(g.rewardCr)} CR).`).join(' '), action: { label: 'SEE THE BOARD', go: ['board'] } }),
+  AWARD: (d) => ({ icon: '⭐', title: `${d.player} wins an award`, body: `${d.award}, ${d.season}.`, action: { label: 'SEE YOUR PLAYERS', go: ['squad'] } }),
+  YOUTH: (d) => ({ icon: '🌱', title: 'New young players', body: `${d.count} teenagers are looking for their first club. Scout them before another manager does.`, action: { label: 'OPEN THE MARKET', go: ['recruitment', { section: 'players' }] } }),
+  CHALLENGE: (d) => ({ icon: '📨', title: `${d.club} want a friendly`, body: `Kick-off: ${time(d)}.`, action: { label: 'ANSWER', go: ['matches', { tab: 'friendly' }] } }),
+  CHALLENGE_YES: (d) => ({ icon: '🤝', title: `${d.club} said yes`, body: 'The friendly is on.', action: { label: 'SEE FRIENDLIES', go: ['matches', { tab: 'friendly' }] } }),
+  CHALLENGE_NO: (d) => ({ icon: '🚫', title: `${d.club} said no`, body: 'They do not want to play this friendly.', action: { label: 'FIND ANOTHER CLUB', go: ['matches', { tab: 'friendly' }] } }),
+  STREAK_LEADERBOARD: (d) => ({ icon: '🔥', title: `${place(d.rank)} in the login streak table`, body: `Your streak of ${d.streak} days earned ${num(d.cr)} CR.`, action: null }),
+  STREAK_FREEZE_USED: (d) => ({ icon: '🧊', title: 'A freeze saved your streak', body: `You missed a day, but your ${d.streak}-day streak is safe.`, action: null }),
+};
+export const KINDS = Object.keys(COPY);
+
+// A kind this version of the app does not know yet still shows as something readable
+export const describe = (message) => (COPY[message.kind] ? COPY[message.kind](message.data) : { icon: '✉', title: 'News from your club', body: 'Update the app to read this message.', action: null });
+
+export const FILTERS = [['ALL', 'ALL'], ['MATCH', 'MATCHES'], ['CLUB', 'CLUB']];
+export const filterMessages = (messages, filter) => messages.filter((m) => filter === 'ALL' || (filter === 'MATCH') === ['MATCH', 'CHALLENGE', 'CHALLENGE_YES', 'CHALLENGE_NO'].includes(m.kind));
+
+export const confidenceWord = (n) => (n >= 80 ? 'Delighted' : n >= 60 ? 'Pleased' : n >= 40 ? 'Satisfied' : n >= 20 ? 'Worried' : 'Losing patience');

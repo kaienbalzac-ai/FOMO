@@ -2,6 +2,7 @@
 // Season numbers for clubs and players. Only official matches that were really played count.
 const { config } = require('../../shared/rules');
 const { HttpError } = require('./db');
+const { post } = require('./inbox');
 
 const rows = async (db, sql, params) => (await db.query(sql, params)).rows;
 const oneDecimal = (value) => Math.round(value * 10) / 10;
@@ -121,6 +122,9 @@ async function giveSeasonAwards(db, seasonId, leagueId, championId, now) {
   for (const [playerId, name, category] of awards) {
     await db.query('INSERT INTO player_awards(player_id, award_name, category, season_label, awarded_at_utc) VALUES ($1,$2,$3,$4,$5)',
       [playerId, name, category, seasonLabel(season), now.toISOString()]);
+    if (category !== 'INDIVIDUAL') continue; // the season message already says who won the league
+    const [owner] = await rows(db, 'SELECT c.user_id, p.name FROM players p JOIN clubs c ON c.id=p.club_id WHERE p.id=$1', [playerId]);
+    await post(db, owner?.user_id, 'AWARD', `award:${leagueId}:${name.slice(0, 10)}:${playerId}`, { player: owner?.name, playerId, award: name, season: seasonLabel(season) }, now);
   }
 }
 

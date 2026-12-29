@@ -79,6 +79,8 @@ const ERRORS = {
   BAD_FIXTURE: 'This match could not be found.',
   NO_SCOUT: 'You have no scout.',
   TOO_LATE_TO_SCOUT: 'It is too close to kick-off to scout.',
+  NO_HIGHLIGHTS: 'There are no highlights saved for this match.',
+  INSTANT_BOTS_ONLY: 'Only friendlies against bots can be played at once.',
   MATCH_OVER: 'The match is over.',
   TOO_MANY_COMMANDS: 'Command limit reached for this match.',
   COOLDOWN: 'That tweak is still cooling down.',

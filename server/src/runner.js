@@ -14,6 +14,8 @@ const {
 } = require('../../shared/tactics');
 const { loadClubTactics, loadTacticalContext } = require('./tactics');
 const { recoverEnergy, spendEnergy } = require('./energy');
+const { post } = require('./inbox');
+const { buildHighlights } = require('../../engine/highlights');
 const { saveMatchStats } = require('./stats');
 const { loadReadiness } = require('./preparation');
 
@@ -197,6 +199,25 @@ async function prepareFixture(db, f, startedAt, lease = null) {
   return setup;
 }
 
+async function postResult(db, f, clubs, managers, setup, result, started) {
+  const at = new Date(started.getTime() + result.seconds * 1000);
+  for (const side of ['home', 'away']) {
+    const me = managers.find((c) => c.id === clubs[side]), foe = managers.find((c) => c.id !== clubs[side]);
+    if (!me.user_id) continue;
+    const other = side === 'home' ? 'away' : 'home';
+    const best = (result.dataHub?.players ?? []).filter((p) => p.side === side && typeof p.rating === 'number')
+      .sort((x, y) => y.rating - x.rating || y.goals - x.goals)[0];
+    const reward = (await db.query('SELECT match_cr + ticket_cr + prize_cr AS cr FROM match_rewards WHERE fixture_id=$1 AND club_id=$2', [f.id, me.id])).rows[0];
+    await post(db, me.user_id, 'MATCH', `match:${f.id}`, {
+      fixtureId: String(f.id), competition: f.competition, opponent: foe.name, home: side === 'home',
+      goalsFor: result.score[side], goalsAgainst: result.score[other], outcome: !result.winner ? 'D' : result.winner === side ? 'W' : 'L',
+      penalties: result.penalties ? { for: result.penalties[side], against: result.penalties[other] } : null,
+      best: best ? { name: [...setup[side].starters, ...setup[side].bench].find((p) => p.id === best.playerId)?.name ?? null, rating: best.rating } : null,
+      cr: Number(reward?.cr ?? 0),
+    }, at);
+  }
+}
+
 // Saves the result, standings, morale and rewards, all in the caller's transaction.
 async function finishFixture(db, f, setup, result) {
   await lockParties(db, f);
@@ -251,7 +272,13 @@ async function finishFixture(db, f, setup, result) {
     await saveMatchStats(db, f, clubs, result);
     await spendEnergy(db, clubs, result, date);
   }
+  const managers = (await db.query('SELECT id, name, user_id FROM clubs WHERE id IN ($1,$2)', [clubs.home, clubs.away])).rows;
+  if (managers.some((c) => c.user_id)) {
+    await db.query('INSERT INTO match_highlights(fixture_id, clips) VALUES ($1,$2) ON CONFLICT (fixture_id) DO UPDATE SET clips=EXCLUDED.clips',
+      [f.id, JSON.stringify(buildHighlights(setup, result))]);
+  }
   if (friendly) {
+    await postResult(db, f, clubs, managers, setup, result, started);
     await db.query("UPDATE friendly_challenges SET status='COMPLETED', updated_at_utc=$2 WHERE fixture_id=$1", [f.id, f.kickoff_utc.toISOString()]);
     await db.query("UPDATE fixtures SET status='FINISHED' WHERE id=$1", [f.id]);
     return;
@@ -273,6 +300,7 @@ async function finishFixture(db, f, setup, result) {
   }
 
   await payRewards(db, f, result);
+  await postResult(db, f, clubs, managers, setup, result, started);
   await db.query("UPDATE fixtures SET status='FINISHED' WHERE id=$1", [f.id]);
 }
 
@@ -307,6 +335,17 @@ async function runDue(pool, now = new Date(), { limit = Infinity } = {}) {
   return { played, failed };
 }
 
+// Plays one agreed match straight away, for a manager who does not want to wait. Returns false if it has started.
+function playNow(pool, fixtureId, now) {
+  return transaction(pool, async (db) => {
+    const f = (await db.query(`SELECT ${FIXTURE_COLUMNS} FROM fixtures f WHERE f.id=$1 AND f.status='SCHEDULED' FOR UPDATE OF f`, [fixtureId])).rows[0];
+    if (!f) return false;
+    await db.query('UPDATE fixtures SET kickoff_utc=$2 WHERE id=$1', [f.id, now.toISOString()]);
+    await playFixture(db, { ...f, kickoff_utc: now });
+    return true;
+  });
+}
+
 // Rebuilds a saved match from its snapshot, seed and input log.
 async function replayFixture(pool, fixtureId) {
   const m = (await pool.query('SELECT setup, config_version FROM matches WHERE fixture_id=$1', [fixtureId])).rows[0];
@@ -324,4 +363,4 @@ async function leagueTable(db, leagueId) {
   return rows;
 }
 
-module.exports = { loadPartnerships, runDue, replayFixture, leagueTable, claimFixture, prepareFixture, finishFixture, FIXTURE_COLUMNS };
+module.exports = { playNow, loadPartnerships, runDue, replayFixture, leagueTable, claimFixture, prepareFixture, finishFixture, FIXTURE_COLUMNS };

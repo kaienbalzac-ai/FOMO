@@ -13,6 +13,7 @@ const LABELS = {
   ULC_PRIZE: 'Tournament prize',
   DAILY_TRACK: 'Daily mission reward',
   RECRUITMENT_SIGNING: 'Player signing',
+  BOARD_BONUS: 'Board goals bonus',
   SHOP_PURCHASE: 'Shop purchase',
   STADIUM_UPGRADE: 'Stadium upgrade',
   SPONSOR_SIGNING: 'Sponsor signing bonus',

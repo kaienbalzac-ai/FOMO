@@ -1,6 +1,7 @@
 'use strict';
 // Keeps the free-agent pool fresh: once a season, new teenagers arrive and the oldest listings leave.
 const { transaction } = require('./db');
+const { post } = require('./inbox');
 const { config } = require('../../shared/rules');
 const { generateYouth } = require('../../shared/starter');
 
@@ -41,6 +42,8 @@ function refreshFreeAgents(pool, seasonId, now) {
       added += arrivals;
     }
     await db.query('UPDATE seasons SET youth_added_at_utc=$2 WHERE id=$1', [seasonId, now.toISOString()]);
+    const { rows: managers } = await db.query('SELECT user_id FROM clubs WHERE user_id IS NOT NULL ORDER BY user_id');
+    for (const m of managers) await post(db, m.user_id, 'YOUTH', `youth:${seasonId}`, { count: added }, now);
     return added;
   });
 }

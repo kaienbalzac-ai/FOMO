@@ -6,7 +6,7 @@ import { AppContext } from './context';
 import { DEFAULTS, placeById, readShortcuts } from './shortcuts';
 import { loadChoice, loadToken, saveChoice, saveToken } from './storage';
 import { C } from './theme';
-import { Muted, T } from './ui';
+import { T } from './ui';
 import Login from './screens/Login';
 import Register from './screens/Register';
 import Home from './screens/Home';
@@ -18,6 +18,8 @@ import Competitions from './screens/Competitions';
 import Live from './screens/Live';
 import MatchPrep from './screens/MatchPrep';
 import ClubStats from './screens/ClubStats';
+import Inbox from './screens/Inbox';
+import Board from './screens/Board';
 import Matches from './screens/Matches';
 import Recruitment from './screens/Recruitment';
 import Settings from './screens/Settings';
@@ -37,6 +39,7 @@ const SCREEN_TITLES = {
   recruitment: 'Recruitment',
   settings: 'Club Settings',
   inbox: 'Inbox',
+  board: 'The Board',
   finance: 'Finance',
   sponsorship: 'Sponsorship',
 };
@@ -117,9 +120,8 @@ export default function App() {
   else if (route.name === 'settings') screen = <Settings />;
   else if (route.name === 'finance') screen = <Finance />;
   else if (route.name === 'sponsorship') screen = <Sponsorship />;
-  else if (route.name === 'inbox') {
-    screen = <View style={s.placeholder}><T style={s.placeholderTitle}>{SCREEN_TITLES[route.name]}</T><Muted>This club feature is coming soon.</Muted></View>;
-  }
+  else if (route.name === 'inbox') screen = <Inbox />;
+  else if (route.name === 'board') screen = <Board />;
   else screen = <Home />;
 
   const showBack = !!token && route.name !== 'home';
@@ -159,7 +161,5 @@ const s = StyleSheet.create({
   back: { minWidth: 112, height: 52, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 8 },
   backArrow: { color: C.lime, fontSize: 14, lineHeight: 18, fontWeight: '700' },
   headerTitle: { fontSize: 15, fontWeight: '700' },
-  placeholder: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 8, padding: 24 },
-  placeholderTitle: { color: C.white, fontSize: 22, fontWeight: '700' },
   toast: { position: 'absolute', left: 16, right: 16, bottom: 72, padding: 12, borderRadius: 10, backgroundColor: C.charcoal, borderWidth: 1, borderColor: C.violet, alignItems: 'center' },
 });

@@ -677,7 +677,16 @@ async function matchReportView(db, userId, fixtureId) {
     clubs: { home: match.home_name, away: match.away_name },
     lineups: { home: lineup(match.home_club_id), away: lineup(match.away_club_id) },
     dataHub: match.data_hub,
+    hasHighlights: (await rows(db, 'SELECT 1 FROM match_highlights WHERE fixture_id=$1', [fixtureId])).length > 0,
   };
+}
+
+async function highlightsView(db, userId, fixtureId) {
+  const report = await matchReportView(db, userId, fixtureId); // also checks that it is your match
+  const [saved] = await rows(db, 'SELECT clips FROM match_highlights WHERE fixture_id=$1', [fixtureId]);
+  if (!saved) throw new HttpError(404, 'NO_HIGHLIGHTS');
+  const { dataHub, ...match } = report;
+  return { ...match, framesPerSecond: config.highlights.framesPerSecond, clips: saved.clips };
 }
 
 // The three lines on the Home competitions card
@@ -694,5 +703,5 @@ async function competitionsSummary(db, userId, now) {
 
 module.exports = {
   grade, homeStatus, squadView, playerProfile, lineupView, tacticsView, tacticsMetadata,
-  leagueView, cupView, ulcView, resultsView, matchDataHubView, matchReportView, competitionsSummary,
+  leagueView, cupView, ulcView, resultsView, matchDataHubView, matchReportView, highlightsView, competitionsSummary,
 };

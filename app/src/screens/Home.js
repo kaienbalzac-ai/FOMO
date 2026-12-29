@@ -17,12 +17,14 @@ const MENU = [
   { id: 'squad', title: 'Players', icon: '♟' },
   { id: 'recruitment', title: 'Recruitment', icon: '⌕' },
   { id: 'stats', title: 'Club Stats', icon: '▤' },
+  { id: 'board', title: 'The Board', icon: '◈' },
+  { id: 'stadium', title: 'Stadium', icon: '⌂' },
 ];
 
-function MenuCard({ item, onPress, detail }) {
+function MenuCard({ item, onPress, detail, alert }) {
   return (
     <Pressable accessibilityRole="button" onPress={onPress} style={s.menuPressable}>
-      <Card style={s.menuCard}>
+      <Card style={[s.menuCard, alert && { borderColor: C.lime }]}>
         <Row style={s.menuTop}>
           <T style={s.menuIcon}>{item.icon}</T>
           <T style={s.chevron}>›</T>
@@ -42,6 +44,8 @@ export default function Home() {
   const clubSettings = useLoad('/settings/club');
   const squad = useLoad('/squad', 60000);
   const tactics = useLoad('/tactics', 60000);
+  const inbox = useLoad('/inbox/unread', 30000);
+  const unread = inbox.data?.unread ?? 0;
   const prep = useLoad('/preparation', 60000);
   const next = prep.data?.fixture;
   const players = squad.data?.players ?? [];
@@ -85,7 +89,8 @@ export default function Home() {
 
       <View style={s.grid}>
         {MENU.map((item) => {
-          const detail = item.id === 'finance' && me.data
+          const detail = item.id === 'inbox' && inbox.data ? (unread ? `${unread} new ${unread === 1 ? 'message' : 'messages'}` : 'All read')
+            : item.id === 'finance' && me.data
             ? `${num(me.data.cr)} CR available`
             : item.id === 'squad' && squad.data && tactics.data
               ? `${idle} idle player${idle === 1 ? '' : 's'}`
@@ -96,7 +101,7 @@ export default function Home() {
                     ? `${fixtures.data.fixtures[0].status === 'LIVE' ? 'Live now' : 'Next'} · ${fixtures.data.fixtures[0].home} v ${fixtures.data.fixtures[0].away}`
                     : 'No scheduled match')
               : null;
-          return <MenuCard key={item.id} item={item} detail={detail} onPress={() => go(item.id)} />;
+          return <MenuCard key={item.id} item={item} detail={detail} alert={item.id === 'inbox' && unread > 0} onPress={() => go(item.id)} />;
         })}
       </View>
     </Screen>

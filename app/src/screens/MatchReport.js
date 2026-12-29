@@ -4,7 +4,8 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLoad } from '../context';
 import { headline, momentumBars, playerOfTheMatch, ratingColor, ratingsList, statLines, storyLines } from '../matchReport';
 import { C } from '../theme';
-import { Card, Muted, Row, T, Tabs, Waiting } from '../ui';
+import { Button, Card, Muted, Row, T, Tabs, Waiting } from '../ui';
+import Highlights from './Highlights';
 
 const HOME = C.lime, AWAY = C.violetSoft;
 const heading = { fontWeight: '700', fontSize: 13 };
@@ -142,14 +143,15 @@ export function MatchReport({ hub, lineups, clubs, score, yourSide }) {
   );
 }
 
-export function SavedReport({ fixtureId, onClose }) {
+export function SavedReport({ fixtureId, onClose, backLabel = '‹ Results' }) {
+  const [watching, setWatching] = useState(false);
   const state = useLoad(`/matches/${fixtureId}/report`);
   const r = state.data;
   return (
     <Modal visible animationType="slide" onRequestClose={onClose}>
       <SafeAreaView style={{ flex: 1, backgroundColor: C.black }}>
         <ScrollView contentContainerStyle={{ padding: 16, gap: 12 }}>
-          <Pressable accessibilityRole="button" onPress={onClose} style={{ minHeight: 44, justifyContent: 'center' }}><T style={{ color: C.lime, fontWeight: '700' }}>‹ Results</T></Pressable>
+          <Pressable accessibilityRole="button" onPress={onClose} style={{ minHeight: 44, justifyContent: 'center' }}><T style={{ color: C.lime, fontWeight: '700' }}>{backLabel}</T></Pressable>
           {!r ? <Waiting {...state} /> : (
             <>
               <Row>
@@ -158,6 +160,8 @@ export function SavedReport({ fixtureId, onClose }) {
                 <T style={[s.club, { textAlign: 'right' }]} numberOfLines={2}>{r.clubs.away}</T>
               </Row>
               {r.penalties ? <Muted style={{ textAlign: 'center' }}>Penalties {r.penalties.home} - {r.penalties.away}</Muted> : null}
+              {r.hasHighlights ? <Button label="WATCH HIGHLIGHTS" onPress={() => setWatching(true)} /> : null}
+              {watching ? <Highlights fixtureId={fixtureId} onClose={() => setWatching(false)} /> : null}
               <MatchReport hub={r.dataHub} lineups={r.lineups} clubs={r.clubs} score={r.score} yourSide={r.yourSide} />
             </>
           )}

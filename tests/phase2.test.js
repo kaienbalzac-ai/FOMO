@@ -76,7 +76,7 @@ for (const [type, excluded] of [['earned', false], ['bought', true]]) {
     const r = await claim(u, 'k');
     assert.deepStrictEqual([r.status, r.body.streak, r.body.freezeUsed], [200, 40, type]);
     assert.deepStrictEqual(r.body.freezes, { earned: 0, bought: 0 });
-    const inbox = await pool.query('SELECT kind FROM inbox_messages WHERE user_id=$1', [u.userId]);
+    const inbox = await pool.query('SELECT kind FROM inbox_messages WHERE user_id=$1 AND message_key IS NULL', [u.userId]);
     assert.strictEqual(inbox.rows[0].kind, 'STREAK_FREEZE_USED');
     const flag = await pool.query('SELECT streak_used_bought_freeze AS f FROM users WHERE id=$1', [u.userId]);
     assert.strictEqual(flag.rows[0].f, excluded);

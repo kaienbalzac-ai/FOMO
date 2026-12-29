@@ -1,4 +1,5 @@
 'use strict';
+const { post } = require('./inbox');
 const crypto = require('node:crypto');
 const { promisify } = require('node:util');
 const { config } = require('../../shared/rules');
@@ -49,6 +50,7 @@ async function register(pool, { username, password, clubName, continent } = {}, 
       }
       await creditClub(db, userId, config.newClub.cr, 'STARTER_KIT');
       await db.query("INSERT INTO stadium_stands(user_id, side) SELECT $1, unnest(ARRAY['NORTH','SOUTH','EAST','WEST'])", [userId]);
+      await post(db, userId, 'WELCOME', 'welcome', { club: clubName.trim(), cr: config.newClub.cr }, now);
       return { userId, joinedLeague, token: await createSession(db, userId, now) };
     });
   } catch (err) {

@@ -144,6 +144,7 @@ function Friendly({ f, delay, reload }) {
       ) : null}
       {open && !editing ? (
         <>
+          {f.status === 'SCHEDULED' && f.opponent.isBot ? <Button label={busy ? 'PLAYING…' : 'PLAY NOW · INSTANT RESULT'} disabled={busy} onPress={() => act('instant', undefined, 'Full time! The match report is ready.')} /> : null}
           {f.awaitingYou ? (
             <Row>
               <View style={{ flex: 1 }}><Button label="ACCEPT" disabled={busy} onPress={() => act('accept', undefined, 'Friendly accepted.')} /></View>

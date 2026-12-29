@@ -480,7 +480,7 @@ function createMatch(setup) {
       const angle = Math.abs(from.y - P.GOAL.centreY) / Math.max(range, 1);
       const quality = kind === 'PENALTY' ? X.penalty : clamp(X.close * Math.exp(-range / X.falloff) * (1 - X.angle * angle) * (kind === 'FREE_KICK' ? X.freeKick : 1), 0.01, 0.9);
       const local = side === 'home' ? from : { x: 105 - from.x, y: 68 - from.y };
-      S.shot.log = { minute: minute(), side, playerId: player.id, x: round(local.x), y: round(local.y), quality: Math.round(quality * 100) / 100, result: 'MISS' };
+      S.shot.log = { tick: S.tick, minute: minute(), side, playerId: player.id, x: round(local.x), y: round(local.y), quality: Math.round(quality * 100) / 100, result: 'MISS' };
       shotLog.push(S.shot.log);
       pressure(side, 4);
     }

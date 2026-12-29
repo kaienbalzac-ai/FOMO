@@ -1721,6 +1721,24 @@
     "bonusDays": { "LOW": 7, "NORMAL": 14, "GENEROUS": 30 },
     "fairValue": { "talentNode": 41 }
   },
+  "inbox": { "keepDays": 60, "shown": 60 },
+  "highlights": { "clips": 6, "maxClips": 12, "minChances": 1, "secondsBefore": 7, "framesPerSecond": 5 },
+  "board": {
+    "minMatchesLeft": 13,
+    "topDivisionTarget": 4,
+    "bottomDivisionTarget": 10,
+    "homeWinShare": [0.6, 0.45, 0.3],
+    "youthMatches": 5,
+    "youthAge": 21,
+    "youthMinutes": 45,
+    "rewardShare": { "LEAGUE_RANK": 0.4, "HOME_WINS": 0.2, "YOUTH": 0.2 },
+    "bonusRange": [0.75, 1.25],
+    "confidence": {
+      "LEAGUE_RANK": { "met": 15, "missed": -15 },
+      "HOME_WINS": { "met": 5, "missed": -5 },
+      "YOUTH": { "met": 5, "missed": 0 }
+    }
+  },
   "energy": { "fullMatchCost": 25, "missingAfterOneDay": 0.5, "tiredBelow": 75 },
   "awards": { "minAppsForMedal": 5, "minAppsForBestPlayer": 10 },
   "youth": {

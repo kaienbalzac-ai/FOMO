@@ -1,4 +1,5 @@
 'use strict';
+const { post } = require('./inbox');
 // Friendly matches between two clubs. They pay nothing and change no table, morale or partnership.
 const { config } = require('../../shared/rules');
 const { transaction, HttpError } = require('./db');
@@ -63,6 +64,13 @@ async function dropFixture(db, c, status, now) {
   await db.query('UPDATE friendly_challenges SET status=$2, fixture_id=NULL, updated_at_utc=$3 WHERE id=$1',
     [c.id, status, now.toISOString()]);
   if (c.fixture_id) await db.query("DELETE FROM fixtures WHERE id=$1 AND status='SCHEDULED'", [c.fixture_id]);
+}
+
+// Tells the other manager about a challenge or an answer
+async function tell(db, c, clubId, kind, now) {
+  const [me] = await rows(db, 'SELECT name FROM clubs WHERE id=$1', [clubId]);
+  const [other] = await rows(db, 'SELECT user_id FROM clubs WHERE id=$1', [c.challenger_club_id === clubId ? c.opponent_club_id : c.challenger_club_id]);
+  await post(db, other.user_id, kind, `friendly:${c.id}:${kind}:${now.getTime()}`, { club: me.name, kickoffUtc: c.proposed_kickoff_utc?.toISOString() ?? null }, now);
 }
 
 async function summary(db, id, clubId) {
@@ -144,6 +152,7 @@ async function createChallenge(pool, userId, body, now) {
        VALUES ($1,$2,$1,$3,$4,$4) RETURNING *`,
       [club.id, opponent.id, kickoff?.toISOString() ?? null, now.toISOString()]);
     if (!opponent.user_id) await confirm(db, c, now); // bots always say yes
+    else await tell(db, c, club.id, 'CHALLENGE', now);
     return summary(db, c.id, club.id);
   });
 }
@@ -176,11 +185,13 @@ function mustBeOpen(c, now) {
 const accept = (pool, userId, id, now) => change(pool, userId, id, async (db, c, club) => {
   mustBeAsked(c, club);
   await confirm(db, c, now);
+  await tell(db, c, club.id, 'CHALLENGE_YES', now);
 });
 
 const decline = (pool, userId, id, now) => change(pool, userId, id, async (db, c, club) => {
   mustBeAsked(c, club);
   await dropFixture(db, c, 'DECLINED', now);
+  await tell(db, c, club.id, 'CHALLENGE_NO', now);
 });
 
 const cancel = (pool, userId, id, now) => change(pool, userId, id, async (db, c, club) => {
@@ -201,8 +212,19 @@ const schedule = (pool, userId, id, body, now) => {
     const other = c.challenger_club_id === club.id ? c.opponent_club_id : c.challenger_club_id;
     const [{ bot }] = await rows(db, 'SELECT user_id IS NULL AS bot FROM clubs WHERE id=$1', [other]);
     if (bot) await confirm(db, { ...c, proposed_kickoff_utc: kickoff }, now);
+    else await tell(db, { ...c, proposed_kickoff_utc: kickoff }, club.id, 'CHALLENGE', now);
   });
 };
+
+// Skips the wait for a friendly against a bot. Against a real manager both sides must be there to play.
+async function instant(pool, userId, id, now) {
+  const club = await myClub(pool, userId);
+  const [c] = await list(pool, club.id, 'c.id=$2', [id]);
+  if (!c) throw new HttpError(404, 'FRIENDLY_NOT_FOUND');
+  if (!c.opponent.isBot) throw new HttpError(409, 'INSTANT_BOTS_ONLY');
+  if (c.status !== 'SCHEDULED' || !await require('./runner').playNow(pool, c.fixtureId, now)) throw new HttpError(409, 'FRIENDLY_CLOSED');
+  return summary(pool, id, club.id);
+}
 
 // When a new manager takes over a bot, the bot's agreements do not bind them. Call with the club locked.
 async function releaseBotFriendlies(db, clubId, now) {
@@ -212,4 +234,4 @@ async function releaseBotFriendlies(db, clubId, now) {
   for (const c of open) await dropFixture(db, c, 'CANCELLED', now);
 }
 
-module.exports = { getFriendlies, findOpponents, createChallenge, accept, decline, cancel, schedule, releaseBotFriendlies };
+module.exports = { getFriendlies, findOpponents, createChallenge, accept, decline, cancel, schedule, instant, releaseBotFriendlies };

@@ -6,6 +6,8 @@ const { creditClub } = require('./progression');
 const { leagueTable } = require('./runner');
 const { createSeason, scheduleLeagues, drawCupRound, insertFixture, kickoff } = require('./schedule');
 const { drawUlc, advanceUlc } = require('./ulc');
+const { ensureAllGoals, settleGoals } = require('./board');
+const { post } = require('./inbox');
 const { giveSeasonAwards } = require('./stats');
 const { refreshFreeAgents } = require('./youth');
 const { payStreakLeaderboard } = require('./leaderboard');
@@ -74,7 +76,7 @@ async function playoffMoves(db, seasonId) {
 function settleSeason(pool, seasonId, now) {
   return transaction(pool, async (db) => {
     const season = (await db.query(
-      'SELECT starts_utc, settled_at_utc, playoffs_drawn_at_utc, status FROM seasons WHERE id=$1 FOR UPDATE', [seasonId])).rows[0];
+      'SELECT year, number, starts_utc, settled_at_utc, playoffs_drawn_at_utc, status FROM seasons WHERE id=$1 FOR UPDATE', [seasonId])).rows[0];
     const lastLeagueDay = config.calendar.leagueDays[1];
     if (!season || season.status !== 'ACTIVE' || season.settled_at_utc ||
         now - season.starts_utc < lastLeagueDay * 86400000) return false;
@@ -117,6 +119,13 @@ function settleSeason(pool, seasonId, now) {
            VALUES ($1,$2,$3,$4,$5,$6,$7)`, [seasonId, row.club_id, rank, league.division, to, prize, club.user_id ? managed : 0]);
         await db.query('UPDATE clubs SET current_division=$2 WHERE id=$1', [row.club_id, to]);
         if (prize) await creditClub(db, club.user_id, prize, 'RANK_PRIZE');
+        if (!club.user_id) continue;
+        const board = await settleGoals(db, { userId: club.user_id, clubId: row.club_id, league, seasonId, rank });
+        const tierOf = (id) => DIVISIONS.findIndex((d) => d.id === id);
+        await post(db, club.user_id, 'SEASON', `season:${seasonId}`, {
+          year: season.year, number: season.number, rank, division: DIVISIONS[tier].name, nextDivision: DIVISIONS[tierOf(to)].name,
+          move: tierOf(to) < tier ? 'UP' : tierOf(to) > tier ? 'DOWN' : 'STAY', prizeCr: prize, ...board,
+        }, now);
       }
     }
     await db.query("UPDATE seasons SET settled_at_utc=$2, status='COMPLETE' WHERE id=$1", [seasonId, now.toISOString()]);
@@ -157,6 +166,7 @@ async function rollover(pool, now = new Date()) {
   }
   const newest = (await pool.query('SELECT id, youth_added_at_utc FROM seasons ORDER BY starts_utc DESC LIMIT 1')).rows[0];
   if (newest && !newest.youth_added_at_utc) await refreshFreeAgents(pool, newest.id, now);
+  await ensureAllGoals(pool, now);
   const unpaid = (await pool.query('SELECT id FROM seasons WHERE streak_paid_at_utc IS NULL ORDER BY starts_utc')).rows;
   for (const { id } of unpaid) await payStreakLeaderboard(pool, id, now);
   // Covers a crash between a ULC result and the next draw

@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
-import { Animated, Modal, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { useEffect, useState } from 'react';
+import { Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useApp, useLoad } from '../context';
 import { commentary } from '../commentary';
 import { errorText, num } from '../format';
@@ -12,6 +12,8 @@ import { C } from '../theme';
 import { useLiveMatch } from '../useLiveMatch';
 import { Button, Card, Muted, Row, Screen, T, Tabs, Title, Waiting } from '../ui';
 import { MatchReport } from './MatchReport';
+import MatchPitch from './MatchPitch';
+import Highlights from './Highlights';
 
 const STRATEGIES = ['DEFENSIVE', 'BALANCED', 'ATTACKING', 'OVERLOAD'];
 const MENTALITIES = ['VERY_DEFENSIVE', 'DEFENSIVE', 'BALANCED', 'ATTACKING', 'VERY_ATTACKING'];
@@ -24,50 +26,6 @@ const BOX_FOCUS = [
   ['BOX_CENTRAL', 'CENTRAL'], ['BOX_LATE_RUNS', 'LATE RUNS'],
 ];
 const YELLOW = '#FACC15';
-const disc = (size) => ({ position: 'absolute', left: -size / 2, top: -size / 2, width: size, height: size, borderRadius: size / 2 });
-const FRAME_MS = 100; // the server sends ten positions a second
-
-// Glides from one position to the next, so the dots do not jump
-function Mover({ x, y, area, children }) {
-  const to = { x: x / 105 * area.width, y: y / 68 * area.height };
-  const place = useRef(null);
-  place.current ??= new Animated.ValueXY(to);
-  useEffect(() => {
-    const move = Animated.timing(place.current, { toValue: { x: to.x, y: to.y }, duration: FRAME_MS, easing: (t) => t, useNativeDriver: Platform.OS !== 'web' });
-    move.start();
-    return () => move.stop();
-  }, [to.x, to.y]);
-  return <Animated.View style={{ position: 'absolute', left: 0, top: 0, width: 0, height: 0, transform: place.current.getTranslateTransform() }}>{children}</Animated.View>;
-}
-
-// Your side is lime, or yellow when a player is struggling. The small bar is his energy.
-function Pitch({ frame, mine, onPick, live, ordered }) {
-  const [area, setArea] = useState(null);
-  const own = (p) => p.side === mine;
-  const color = (p) => (isStruggling(live?.get(p.id)?.rating) ? YELLOW : C.lime);
-  const energy = (p) => live?.get(p.id)?.energy ?? null;
-  return (
-    <View style={s.pitch} onLayout={(e) => setArea(e.nativeEvent.layout)} accessibilityLabel="2D pitch with both teams and the ball">
-      <View style={[s.mark, { left: '50%', top: 0, bottom: 0, width: 1 }]} />
-      <View style={[s.circle]} />
-      <View style={[s.box, { left: 0 }]} /><View style={[s.box, { right: 0 }]} />
-      {area && frame ? [...frame.players].sort((a, b) => own(a) - own(b)).map((p) => (
-        <Mover key={p.id} x={p.x} y={p.y} area={area}>
-          <View style={[disc(12), own(p) ? { backgroundColor: color(p), ...(ordered?.(p.id) && { borderWidth: 3, borderColor: C.violet }) }
-            : { backgroundColor: C.violetSoft, borderWidth: 2, borderColor: C.white }]} />
-          {own(p) && energy(p) !== null ? (
-            <View pointerEvents="none" style={s.energy}><View style={{ height: 3, width: `${energy(p)}%`, backgroundColor: energy(p) < 35 ? C.redSoft : C.white }} /></View>
-          ) : null}
-          {own(p) && onPick ? <Pressable accessibilityRole="button" accessibilityLabel="Give this player an order or replace him" onPress={() => onPick(p.id)} style={disc(34)} /> : null}
-        </Mover>
-      )) : null}
-      {area && frame ? (
-        <Mover x={frame.ball.x} y={frame.ball.y} area={area}><View pointerEvents="none" style={[disc(8 + Math.min(frame.ball.z, 4)), { backgroundColor: C.white }]} /></Mover>
-      ) : null}
-    </View>
-  );
-}
-
 // What is happening, in words. Newest first.
 function Commentary({ state }) {
   const [all, setAll] = useState(false);
@@ -256,8 +214,9 @@ function Controls({ state, send, onSubs }) {
   );
 }
 
-function FullTime({ state }) {
+function FullTime({ state, fixtureId }) {
   const { go } = useApp();
+  const [watching, setWatching] = useState(false);
   const r = state.over.rewards;
   const p = state.over.penalties;
   return (
@@ -266,7 +225,9 @@ function FullTime({ state }) {
       {p ? <T>Penalties {p.home} - {p.away}</T> : null}
       {r ? <T>+{num(r.xp)} XP · +{num(Number(r.match_cr) + Number(r.ticket_cr) + Number(r.prize_cr))} CR</T> : null}
       {r && Number(r.ticket_cr) > 0 ? <Muted>Tickets {num(r.ticket_cr)} CR from {num(r.attendance)} fans</Muted> : null}
-      <Button label="BACK TO CLUB HUB" onPress={() => go('home')} />
+      {state.side ? <Button label="WATCH HIGHLIGHTS" onPress={() => setWatching(true)} /> : null}
+      {watching ? <Highlights fixtureId={fixtureId} onClose={() => setWatching(false)} /> : null}
+      <Button label="BACK TO CLUB HUB" kind="quiet" onPress={() => go('home')} />
     </View>
   );
 }
@@ -419,7 +380,7 @@ export default function Live({ fixtureId }) {
       <T style={{ textAlign: 'center', color: C.muted }}>{clockText(state.phase, state.minute)}</T>
       {state.connection === 'LOST' ? <T style={s.banner}>Connection lost. Rejoining; your tactics stay.</T> : null}
       {review ? <T style={s.banner} accessibilityLiveRegion="assertive">{review}</T> : null}
-      <Pitch frame={state.frame} mine={state.side ?? 'home'} live={live} ordered={(id) => activeOrder(state, id)} onPick={playing ? setPicked : null} />
+      <MatchPitch frame={state.frame} mine={state.side ?? 'home'} live={live} ordered={(id) => activeOrder(state, id)} onPick={playing ? setPicked : null} />
       {state.side && !state.over ? (
         <Row style={{ justifyContent: 'center' }}>
           {Array.from({ length: MAX_SUBS }, (_, i) => <T key={i} style={{ color: i < MAX_SUBS - used ? C.lime : C.line, fontWeight: '700' }}>⇄</T>)}
@@ -433,22 +394,17 @@ export default function Live({ fixtureId }) {
       {subs && canSub ? <Subs state={state} send={send} firstOut={subs.out} onClose={() => setSubs(null)} /> : null}
       <Commentary state={state} />
       {state.notice ? <T style={{ textAlign: 'center', color: C.redSoft }}>{errorText(state.notice)}</T> : null}
-      {state.over ? <><FullTime state={state} /><MatchReport hub={state.dataHub} lineups={state.lineups} clubs={state.clubs} score={state.score} yourSide={state.side} /></> : state.side ? <Controls state={state} send={send} onSubs={() => setSubs({ out: null })} /> : <Muted>You are watching. Only the two managers can change tactics.</Muted>}
+      {state.over ? <><FullTime state={state} fixtureId={fixtureId} /><MatchReport hub={state.dataHub} lineups={state.lineups} clubs={state.clubs} score={state.score} yourSide={state.side} /></> : state.side ? <Controls state={state} send={send} onSubs={() => setSubs({ out: null })} /> : <Muted>You are watching. Only the two managers can change tactics.</Muted>}
       <DataHub state={state} />
     </Screen>
   );
 }
 
 const s = StyleSheet.create({
-  pitch: { width: '100%', aspectRatio: 105 / 68, backgroundColor: C.charcoal, borderWidth: 1, borderColor: C.line },
-  mark: { position: 'absolute', backgroundColor: C.line },
-  circle: { position: 'absolute', left: '50%', top: '50%', width: 60, height: 60, marginLeft: -30, marginTop: -30, borderRadius: 30, borderWidth: 1, borderColor: C.line },
-  box: { position: 'absolute', top: '20%', height: '60%', width: '15.7%', borderWidth: 1, borderColor: C.line },
   badge: { backgroundColor: C.redDark, borderRadius: 999, paddingVertical: 5, paddingHorizontal: 12 },
   club: { flex: 1, fontSize: 13, fontWeight: '600' },
   score: { fontSize: 40, fontWeight: '700' },
   banner: { borderWidth: 1, borderColor: C.red, borderRadius: 10, backgroundColor: C.charcoal, padding: 10, textAlign: 'center', fontWeight: '600', color: C.redSoft },
-  energy: { position: 'absolute', left: -8, top: 8, width: 16, height: 3, borderRadius: 2, overflow: 'hidden', backgroundColor: C.black },
   line: { minHeight: 30, alignItems: 'flex-start', paddingVertical: 5 },
   control: { flex: 1, minHeight: 48, borderRadius: 8, borderWidth: 2, borderColor: C.border, backgroundColor: C.charcoal, alignItems: 'center', justifyContent: 'center' },
   controlOn: { backgroundColor: C.violet, borderColor: C.lime },
