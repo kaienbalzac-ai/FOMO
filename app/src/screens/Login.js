@@ -16,7 +16,7 @@ export default function Login() {
   const submit = async () => {
     setBusy(true); setError(null);
     try {
-      const { token } = await api('/auth/login', { body: { username, password } });
+      const { token } = await api('/auth/login', { body: { username: username.trim(), password } });
       await signIn(token);
     } catch (e) { setError(errorText(e.code)); setBusy(false); }
   };

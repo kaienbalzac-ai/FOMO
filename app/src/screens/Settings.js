@@ -11,6 +11,30 @@ import Face from './Face';
 import { VERSION } from './Loading';
 import { Button, Card, Field, Muted, Row, Screen, T, Waiting } from '../ui';
 
+// Asks once more, because a forgotten password cannot be sent by email yet
+function LogOut({ clubName }) {
+  const { api, signIn } = useApp();
+  const [sure, setSure] = useState(false);
+  const leave = async () => {
+    try { await api('/auth/logout', { method: 'POST' }); } catch { /* offline: this phone still forgets the login */ }
+    await signIn(null);
+  };
+  return (
+    <Card>
+      <Muted>You are logged in as the manager of {clubName}.</Muted>
+      {sure ? (
+        <>
+          <Muted>You need your username and password to come back.</Muted>
+          <Row>
+            <View style={{ flex: 1 }}><Button label="STAY" kind="quiet" onPress={() => setSure(false)} /></View>
+            <View style={{ flex: 1 }}><Button label="YES, LOG OUT" onPress={leave} /></View>
+          </Row>
+        </>
+      ) : <Button label="LOG OUT" kind="quiet" onPress={() => setSure(true)} />}
+    </Card>
+  );
+}
+
 export default function Settings() {
   const { api, notify } = useApp();
   const settings = useLoad('/settings/club');
@@ -83,6 +107,7 @@ export default function Settings() {
     || logoData !== settings.data.logoData || photo !== settings.data.managerPhoto;
   return (
     <Screen>
+      <LogOut clubName={settings.data.clubName} />
       <Card style={{ alignItems: 'center' }}>
         <Pressable accessibilityRole="button" accessibilityLabel="Choose club logo" onPress={() => choosePicture(setLogoData)}
           style={{ width: 88, aspectRatio: 1, borderRadius: 16, alignItems: 'center', justifyContent: 'center',
