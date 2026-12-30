@@ -75,7 +75,11 @@ export const MANUAL = [
     'Name a line (striker, winger, midfield, defenders) or one of your players to give him his own job, or to take him off.',
     'You start with 10 matches. After that, more matches cost diamonds.',
   ] },
-  { icon: '⎋', title: 'Changing account', lines: ['Tap the settings button on the Club Hub, then Log out. Your club stays as it is until you come back.'] },
+  { icon: '⚙', title: 'Settings and account', lines: [
+    'Tap the ⚙ button on the Club Hub to change your logo, picture, club name and song.',
+    'To change account, open the same page and tap Log out. You need your username and password to come back.',
+    'Your club stays as it is while you are away, and its matches are still played.',
+  ] },
   { icon: '💎', title: 'Diamonds', lines: [
     'You get diamonds for your daily reward and for finishing high in cups.',
     'They buy stadium looks and assistant matches. They never make your players better.',
