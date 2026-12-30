@@ -11,13 +11,9 @@ if [ -n "${CODESPACE_NAME:-}" ] && [ -z "${FOMO_UPDATED:-}" ]; then
   timeout 60 git pull --autostash --ff-only 9>&- || echo "Could not update. Starting the version that is here."
   FOMO_UPDATED=1 exec bash scripts/preview.sh
 fi
-B=$(ls -d /usr/lib/postgresql/*/bin | sort -V | tail -1)
-D=$HOME/.fomo-pg
-[ -d "$D/data" ] || { mkdir -p "$D"; "$B/initdb" -D "$D/data" -A trust -U postgres >/dev/null; }
-"$B/pg_ctl" -D "$D/data" status >/dev/null || "$B/pg_ctl" -D "$D/data" -o "-k $D -c listen_addresses=''" -l "$D/log" -w start >/dev/null 9>&- # the database outlives this script, so it must not keep the lock
+. scripts/db.sh
 psql "postgresql://postgres@/postgres?host=$D" -tAc "SELECT 1 FROM pg_database WHERE datname='fomo'" | grep -q 1 \
   || psql "postgresql://postgres@/postgres?host=$D" -qc "CREATE DATABASE fomo"
-export DATABASE_URL="postgresql://postgres@/fomo?host=$D"
 scripts/migrate.sh
 read -r year number < <(node -e "
   const d = new Date(), y = d.getUTCFullYear();
