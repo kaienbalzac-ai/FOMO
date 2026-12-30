@@ -70,7 +70,8 @@ test('in a match: orders are followed, legal, and the match replays exactly', ()
     const mine = r.inputs.filter((x) => x.command.by === 'AI');
     assert.ok(mine.every((x) => x.side === 'home'));
     assert.ok(mine.filter((x) => x.command.type === 'SUB').length <= config.match.maxSubs);
-    assert.ok(mine.some((x) => x.command.type === 'PLAYER_ORDER') && mine.some((x) => x.command.type === 'SUB' && x.command.out === setup.home.starters[9].id));
+    assert.ok(mine.some((x) => x.command.type === 'PLAYER_ORDER') && (mine.some((x) => x.command.type === 'SUB' && x.command.out === setup.home.starters[9].id)
+      || r.events.some((e) => e.type === 'RED_CARD' && e.playerId === setup.home.starters[9].id)), 'he comes off, unless he was already sent off');
     followed += mine.length;
     assert.ok(r.events.some((e) => e.type === 'ASSISTANT' && e.side === 'home'));
     const again = replay(JSON.parse(JSON.stringify(setup)), JSON.parse(JSON.stringify(r.inputs)));
