@@ -62,6 +62,10 @@ export const MANUAL = [
   { icon: '🚩', title: 'Offside and VAR', lines: [
     'A player is offside when he is past the last defender but one as the ball is played to him.',
     'The assistant referee can miss a very close one. If it leads to a goal, the VAR finds it and the goal is taken away.',
+    'The VAR looks at every goal, penalty and red card, and at a card for the wrong player. If nothing is wrong, the match goes on.',
+    'For a fact, like the offside line or whether a foul was inside the box, the VAR tells the referee. For a tackle or a handball, the referee looks at the screen himself.',
+    'A goal can be taken away for offside, a handball, a foul before it, or a ball that was out of play.',
+    'The last man who stops a clear chance is sent off. In the box, when a penalty is given, it is a yellow card.',
     'An offside trap catches more attackers. Players with good movement time their runs better.',
   ] },
   { icon: '🏆', title: 'Daily Cup and World Cup', lines: [

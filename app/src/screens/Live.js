@@ -22,7 +22,8 @@ import MatchPitch from './MatchPitch';
 import Highlights from './Highlights';
 import { Room } from './DressingRoom';
 import { PenaltyCard } from './MatchIntro';
-import { penaltyNow } from '../story';
+import { castOf, penaltyNow } from '../story';
+import { FullTimeScene, Strip } from './MatchScenes';
 
 const YELLOW = '#FACC15';
 // What is happening, in words. Newest first.
@@ -118,9 +119,11 @@ function FullTime({ state, fixtureId }) {
   const [watching, setWatching] = useState(false);
   const [all, setAll] = useState(false);
   const r = state.over.rewards, p = state.over.penalties;
+  const mark = (x, me = state.side ?? 'home') => Math.sign(x[me] - x[me === 'home' ? 'away' : 'home']), mood = state.side ? mark(state.score) || (p ? mark(p) : 0) : 0;
   const money = r ? [['Match', r.match_cr], ['Tickets', r.ticket_cr], ['Prize', r.prize_cr], ['Jerseys', r.jersey_cr], ['Sponsors', r.sponsor_cr], ['TV', r.tv_cr]].filter(([, cr]) => Number(cr) > 0) : [];
   return (
     <>
+      <FullTimeScene mood={mood} skin={state.ground?.skin} />
       {p ? <T style={{ textAlign: 'center', fontWeight: '700' }}>Penalties {p.home} - {p.away}</T> : null}
       {r ? (
         <Pressable accessibilityRole="button" accessibilityState={{ expanded: all }} onPress={() => setAll(!all)}>
@@ -323,8 +326,8 @@ export default function Live({ fixtureId }) {
         {state.connection === 'LOST' ? <T style={s.banner}>Connection lost. Rejoining; your tactics stay.</T> : null}
         {entering ? <T style={{ textAlign: 'center', fontWeight: '700', color: entering.side === (state.side ?? 'home') ? C.lime : C.violetSoft }} accessibilityLiveRegion="polite">♪ {state.clubs[entering.side]}</T> : null}
         {penalty ? <PenaltyCard key={penalty.seq} penalty={penalty} /> : null}
-        {state.over ? null : resting ? <HalfTime state={state} logo={club.data?.logoData} onPick={setPicked} onTeam={() => setOpen('TEAM')} />
-          : <MatchPitch events={state.events} ground={state.ground} mood={crowdMood(state.frame, state.events)} numbers={numbers} goals={state.score.home + state.score.away} frame={walkout(state.frame)} mine={state.side ?? 'home'} live={live} ordered={(id) => activeOrder(state, id)} onPick={playing ? setPicked : null} weather={state.weather}><CoinToss frame={state.frame} events={state.events} clubs={state.clubs} /><VarScreen state={state} /></MatchPitch>}
+        {state.over ? null : resting ? <><View style={{ borderRadius: 14, overflow: 'hidden' }}><Strip whistle>{state.phase === 'HALF_TIME' ? 'HALF TIME' : 'EXTRA TIME'}</Strip></View><HalfTime state={state} logo={club.data?.logoData} onPick={setPicked} onTeam={() => setOpen('TEAM')} /></>
+          : <MatchPitch state={state} people={castOf(state.lineups)} logos={club.data?.logoData && state.side ? { [state.side]: club.data.logoData } : null} events={state.events} ground={state.ground} mood={crowdMood(state.frame, state.events)} numbers={numbers} goals={state.score.home + state.score.away} frame={walkout(state.frame)} mine={state.side ?? 'home'} live={live} ordered={(id) => activeOrder(state, id)} onPick={playing ? setPicked : null} weather={state.weather}><CoinToss frame={state.frame} events={state.events} clubs={state.clubs} /><VarScreen state={state} mine={state.side ?? 'home'} /></MatchPitch>}
         {state.notice ? <T style={{ textAlign: 'center', color: C.redSoft }}>{errorText(state.notice)}</T> : null}
         {state.over ? (
           <>

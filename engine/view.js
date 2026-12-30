@@ -80,7 +80,9 @@ function createView({ S, teams, events, takerOf, keeperOf, goalX }) {
         y = 34 + clamp((ball.y - 34) * 0.7, -3, 3);
       }
       const far = Math.hypot(x - v.x, y - v.y);
-      follow(v, x, y, 80, 18, far > 12 ? 15 : 11);
+      // Quick men reach a higher speed and turn more sharply; tired legs lose a little of both. Slower ones take a wider arc.
+      const legs = clamp(((p.attrs?.pace ?? p.ovr ?? 60) - 30) / 65, 0, 1) - (p.fatigue ?? 0) * 0.35, grip = 40 + legs * 34;
+      follow(v, x, y, grip, 2 * Math.sqrt(grip), far > 12 ? 15 : 9.4 + legs * 2.6);
     }
   }
 

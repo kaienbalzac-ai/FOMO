@@ -21,7 +21,7 @@ export function replayState(match, index) {
   return {
     joined: true, side: match.yourSide, clubs: match.clubs, songs: match.songs, weather: match.weather, lineups: match.lineups, events, score, dataHub: null, notice: null,
     phase: match.phases[phase], minute, over: at === match.frames.length - 1,
-    frame: { tick, phase: match.phases[phase], ball: { x: bx / 10, y: by / 10, z: bz / 10 }, players: cast.players.map((p, i) => ({ ...p, x: spots[i * 2] / 10, y: spots[i * 2 + 1] / 10 })) },
+    frame: { moment: match.moments?.findLast((m) => m.at <= at) ?? null, tick, phase: match.phases[phase], ball: { x: bx / 10, y: by / 10, z: bz / 10 }, players: cast.players.map((p, i) => ({ ...p, x: spots[i * 2] / 10, y: spots[i * 2 + 1] / 10 })) },
   };
 }
 

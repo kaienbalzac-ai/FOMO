@@ -1,0 +1,56 @@
+import { useRef } from 'react';
+import { View } from 'react-native';
+import { faceOf } from '../face';
+import { T } from '../ui';
+
+const INK = '#0B0B10';
+const SKIN = ['#F6D3B8', '#E8B98F', '#CE9466', '#A86F45', '#7E4F31', '#573522'], HAIR = ['#17120F', '#3A2517', '#6B4423', '#B98544', '#8C3B1E', '#4B4B52'];
+const at = (left, top, width, height, backgroundColor, extra) => ({ position: 'absolute', left, top, width, height, backgroundColor, ...extra });
+
+// How the whole body lies or leans, and what the arms do (degrees from hanging down)
+const POSE = {
+  SLIDE: { turn: 78, drop: 5, arms: [-70, 110], kick: true }, LUNGE: { turn: 24, drop: 1, arms: [-60, 60], kick: true }, STUMBLE: { turn: -30, drop: 2, arms: [120, -120] },
+  DOWN: { turn: -88, drop: 6, arms: [30, -30] }, DIVE: { turn: 64, drop: 0, arms: [165, 195] }, CHEER: { turn: 0, drop: 0, arms: [155, -155] }, CARD: { turn: 0, drop: 0, arms: [10, 178] }, EAR: { turn: 0, drop: 0, arms: [10, -140] },
+};
+
+// A little footballer seen from above and in front: big head, shirt, arms, shorts and boots. He runs, leans, slides, falls and cheers.
+export default function Figure({ id, x, y, shirt, edge = INK, shorts, text, number, small, pose, tick = 0, card, faded }) {
+  const last = useRef({ x, y, run: 0, way: 1, dx: 0 });
+  const m = last.current, dx = x - m.x, dy = y - m.y, step = Math.hypot(dx, dy);
+  if (step > 0) last.current = { x, y, run: m.run + Math.min(step, 1.2), way: Math.abs(dx) > 0.04 ? Math.sign(dx) : m.way, dx: m.dx * 0.6 + dx * 0.4 };
+  const now = last.current, running = step > 0.1 && step < 3, p = POSE[pose];
+  const beat = pose === 'CHEER' ? tick * 0.45 : now.run * 2.7, swing = running || pose === 'CHEER' ? Math.sin(beat) : 0;
+  const hop = pose === 'CHEER' ? Math.abs(swing) * 4 : Math.abs(swing) * 1.1;
+  const turn = p ? p.turn * now.way : running ? Math.max(-13, Math.min(13, now.dx * 14)) : 0;
+  const face = faceOf(id), skin = SKIN[face.skin], hair = face.hair === 0 ? skin : HAIR[face.skin > 3 ? face.hairColor % 2 : face.hairColor];
+  const arm = (side) => (p ? p.arms[side < 0 ? 0 : 1] + (pose === 'CHEER' ? swing * 14 : 0) : side * 12 + swing * 34);
+  const leg = (side) => (p?.kick ? (side > 0 ? 38 : -14) * now.way : swing * side * 32);
+  return (
+    <View pointerEvents="none" style={{ transform: [{ scale: small ? 0.72 : 0.88 }], opacity: faded ? 0.5 : 1 }}>
+      <View style={at(-8, 3.5, 17, 5.5, 'rgba(0,0,0,0.42)', { borderRadius: 6 })} />
+      <View style={{ position: 'absolute', left: -10, top: -22, width: 20, height: 28, transform: [{ translateY: (p?.drop ?? 0) - hop }, { rotate: `${turn}deg` }] }}>
+        {[-1, 1].map((side) => (
+          <View key={`l${side}`} style={at(8.2 + side * 2.4, 18, 3.6, 8.5, skin, { borderRadius: 1.8, borderWidth: 0.8, borderColor: INK, transform: [{ translateY: -Math.max(0, swing * side) * 1.6 }, { rotate: `${leg(side)}deg` }] })}>
+            <View style={at(-0.8, 5, 3.6, 3, INK, { borderRadius: 1.4 })} />
+          </View>
+        ))}
+        {[-1, 1].map((side) => (
+          <View key={`a${side}`} style={{ position: 'absolute', left: 8.4 + side * 5.6, top: 5.5, width: 3.2, height: 13, transform: [{ rotate: `${arm(side)}deg` }] }}>
+            <View style={at(0, 6.5, 3.2, 6.5, skin, { borderRadius: 1.6, borderWidth: 0.8, borderColor: INK })} />
+            <View style={at(-0.3, 6, 3.8, 3.4, shirt, { borderRadius: 1.4, borderWidth: 0.8, borderColor: edge })} />
+            {card && side > 0 ? <View style={at(-1.4, 12, 6, 8, card, { borderRadius: 1, borderWidth: 0.8, borderColor: INK })} /> : null}
+          </View>
+        ))}
+        <View style={at(5, 17, 10, 4.4, shorts ?? shirt, { borderRadius: 1.6, borderWidth: 0.9, borderColor: INK })} />
+        <View style={at(4, 10, 12, 9, shirt, { borderRadius: 3.4, borderWidth: 1, borderColor: edge, alignItems: 'center', justifyContent: 'center' })}>
+          {number ? <T style={{ fontSize: 6.5, lineHeight: 8, fontWeight: '900', color: text }}>{number}</T> : null}
+        </View>
+        <View style={at(4.6, 0.5, 10.8, 10.8, skin, { borderRadius: 5.4, borderWidth: 1, borderColor: INK, overflow: 'hidden' })}>
+          <View style={at(-1, -1, 11, face.hair > 3 ? 5.2 : 4, hair, { borderBottomLeftRadius: now.way > 0 ? 1 : 4, borderBottomRightRadius: now.way > 0 ? 4 : 1 })} />
+          <View style={at(now.way > 0 ? 4.4 : 1.6, 5.2, 1.3, 1.6, INK, { borderRadius: 1 })} />
+          <View style={at(now.way > 0 ? 7 : 4.2, 5.2, 1.3, 1.6, INK, { borderRadius: 1 })} />
+        </View>
+      </View>
+    </View>
+  );
+}

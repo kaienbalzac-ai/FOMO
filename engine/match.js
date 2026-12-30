@@ -470,28 +470,38 @@ function createMatch(setup, { view: wanted = false } = {}) {
   };
 
   // --- VAR ----------------------------------------------------------------
-  const varReason = (kind, overturned) => ({ reason: kind === 'penalty' ? (overturned ? 'NO_CONTACT' : 'CONTACT') : overturned ? 'NOT_SERIOUS' : 'SERIOUS' });
+  // `way` is how it is settled: FACT when the VAR simply tells the referee (a line, a place, a name),
+  // MONITOR when it is a matter of judgement and the referee looks for himself.
+  const MISSED = config.var.missed;
+  const REASONS = { penalty: ['CONTACT', 'NO_CONTACT'], straightRed: ['SERIOUS', 'NOT_SERIOUS'], secondYellow: ['BOOKABLE', 'NOT_BOOKABLE'] };
+  const canCheck = () => S.phase !== 'VAR_CHECK' && S.reviews < config.var.maxReviewsPerMatch;
   // A goal is judged on what happened: where the scorer's side stood when the ball was played
-  function reviewGoal(side) {
+  function reviewGoal(side, kind) {
     const missed = S.missed?.side === side ? S.missed : null, tight = S.tight?.side === side && S.tight.metres < TUNE.offside.close ? S.tight : null;
+    // Something the referee did not see on the way to the goal. While the VAR has no more checks he sees everything.
+    if (!missed && canCheck() && kind !== 'PENALTY') {
+      const roll = rng.range(0, 1), { handball, foulBefore, ballOut } = MISSED;
+      const what = roll < handball ? 'HANDBALL' : roll < handball + foulBefore ? 'FOUL_BEFORE' : roll < handball + foulBefore + ballOut ? 'BALL_OUT' : null;
+      if (what) return check('goal', true, { reason: what, way: what === 'BALL_OUT' ? 'FACT' : 'MONITOR' });
+    }
     const look = missed || rng.chance(config.var.triggers.goal[tight ? 'close' : 'review']);
     if (!look || S.reviews >= config.var.maxReviewsPerMatch) return false;
     const seen = missed ?? tight;
-    return check('goal', !!missed, seen ? { reason: missed ? 'OFFSIDE' : 'ONSIDE', metres: seen.metres, playerId: seen.playerId, defenderId: seen.defenderId } : { reason: 'NO_FOUL' });
+    return check('goal', !!missed, seen ? { reason: missed ? 'OFFSIDE' : 'ONSIDE', metres: seen.metres, playerId: seen.playerId, defenderId: seen.defenderId, way: 'FACT' } : { reason: 'NO_FOUL', way: 'MONITOR' });
   }
 
   function review(kind) {
     const t = config.var.triggers[kind];
-    if (S.reviews >= config.var.maxReviewsPerMatch || !rng.chance(t.review)) return false;
+    if (!canCheck() || !rng.chance(t.review)) return false;
     const overturned = rng.chance(t.overturn);
-    return check(kind, overturned, varReason(kind, overturned));
+    return check(kind, overturned, { reason: REASONS[kind][overturned ? 1 : 0], way: 'MONITOR' });
   }
   function check(kind, overturned, why) {
     S.reviews += 1;
     S.resume = S.phase; S.phase = 'VAR_CHECK';
     // the tick that raised the check counts as part of it
     S.varTicks = Math.round(rng.range(...config.var.durationSeconds) * HZ) - 1;
-    emit('VAR_CHECK', null, null, { kind, overturned });
+    emit('VAR_CHECK', null, null, { kind, overturned, way: why.way, ticks: S.varTicks });
     emit('VAR_DECISION', null, null, { kind, overturned, ...why });
     return overturned;
   }
@@ -579,6 +589,12 @@ function createMatch(setup, { view: wanted = false } = {}) {
     if (rng.chance(clamp(save * mods(defending).keeper, 0.05, 0.95))) {
       if (sh.log) { sh.log.result = 'SAVED'; tally(sh.keeper, 'saves'); }
       emit('SAVE', defending, sh.keeper);
+      S.moment = { type: 'SAVE', tick: S.tick, playerId: sh.keeper.id };
+      if (sh.kind === 'PENALTY' && !inShootout && canCheck() && rng.chance(MISSED.keeperOffLine)) {
+        check('retake', true, { reason: 'KEEPER_OFF_LINE', way: 'FACT', playerId: sh.keeper.id });
+        announceTaker(sh.side, penaltyTaker(sh.side));
+        return setPiece('PENALTY', sh.side, { x: goalX(sh.side) - 11 * dir(sh.side), y: 34 }, PENALTY_WAIT);
+      }
       if (!inShootout && rng.chance(TUNE.cornerRate)) {
         const spot = { x: goalX(sh.side), y: hit.y < 34 ? 0 : 68 };
         emit('CORNER_AWARDED', sh.side, sh.shooter);
@@ -590,7 +606,7 @@ function createMatch(setup, { view: wanted = false } = {}) {
     emit('GOAL', sh.side, sh.shooter, { kind: sh.kind, style: sh.style });
     S.score[sh.side] += 1;
     if (sh.kind === 'FREE_KICK') S.stats[sh.side].freeKickGoals += 1;
-    if (reviewGoal(sh.side)) {
+    if (reviewGoal(sh.side, sh.kind)) {
       S.score[sh.side] -= 1;
       if (sh.kind === 'FREE_KICK') S.stats[sh.side].freeKickGoals -= 1;
       emit('GOAL_DISALLOWED', sh.side, sh.shooter);
@@ -647,41 +663,66 @@ function createMatch(setup, { view: wanted = false } = {}) {
   }
 
   // --- open play ----------------------------------------------------------
-  function sendOff(player) {
+  function sendOff(player, reason) {
     const t = teams[player.side];
     t.pitch = t.pitch.filter((p) => p !== player);
     S.stats[player.side].reds += 1;
     tally(player, 'reds');
-    emit('RED_CARD', player.side, player);
+    emit('RED_CARD', player.side, player, { reason });
   }
 
-  function book(player) {
-    if (player.yellow) return sendOff(player);
+  function book(player, reason) {
+    if (player.yellow) return review('secondYellow') ? undefined : sendOff(player, 'SECOND_YELLOW');
     player.yellow = true;
     S.stats[player.side].yellows += 1;
     tally(player, 'yellows');
-    return emit('YELLOW_CARD', player.side, player);
+    return emit('YELLOW_CARD', player.side, player, { reason });
+  }
+
+  // The referee showed it to the wrong man, and the VAR tells him who it was
+  function mistaken(player) {
+    if (!canCheck() || !rng.chance(MISSED.wrongPlayer)) return;
+    const wrong = teams[player.side].pitch.filter((p) => p !== player && p.position !== 'GK').sort((a, b) => dist(a, player) - dist(b, player) || String(a.id).localeCompare(String(b.id)))[0];
+    if (wrong) check('identity', true, { reason: 'WRONG_PLAYER', way: 'FACT', playerId: player.id, wrongId: wrong.id });
   }
 
   function foul(tackler, victim) {
     const side = victim.side, spot = { x: victim.x, y: victim.y };
+    const deep = 16.5 - Math.abs(goalX(side) - spot.x), inBox = deep > 0 && Math.abs(spot.y - 34) < 20.16; // metres inside the box
+    const edge = Math.abs(deep) < MISSED.boxEdgeMetres && Math.abs(spot.y - 34) < 20.16;
+    // Close to the line he may give the wrong one of the two, and in the crowded box he may see nothing at all
+    const wrongSpot = edge && canCheck() && rng.chance(MISSED.boxEdge), unseen = inBox && !wrongSpot && canCheck() && rng.chance(MISSED.boxFoul);
     S.stats[tackler.side].fouls += 1;
     tally(tackler, 'fouls');
-    emit('FOUL', tackler.side, tackler);
-    const inBox = Math.abs(goalX(side) - spot.x) < 16.5 && Math.abs(spot.y - 34) < 20.16;
+    tackler.foulCount = (tackler.foulCount ?? 0) + 1;
+    if (unseen) check('penalty', true, { reason: 'FOUL_MISSED', way: 'MONITOR', given: true });
+    emit('FOUL', tackler.side, tackler, { victimId: victim.id });
+    // The last man, in front of goal: sent off, or only booked if he tried for the ball in the box and gave a penalty
+    const up = (p) => (side === 'home' ? p.x : 105 - p.x), clear = 105 - up(victim) < 28 && Math.abs(victim.y - 34) < 14
+      && !teams[tackler.side].pitch.some((p) => p !== tackler && p.position !== 'GK' && up(p) > up(victim) - 0.5);
     // Keepers are never sent off in this prototype
-    if (tackler.position !== 'GK' && rng.chance(0.005)) {
-      if (review('straightRed')) book(tackler); else sendOff(tackler);
-    } else if (rng.chance(0.11)) book(tackler);
+    if (tackler.position !== 'GK') {
+      const serious = rng.chance(0.005), booked = rng.chance(0.11);
+      const behind = teams[tackler.side].pitch.filter((p) => p.position !== 'GK' && up(p) > up(victim)).length;
+      if (serious) { if (review('straightRed')) book(tackler, 'RECKLESS'); else sendOff(tackler, 'SERIOUS'); }
+      else if (clear && !inBox) { mistaken(tackler); sendOff(tackler, 'LAST_MAN'); }
+      else if (clear || booked) { mistaken(tackler); book(tackler, clear ? 'LAST_MAN' : tackler.foulCount >= 3 ? 'REPEATED' : behind <= 4 ? 'TACTICAL' : 'RECKLESS'); }
+    }
     if (inBox) {
+      if (wrongSpot && S.phase !== 'VAR_CHECK') check('penalty', true, { reason: 'INSIDE_BOX', way: 'FACT', given: true });
       emit('PENALTY_AWARDED', side, victim);
       // Only one check can run at a time
-      if (S.phase !== 'VAR_CHECK' && review('penalty')) {
+      if (review('penalty')) {
         emit('PENALTY_OVERTURNED', side, victim);
         return setPiece('GOAL_KICK', tackler.side, toPitch(tackler.side, 6, 34));
       }
       announceTaker(side, penaltyTaker(side));
       return setPiece('PENALTY', side, { x: goalX(side) - 11 * dir(side), y: 34 }, PENALTY_WAIT);
+    }
+    if (wrongSpot && canCheck()) {
+      emit('PENALTY_AWARDED', side, victim);
+      check('penalty', true, { reason: 'OUTSIDE_BOX', way: 'FACT' });
+      emit('PENALTY_OVERTURNED', side, victim);
     }
     return setPiece('FREE_KICK', side, spot);
   }
@@ -949,9 +990,11 @@ function createMatch(setup, { view: wanted = false } = {}) {
       if (rng.chance(0.75 * def / (def + att))) {
         recordLoss(p.id, side, p.x, p.y, 'TACKLED');
         tally(marker, 'tackles');
+        S.moment = { type: 'TACKLE', tick: S.tick, playerId: marker.id, otherId: p.id, slide: dir(side) * (p.x - marker.x) > 0.6 }; // from behind he has to slide
         S.lastPass = null;
         return winBall(marker);
       }
+      S.moment = { type: 'SKILL', tick: S.tick, playerId: p.id, otherId: marker.id };
     }
 
     if (S.tick < S.decideAt) return undefined;
@@ -1322,6 +1365,7 @@ function createMatch(setup, { view: wanted = false } = {}) {
             S.lastPass = completed && !called ? { fromId: ps.fromPlayerId, toId: ps.targetPlayerId } : null;
             if (!completed && receiver.side !== ps.side) {
               recordLoss(ps.fromPlayerId, ps.side, ps.from.x, ps.from.y, 'INTERCEPTED');
+              S.moment = { type: 'INTERCEPT', tick: S.tick, playerId: receiver.id };
             }
             if (called) {
               recordLoss(ps.fromPlayerId, ps.side, ps.from.x, ps.from.y, 'OFFSIDE');
@@ -1329,6 +1373,7 @@ function createMatch(setup, { view: wanted = false } = {}) {
             } else if (receiver.side === ps.side) {
               S.tight = completed && ps.stand && !off ? ps.stand : null;
               if (off) S.missed = ps.stand;
+              if (ps.behind || Math.hypot(ps.to.x - ps.from.x, ps.to.y - ps.from.y) > 28) S.moment = { type: ps.behind ? 'THROUGH' : 'LONG', tick: S.tick, playerId: ps.fromPlayerId };
               giveBall(receiver);
             } else winBall(receiver);
           }
@@ -1365,6 +1410,7 @@ function createMatch(setup, { view: wanted = false } = {}) {
     eventsFrom: (seq) => events.slice(seq),
     // What a client may see: no attributes, hidden values or seed
     snapshot: () => ({
+      moment: S.moment ?? null, // the last thing worth a word over the pitch; it changes nothing
       tick: S.tick, phase: S.phase, minute: minute(), score: { ...S.score },
       ball: view ? view.ball() : { x: S.ball.x, y: S.ball.y, z: S.ball.z },
       players: SIDES.flatMap((s) => teams[s].pitch.map((p) => ({ id: p.id, side: s, ...(view ? view.player(p) : { x: p.x, y: p.y }) }))),

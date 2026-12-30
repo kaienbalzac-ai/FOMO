@@ -1,11 +1,13 @@
 // Live text commentary, written from what really happened in the match. No React, so it can be tested alone.
-import { names } from './liveState.js';
+import { FOUND, names } from './liveState.js';
 
 const pick = (list, seq) => list[seq % list.length]; // the same event always reads the same
 const ORDER = { PRESS_HARD: 'press hard', TAKE_RISKS: 'take risks', KEEP_SIMPLE: 'keep it simple' };
 const words = (value) => value.replaceAll('_', ' ').toLowerCase();
 const SHOUT = { ENCOURAGE: 'Come on, keep going!', DEMAND_MORE: 'I want more from you!', PRAISE: 'Well played, lads!', CALM_DOWN: 'Calm down and keep your heads!' };
-const CHECK = { goal: 'the goal', penalty: 'the penalty', straightRed: 'a possible red card' };
+const CHECK = { goal: 'the goal', penalty: 'the penalty', straightRed: 'a possible red card', secondYellow: 'the second yellow card', identity: 'who made the foul', retake: 'where the goalkeeper stood' };
+
+const BECAUSE = { LAST_MAN: ', the last man in front of goal', SERIOUS: ' for a dangerous tackle', SECOND_YELLOW: ' with a second yellow card', TACTICAL: ' for stopping a fast attack', REPEATED: ' for one foul too many', RECKLESS: ' for a wild tackle' };
 
 const LINES = {
   FIRST_HALF: () => ['Kick-off! The match is under way.'],
@@ -27,10 +29,10 @@ const LINES = {
   WALL_BLOCK: () => ['The free kick hits the wall.'],
   CORNER_AWARDED: (x) => [`Corner to ${x.club}.`, `${x.club} win a corner.`],
   FOUL: (x) => [`Foul by ${x.who}.`, `${x.who} brings his man down. Free kick.`, `The referee stops play for a foul by ${x.who}.`],
-  YELLOW_CARD: (x) => [`Yellow card for ${x.who}. He must be careful now.`, `${x.who} goes into the book.`],
-  RED_CARD: (x) => [`RED CARD! ${x.who} is sent off. ${x.club} are a man down.`],
+  YELLOW_CARD: (x) => [`Yellow card for ${x.who}${BECAUSE[x.heard.reason] ?? ''}.`, `${x.who} goes into the book${BECAUSE[x.heard.reason] ?? ''}.`],
+  RED_CARD: (x) => [`RED CARD! ${x.who} is sent off${BECAUSE[x.heard.reason] ?? ''}. ${x.club} are a man down.`],
   VAR_CHECK: (x) => [`VAR is checking ${CHECK[x.kind] ?? 'the decision'}…`],
-  VAR_DECISION: (x) => [x.heard.overturned ? 'VAR changes the decision.' : 'VAR agrees with the referee.'],
+  VAR_DECISION: (x) => [`${x.heard.way === 'MONITOR' ? 'The referee has looked at the screen' : 'VAR tells the referee'}: ${(FOUND[x.heard.reason] ?? 'the decision stands').replace(/^./, (c) => c.toLowerCase())}. ${x.heard.overturned ? 'The decision changes.' : 'The decision stands.'}`],
   COIN_TOSS: (x) => [`${x.heard.face === 'HEADS' ? 'Heads' : 'Tails'}! ${x.club} win the toss and choose ${x.heard.choice === 'BALL' ? 'the ball' : 'their side of the pitch'}.`],
   PENALTY_AWARDED: (x) => [`PENALTY to ${x.club}! ${x.who} was fouled in the box.`],
   PENALTY_READY: (x) => [`${x.who} puts the ball on the spot.`],

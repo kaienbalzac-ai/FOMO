@@ -99,6 +99,37 @@ test('app: replacements are ranked by fit; players move between fixed places, sw
   assert.deepStrictEqual([readPrice('1,250 CR'), readPrice(''), priceIdeas(59000)[0][0]], [1250, 0, 35400]);
 });
 
+test('app: pictures over the pitch wait for each other and for the VAR, and players stand as the match says', async () => {
+  const { pictureNow, silentCheck, poses, wordNow } = await load('matchArt.js');
+  const { varNow, varResult } = await load('liveState.js');
+  const e = (seq, type, tick, detail = {}, playerId = 'a', side = 'home') => ({ seq, type, tick, detail, playerId, side });
+  const players = [{ id: 'a', side: 'home', x: 1, y: 1 }, { id: 'b', side: 'away', x: 1, y: 1 }], lineups = { home: [{ id: 'a', name: 'A One' }, { id: 'c', name: 'C Three' }], away: [{ id: 'b', name: 'B Two' }] };
+  const at = (tick, events, phase = 'FIRST_HALF', moment = null) => ({ phase, events, lineups, frame: { tick, players, moment } });
+  // One foul gives a card and a penalty: first the card, then the penalty
+  const foul = [e(0, 'FOUL', 100, { victimId: 'b' }), e(1, 'YELLOW_CARD', 100), e(2, 'PENALTY_AWARDED', 100, {}, 'b', 'away')];
+  assert.deepStrictEqual([101, 150, 157, 199, 201].map((t) => pictureNow(at(t, foul))?.type ?? null), ['YELLOW_CARD', 'YELLOW_CARD', 'PENALTY_AWARDED', 'PENALTY_AWARDED', null]);
+  assert.deepStrictEqual([silentCheck(at(120, foul)), silentCheck(at(150, foul))], [null, 'Penalty']);
+  assert.deepStrictEqual([...poses(at(105, foul).frame, foul)], [['b', 'DOWN'], ['a', 'SLIDE']]);
+  // A goal that is checked: no picture during the check, the result after it, and no party for a goal that is taken away
+  const goal = [e(0, 'GOAL', 100), e(1, 'VAR_CHECK', 100, { kind: 'goal', way: 'FACT', ticks: 110 }), e(2, 'VAR_DECISION', 100, { kind: 'goal', overturned: true, reason: 'OFFSIDE', metres: 0.3, playerId: 'a', way: 'FACT' }), e(3, 'GOAL_DISALLOWED', 100)];
+  const checking = at(100, goal.slice(0, 2), 'VAR_CHECK');
+  assert.deepStrictEqual([pictureNow(checking), varNow(checking).way, varNow(checking).goal, varNow(checking).ms], [null, 'FACT', true, 5500]);
+  assert.strictEqual(varResult(at(212, goal)).title, 'NO GOAL');
+  assert.strictEqual(varResult(at(280, goal)), null);
+  assert.deepStrictEqual([pictureNow(at(212, goal)), poses(at(212, goal).frame, goal).size, silentCheck(at(290, goal))], [null, 0, null]);
+  // The VAR can also give a penalty, and find the right man
+  const given = [e(0, 'VAR_CHECK', 50, { kind: 'penalty', way: 'MONITOR', ticks: 90 }), e(1, 'VAR_DECISION', 50, { kind: 'penalty', overturned: true, given: true, reason: 'FOUL_MISSED', way: 'MONITOR' }), e(2, 'PENALTY_AWARDED', 50)];
+  assert.strictEqual(varResult(at(145, given)).title, 'PENALTY');
+  assert.strictEqual(pictureNow(at(210, given)).type, 'PENALTY_AWARDED');
+  const identity = [e(0, 'VAR_CHECK', 50, { kind: 'identity', way: 'FACT', ticks: 90 }), e(1, 'VAR_DECISION', 50, { kind: 'identity', overturned: true, reason: 'WRONG_PLAYER', playerId: 'a', wrongId: 'c', way: 'FACT' })];
+  assert.match(varResult(at(145, identity)).text, /^It was A One, not C Three\./);
+  // Words: one at a time, with quiet between them
+  const word = wordNow(at(105, [], 'FIRST_HALF', { type: 'TACKLE', tick: 100, playerId: 'a', slide: true }).frame, null);
+  assert.strictEqual(word.text, 'SLIDE TACKLE');
+  assert.strictEqual(wordNow({ tick: 125, moment: { type: 'LONG', tick: 124, playerId: 'b' } }, word), null);
+  assert.strictEqual(wordNow({ tick: 125, moment: { type: 'SAVE', tick: 124, playerId: 'b' } }, word).text, 'SAVE');
+});
+
 test('app: tactic advice covers every style and shape and recommends three of each', async () => {
   const advice = await load('tacticAdvice.js');
   const { generateSquad } = require('../shared/starter');

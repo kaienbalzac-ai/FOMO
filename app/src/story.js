@@ -58,6 +58,9 @@ export function profitBlocks(sales, most = 48) {
 }
 
 // The penalty about to be taken, if any: announced, and not struck yet
+// What the pitch needs to know about each man: his short name, and whether he is a goalkeeper
+export const castOf = (lineups) => new Map([...lineups.home, ...lineups.away].map((p) => [p.id, { name: splitName(p.name)[1], keeper: p.position === 'GK' }]));
+
 export function penaltyNow(state) {
   const ready = state.events.filter((e) => e.type === 'PENALTY_READY').at(-1);
   if (!ready || state.over || (state.frame?.tick ?? 0) - ready.tick > 110) return null;

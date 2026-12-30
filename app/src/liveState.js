@@ -111,22 +111,34 @@ export function latestLine(state) {
 }
 
 // What the VAR found, shown for a few seconds after the check
-const FOUND = {
-  ONSIDE: 'Onside', NO_FOUL: 'No foul before the goal', OFFSIDE: 'Offside', FOUL_BEFORE: 'A foul before the goal', HANDBALL: 'Handball before the goal',
-  NO_CONTACT: 'No contact: the attacker was not touched', OUTSIDE_BOX: 'The foul was outside the box', CONTACT: 'Clear contact in the box',
-  NOT_SERIOUS: 'Not a serious foul', SERIOUS: 'A dangerous tackle',
+export const FOUND = {
+  ONSIDE: 'Onside', NO_FOUL: 'Nothing wrong before the goal', OFFSIDE: 'Offside', FOUL_BEFORE: 'A foul before the goal', HANDBALL: 'Handball before the goal', BALL_OUT: 'The ball was out of play before the goal',
+  NO_CONTACT: 'No contact: the attacker was not touched', OUTSIDE_BOX: 'The foul was outside the box', INSIDE_BOX: 'The foul was inside the box', CONTACT: 'Clear contact in the box', FOUL_MISSED: 'A foul in the box that the referee did not see',
+  NOT_SERIOUS: 'Not a dangerous tackle', SERIOUS: 'A dangerous tackle', BOOKABLE: 'The second yellow card is right', NOT_BOOKABLE: 'Not a foul for a yellow card',
+  KEEPER_OFF_LINE: 'The goalkeeper left his line too early', WRONG_PLAYER: 'The card was for the wrong player',
 };
-const DECIDED = { goal: ['GOAL STANDS', 'NO GOAL'], penalty: ['PENALTY', 'NO PENALTY'], straightRed: ['RED CARD', 'NO RED CARD'] };
-export function varResult(state) {
-  const at = state.events.findLastIndex((e) => e.type === 'VAR_DECISION'), e = state.events[at];
-  // Its tick is when the check began, so count from what the match has done since
-  if (!e || state.phase === 'VAR_CHECK' || !state.frame || state.frame.tick - e.tick > 14 * HZ) return null;
-  const { kind, overturned, reason, metres, playerId } = e.detail, who = names(state.lineups).get(playerId);
-  return { title: DECIDED[kind][overturned ? 1 : 0], text: `${who ? `${who}: ` : ''}${FOUND[reason]}`, overturned, metres: metres ?? null, line: reason === 'OFFSIDE' || reason === 'ONSIDE' };
+const DECIDED = { goal: ['GOAL STANDS', 'NO GOAL'], penalty: ['PENALTY', 'NO PENALTY'], straightRed: ['RED CARD', 'NO RED CARD'], secondYellow: ['SENT OFF', 'HE STAYS ON'], identity: ['CARD STANDS', 'RIGHT PLAYER FOUND'], retake: ['SAVE STANDS', 'TAKE IT AGAIN'] };
+const ASKED = { goal: 'Goal', penalty: 'Penalty', straightRed: 'Red card', secondYellow: 'Second yellow card', identity: 'Who made the foul?', retake: 'Was the goalkeeper on his line?' };
+
+export const VAR_RESULT_TICKS = 64;
+// Events that waited for a check carry the tick it began on; this is when they were really shown
+export function shownAt(events, e) {
+  const check = events.findLast((x) => x.type === 'VAR_CHECK' && x.seq < e.seq && x.tick === e.tick);
+  return e.tick + (check?.detail.ticks ?? 0);
 }
 
-export function varText(state) {
-  if (state.phase !== 'VAR_CHECK') return null;
-  const kind = state.events.filter((e) => e.type === 'VAR_CHECK').at(-1)?.detail.kind;
-  return `VAR CHECK${kind ? ` · Possible ${kind.replace(/([A-Z])/g, ' $1').replace(/_/g, ' ').toLowerCase()}` : ''}`;
+export function varResult(state) {
+  const e = state.events.findLast((x) => x.type === 'VAR_DECISION');
+  if (!e || state.phase === 'VAR_CHECK' || !state.frame || state.frame.tick - shownAt(state.events, e) > VAR_RESULT_TICKS) return null;
+  const { kind, overturned, reason, metres, playerId, wrongId, given, way } = e.detail, people = names(state.lineups), who = people.get(playerId);
+  const name = kind === 'identity' ? `It was ${who}, not ${people.get(wrongId)}. ` : who ? `${who}: ` : '';
+  return { seq: e.seq, kind, way: way ?? 'MONITOR', title: DECIDED[kind][overturned && !given ? 1 : 0], text: `${name}${FOUND[reason]}`, overturned, given: !!given, metres: metres ?? null, line: reason === 'OFFSIDE' || reason === 'ONSIDE' };
 }
+
+// The check that is running now
+export function varNow(state) {
+  if (state.phase !== 'VAR_CHECK') return null;
+  const e = state.events.findLast((x) => x.type === 'VAR_CHECK');
+  return e ? { seq: e.seq, kind: e.detail.kind, way: e.detail.way ?? 'MONITOR', asked: ASKED[e.detail.kind], ms: (e.detail.ticks ?? 100) / HZ * 1000, goal: state.events.some((x) => x.type === 'GOAL' && x.tick === e.tick) } : null;
+}
+export const varText = (state) => { const now = varNow(state); return now && `VAR CHECK · ${now.asked}`; };

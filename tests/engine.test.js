@@ -667,18 +667,41 @@ test('offside: given for real positions, never from a goal kick, and no offside 
           assert.ok(before.players.some((p) => p.id === e.detail.defenderId && p.side === away[e.side]));
         }
         if (e.type === 'VAR_DECISION' && e.detail.kind === 'goal') {
-          assert.equal(e.detail.overturned, e.detail.reason === 'OFFSIDE', 'a goal is only taken away for a real offside');
-          if (e.detail.overturned) ruledOut += 1;
+          assert.equal(e.detail.overturned, ['OFFSIDE', 'HANDBALL', 'FOUL_BEFORE', 'BALL_OUT'].includes(e.detail.reason), e.detail.reason);
+          if (e.detail.reason === 'OFFSIDE') { assert.ok(e.detail.metres > 0); ruledOut += 1; }
         }
         kept.push(e);
       }
       before = m.snapshot();
     }
-    assert.equal(kept.filter((e) => e.type === 'GOAL_DISALLOWED').length, kept.filter((e) => e.type === 'VAR_DECISION' && e.detail.reason === 'OFFSIDE').length);
+    assert.equal(kept.filter((e) => e.type === 'GOAL_DISALLOWED').length, kept.filter((e) => e.type === 'VAR_DECISION' && e.detail.kind === 'goal' && e.detail.overturned).length);
   }
   Object.assign(rules, saved);
   assert.ok(calls > 40, `${calls} offsides`);
   assert.ok(ruledOut >= 1, 'the VAR finds one the flag missed');
+});
+
+test('VAR: what it may check, how each thing is settled, and what happens next', () => {
+  const saved = structuredClone(config.var), reasons = new Set();
+  const FACT = new Set(['OFFSIDE', 'ONSIDE', 'BALL_OUT', 'INSIDE_BOX', 'OUTSIDE_BOX', 'KEEPER_OFF_LINE', 'WRONG_PLAYER']);
+  try {
+    Object.assign(config.var.missed, { handball: 0.1, foulBefore: 0.1, ballOut: 0.1, boxFoul: 0.4, boxEdge: 1, boxEdgeMetres: 3, keeperOffLine: 0.9, wrongPlayer: 0.3 });
+    for (let i = 0; i < 260; i++) {
+      const { events } = createMatch(setup(3000 + i)).run();
+      for (const e of events.filter((x) => x.type === 'VAR_DECISION')) {
+        const { kind, reason, way, overturned, given } = e.detail, after = events.filter((x) => x.seq > e.seq && x.tick === e.tick).map((x) => x.type);
+        reasons.add(reason);
+        assert.equal(way, FACT.has(reason) ? 'FACT' : 'MONITOR', reason);
+        assert.equal(events[e.seq - 1].detail.way, way);
+        if (kind === 'goal') assert.equal(after.includes('GOAL_DISALLOWED'), overturned);
+        if (kind === 'penalty') assert.equal(after.includes(given ? 'PENALTY_AWARDED' : 'PENALTY_OVERTURNED'), overturned, reason);
+        if (kind === 'retake') assert.ok(after.includes('PENALTY_READY') && events[e.seq - 2].type === 'SAVE');
+        if (kind === 'identity') { const card = events.find((x) => x.seq > e.seq && /_CARD$/.test(x.type)); assert.equal(card.playerId, e.detail.playerId); assert.notEqual(card.playerId, e.detail.wrongId); }
+      }
+      for (const e of events.filter((x) => /_CARD$/.test(x.type))) assert.ok(e.detail.reason, 'every card has a reason');
+    }
+  } finally { Object.assign(config.var, saved); }
+  for (const r of ['HANDBALL', 'FOUL_BEFORE', 'BALL_OUT', 'INSIDE_BOX', 'OUTSIDE_BOX', 'FOUL_MISSED', 'KEEPER_OFF_LINE', 'WRONG_PLAYER']) assert.ok(reasons.has(r), `${r} never happened`);
 });
 
 test('orders in a match: role, own job and team settings change it, are checked, and replay', () => {

@@ -5,6 +5,7 @@ import { useLoad } from '../context';
 import { caption, clipFrame, decided } from '../highlights';
 import { C } from '../theme';
 import { Button, Card, Muted, Row, T, Waiting } from '../ui';
+import { castOf } from '../story';
 import MatchPitch from './MatchPitch';
 
 const PAUSE_MS = 1800; // the end of a clip stays on screen before the next one
@@ -25,6 +26,7 @@ function Player({ data }) {
     return () => clearTimeout(timer);
   }, [at, playing, ms, ended, finished]);
   const people = new Map([...data.lineups.home, ...data.lineups.away].map((p) => [p.id, p.name]));
+  const cast = castOf(data.lineups);
   const name = (id) => people.get(id) ?? 'A player';
   const text = caption(clip, name, clubs[clip.side]);
   // The goal itself is a surprise until the ball is in
@@ -37,7 +39,7 @@ function Player({ data }) {
         <T style={{ fontSize: 34, fontWeight: '700' }}>{before.home} - {before.away}</T>
         <T style={[s.club, { textAlign: 'right' }]} numberOfLines={2}>{clubs.away}</T>
       </Row>
-      <MatchPitch key={at.clip} frame={clipFrame(clip, at.frame)} mine={yourSide} ms={ms} star={clip.playerId} ground={data.ground} mood={known && clip.result === 'GOAL' ? 2 : 1} goals={known && clip.result === 'GOAL' ? 1 : 0} />
+      <MatchPitch people={cast} key={at.clip} frame={clipFrame(clip, at.frame)} mine={yourSide} ms={ms} star={clip.playerId} ground={data.ground} mood={known && clip.result === 'GOAL' ? 2 : 1} goals={known && clip.result === 'GOAL' ? 1 : 0} />
       <View style={{ minHeight: 46, alignItems: 'center', justifyContent: 'center' }} accessibilityLiveRegion="polite">
         <T style={{ fontSize: 17, fontWeight: '800', color: known && clip.result === 'GOAL' ? '#FACC15' : C.white }}>{known ? text.title : `${clip.minute}'  ${name(clip.playerId)}`}</T>
         <Muted>{known ? text.detail : clubs[clip.side]}</Muted>

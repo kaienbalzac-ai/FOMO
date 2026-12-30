@@ -59,7 +59,7 @@ function createLive({ pool, lobbySeconds = config.live.lobbySeconds, introSecond
     for (const e of fresh) {
       if (e.seq >= held) break;
       const { detail, ...rest } = e;
-      release.push(e.type === 'VAR_CHECK' ? { ...rest, detail: { kind: detail.kind } } : e);
+      release.push(e.type === 'VAR_CHECK' ? { ...rest, detail: { kind: detail.kind, way: detail.way, ticks: detail.ticks } } : e);
       m.seen += 1;
     }
     for (const e of release) {
@@ -72,7 +72,7 @@ function createLive({ pool, lobbySeconds = config.live.lobbySeconds, introSecond
     if (!reviewing) {
       m.frame = {
         tick: snap.tick, ball: { x: round(snap.ball.x), y: round(snap.ball.y), z: round(snap.ball.z) },
-        players: snap.players.map((p) => ({ id: p.id, side: p.side, x: round(p.x), y: round(p.y) })),
+        players: snap.players.map((p) => ({ id: p.id, side: p.side, x: round(p.x), y: round(p.y) })), moment: snap.moment,
       };
     }
     // Held during a VAR check too: its goals and ratings would give the verdict away

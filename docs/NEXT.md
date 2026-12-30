@@ -6,6 +6,13 @@ The owner's review of 30 December: real offside with a VAR that measures it, one
 
 The owner's second review of 30 December: a new page before the match (one minute, drag to any place), BUY without scouting, auctions with the seller's own price, and three rows of midfield (AMF, CMF, DMF).
 
+The owner's videos of 31 December: new players that run, slide, fall and cheer, words over the pitch, big pictures for goals, cards, flags, penalties and changes, a match day and a full-time scene, and a VAR that follows the real rules.
+
+Asked for in his notes, not built yet:
+- **Ranked matches at any time**: find an opponent, points and levels, full energy, a small prize for the first five a day. Friendly matches are ready to build it on.
+- **Bonuses in contracts**: a lower wage with money for goals, clean sheets or cup wins.
+- **Auction drops**: every four hours a few special players. Auctions exist (with his own rule of one minute); only the special players are missing.
+
 To decide with the owner:
 - A minute before each match: enough, or longer?
 - Auctions: the time choices (5 minutes to a day), the steps of 5% and the limit of ten times a player's worth.

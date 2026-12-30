@@ -6,6 +6,7 @@ import { splitName } from '../story';
 import { C } from '../theme';
 import { Button, Muted, Row, Screen, T } from '../ui';
 import { Badge, GOLD, StoryCard } from './StoryParts';
+import { MatchDay } from './MatchScenes';
 import { BoardBody } from './TeamBoard';
 
 function Side({ clubId, name }) {
@@ -25,13 +26,13 @@ function Side({ clubId, name }) {
 // Both clubs, left and right: a big badge and the three best players. Then the teams come out.
 function Versus({ state }) {
   return (
-    <View style={{ flex: 1, justifyContent: 'center', gap: 22, paddingVertical: 24 }}>
+    <View style={{ flex: 1, justifyContent: 'center', gap: 16, paddingVertical: 12 }}>
       <Row style={{ alignItems: 'flex-start', gap: 6 }}>
         <Side clubId={state.songs.home.clubId} name={state.clubs.home} />
         <T style={{ fontSize: 26, fontWeight: '900', color: GOLD, marginTop: 44 }}>V</T>
         <Side clubId={state.songs.away.clubId} name={state.clubs.away} />
       </Row>
-      <Muted style={{ textAlign: 'center' }}>The teams are coming out…</Muted>
+      <MatchDay skin={state.ground?.skin} />
     </View>
   );
 }
