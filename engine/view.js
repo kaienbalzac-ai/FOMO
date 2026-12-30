@@ -169,7 +169,11 @@ function createView({ S, teams, events, takerOf, keeperOf, goalX }) {
   return {
     // Call once after every engine step
     step() {
-      if (S.phase === 'VAR_CHECK') return; // everyone waits for the referee
+      if (S.phase === 'VAR_CHECK') { // everyone waits for the referee, but a ball on its way into the net still gets there
+        if (events.slice(seen).some((e) => e.type === 'GOAL')) loose = { kind: 'NET', side: events.findLast((e) => e.type === 'GOAL').side };
+        if (loose?.kind === 'NET') run();
+        return;
+      }
       readEvents();
       if (S.dead !== dead?.of) taker = S.dead ? takerOf(S.dead) : null;
       movePlayers();
