@@ -4,7 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 # Codespaces calls this on every visit; the first one still running keeps the lock
 exec 9>/tmp/fomo-preview.lock
-flock -n 9 || { echo "The game is already starting or running. Open port 3000 from the Ports tab."; exit 0; }
+flock -n 9 || { echo "The game is already starting or running. Open port 3000 from the Ports tab, or write: bash play"; exit 0; }
 if [ -n "${CODESPACE_NAME:-}" ] && [ -z "${FOMO_UPDATED:-}" ]; then
   echo "Looking for a newer version…"
   # Local changes are kept. If this fails (offline, or a clash) the version already here starts instead.
@@ -22,6 +22,8 @@ read -r year number < <(node -e "
 npm run season -- "$year" "$number"
 echo "Playing matches that are already due (a few minutes the first time)…"
 npm run matches || echo "some fixtures could not be played; continuing"
+dev=$(node server/jobs/power.js) || echo "The dev club could not be made; the game starts without it."
 (cd app && npm run web)
 [ -z "${CODESPACE_NAME:-}" ] || printf '\n\nREADY - open the game here:\nhttps://%s-3000.%s\n\n' "$CODESPACE_NAME" "${GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN:-app.github.dev}"
+printf 'Log in to the dev club with a lot of money:\n%s\n\nLeave this window open. The game runs here.\n\n' "${dev:-}"
 exec npm start

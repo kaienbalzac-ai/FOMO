@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# bash play : stops the game if it is running, gets the newest version and starts it again.
+set -uo pipefail
+cd "$(dirname "$0")"
+LOCK=/tmp/fomo-preview.lock
+family() { local child; for child in $(pgrep -P "$1"); do family "$child"; done; echo "$1"; }
+# Whoever holds the preview's lock is the running game. The database is a separate program and stays on.
+old=""
+for fd in /proc/[0-9]*/fd/*; do
+  [ "$(readlink "$fd" 2>/dev/null)" = "$LOCK" ] || continue
+  pid=${fd#/proc/}; pid=${pid%%/*}
+  [ "$(cat "/proc/$pid/comm" 2>/dev/null)" = postgres ] || old="$old $(family "$pid")"
+done
+if [ -n "$old" ]; then
+  echo "Stopping the game that is running…"
+  kill $old 2>/dev/null; sleep 3; kill -9 $old 2>/dev/null
+fi
+exec bash scripts/preview.sh

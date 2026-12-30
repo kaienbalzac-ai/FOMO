@@ -105,7 +105,7 @@ It has **not** yet been built by Expo or run on a phone.
 **Check both on GitHub (works from a phone):** push this folder to a repository. The `test` workflow (Actions tab) runs the
 server tests on the real `pg` driver and builds the app with Expo.
 
-**Play it in Codespaces:** open a Codespace on the repository, wait for setup, run `bash scripts/preview.sh`, then open the
+**Play it in Codespaces:** open a Codespace on the repository, wait for setup, run `bash play`, then open the
 forwarded port 3000. Matches kick off at fixed times (Asia: 11:00 UTC), and the Codespace must be running then.
 
 **On a phone with Expo Go:** `cd app && npm run setup`, then `EXPO_PUBLIC_API_URL=<server address> npx expo start --tunnel`.
