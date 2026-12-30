@@ -1,6 +1,7 @@
 'use strict';
 const crypto = require('node:crypto');
 const { config } = require('../../shared/rules');
+const { noWaiting } = require('./progression');
 const { looksOf } = require('./skins');
 const { transaction, HttpError } = require('./db');
 const { rankOf } = require('../../shared/reputation');
@@ -158,7 +159,7 @@ async function upgradeStand(pool, userId, key, side, now) {
       [club.id, costCr]);
     if (!debit.rows[0]) throw new HttpError(409, 'INSUFFICIENT_CR');
 
-    const finishUtc = new Date(now.getTime() + target.buildHours * 3600000);
+    const finishUtc = new Date(now.getTime() + (await noWaiting(db, userId) ? 0 : target.buildHours * 3600000));
     await db.query(
       `UPDATE stadium_stands
           SET upgrade_in_progress=TRUE, target_level=$3, construction_finish_utc=$4

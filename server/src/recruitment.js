@@ -2,7 +2,7 @@
 const { transaction, HttpError } = require('./db');
 const { config } = require('../../shared/rules');
 const { record } = require('./transfers');
-const { squadCapacity } = require('./progression');
+const { noWaiting, squadCapacity } = require('./progression');
 const { talentTotals } = require('./talents');
 const { RULES: MARKET, bestByPosition, deal, fairValue, squadRole } = require('../../shared/market');
 const { generatePlayerData, generateSquad } = require('../../shared/starter');
@@ -267,7 +267,7 @@ async function startScouting(pool, userId, body, now = new Date()) {
     if (!player) throw new HttpError(404, 'PLAYER_NOT_FOUND');
     const startedAt = new Date(now);
     const { SCOUT_TIME: fasterPct } = await talentTotals(db, club.id);
-    const finishesAt = new Date(startedAt.getTime() + Math.round(durationHours * 60 * 60 * 1000 * (1 - fasterPct / 100)));
+    const finishesAt = new Date(startedAt.getTime() + Math.round(durationHours * 60 * 60 * 1000 * (1 - fasterPct / 100)) * (await noWaiting(db, userId) ? 0 : 1));
     await db.query(
       `INSERT INTO scouting_reports(user_id, player_id, scout_id, duration_hours, scouted_percent, status,
                                     started_at_utc, finishes_at_utc, completed_at_utc)

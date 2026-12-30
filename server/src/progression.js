@@ -46,6 +46,9 @@ function nextTalentReset(now) {
   return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1)).toISOString();
 }
 
+// Accounts given test powers (scripts/power.sh) do not wait for builders or scouts
+const noWaiting = async (db, userId) => (await db.query("SELECT 1 FROM admin_audit_log WHERE admin_user_id=$1 AND target_user_id=$1 AND action_type='TEST_POWERS' LIMIT 1", [userId])).rows.length > 0;
+
 async function squadCapacity(db, userId) {
   const { rows } = await db.query(
     `SELECT c.squad_slots_max, t.node_id
@@ -134,5 +137,5 @@ async function resetTalents(pool, userId, now) {
 }
 
 module.exports = {
-  lockUser, creditClub, awardXp, talentPoints, squadCapacity, talentStatus, unlockTalent, resetTalents,
+  noWaiting, lockUser, creditClub, awardXp, talentPoints, squadCapacity, talentStatus, unlockTalent, resetTalents,
 };

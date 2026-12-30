@@ -119,4 +119,4 @@ async function linkDiscord(pool, secret, headers, raw, now) {
   return { linked: true };
 }
 
-module.exports = { register, login, authenticate, requireAdmin, linkDiscord };
+module.exports = { hashPassword, register, login, authenticate, requireAdmin, linkDiscord };

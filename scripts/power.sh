@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Test powers for your own account in the preview: bash scripts/power.sh USERNAME
+# A ready club with a lot of money, for testing: bash scripts/power.sh
+# The same powers for an account you already have: bash scripts/power.sh USERNAME
 # Run it again to refill. With DATABASE_URL set it works on that database instead.
 set -euo pipefail
 cd "$(dirname "$0")/.."

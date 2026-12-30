@@ -84,7 +84,8 @@ Bootstrap the first Admin using the SQL command above.
 
 ## Test powers for your own account
 
-Register in the game, then in the server's terminal: `bash scripts/power.sh USERNAME`. The account becomes an admin with
+In the server's terminal: `bash scripts/power.sh` makes a ready account and shows its login. `bash scripts/power.sh USERNAME`
+gives the same powers to an account that exists. The account becomes an admin with
 1,000,000,000 CR, 10,000 diamonds, 1,000 assistant matches, level 200, every look and every pass; building work finishes
 and players are rested. Run it again to refill. It cannot be reached from the web.
 
