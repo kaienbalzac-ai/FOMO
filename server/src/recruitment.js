@@ -1,7 +1,7 @@
 'use strict';
 const { transaction, HttpError } = require('./db');
 const { config } = require('../../shared/rules');
-const { record } = require('./transfers');
+const { NOT_AUCTIONED, record } = require('./transfers');
 const { noWaiting, squadCapacity } = require('./progression');
 const { talentTotals } = require('./talents');
 const { RULES: MARKET, bestByPosition, deal, fairValue, squadRole } = require('../../shared/market');
@@ -64,6 +64,10 @@ async function clubForUser(db, userId, lock = false) {
   return row;
 }
 
+// Everyone in the squad and the players he is about to win at auction
+const squadSize = async (db, clubId) => Number((await db.query(
+  `SELECT (SELECT count(*) FROM players WHERE club_id=$1) + (SELECT count(*) FROM auctions WHERE top_club_id=$1 AND status='OPEN') AS n`, [clubId])).rows[0].n);
+
 async function budgetStatus(db, userId, club, extra = { fee: 0, wage: 0 }) {
   const [wages, committed] = await Promise.all([
     db.query(
@@ -73,8 +77,9 @@ async function budgetStatus(db, userId, club, extra = { fee: 0, wage: 0 }) {
       `SELECT COALESCE((SELECT sum(fee_cr) FROM recruitment_offers WHERE user_id=$1 AND status='PENDING'),0)
             + COALESCE((SELECT sum(fee_cr) FROM provisional_agreements WHERE user_id=$1 AND status='PENDING'),0) AS fees,
             COALESCE((SELECT sum(wage_cr) FROM recruitment_offers WHERE user_id=$1 AND status='PENDING'),0)
-            + COALESCE((SELECT sum(wage_cr) FROM provisional_agreements WHERE user_id=$1 AND status='PENDING'),0) AS wages`,
-      [userId]),
+            + COALESCE((SELECT sum(wage_cr) FROM provisional_agreements WHERE user_id=$1 AND status='PENDING'),0)
+            + COALESCE((SELECT sum(wage_cr) FROM auctions WHERE top_club_id=$2 AND status='OPEN'),0) AS wages`,
+      [userId, club.id]),
   ]);
   const totalWageCr = asNumber(wages.rows[0].total);
   const availableBalanceCr = asNumber(club.club_balance_cash) - asNumber(committed.rows[0].fees);
@@ -339,9 +344,7 @@ async function completeAgreement(pool, userId, agreementId, now = new Date()) {
     });
     if (budget.availableBalanceCr < asNumber(agreement.fee_cr)) throw new HttpError(409, 'INSUFFICIENT_BUDGET');
     if (budget.availableWageCr < asNumber(agreement.wage_cr)) throw new HttpError(409, 'INSUFFICIENT_WAGE_BUDGET');
-    const rosterSize = (await db.query('SELECT count(*) AS count FROM players WHERE club_id=$1', [club.id])).rows[0].count;
-    const capacity = await squadCapacity(db, userId);
-    if (asNumber(rosterSize) >= capacity) throw new HttpError(409, 'SQUAD_FULL');
+    if (await squadSize(db, club.id) >= await squadCapacity(db, userId)) throw new HttpError(409, 'SQUAD_FULL');
     const debited = await db.query(
       `UPDATE clubs SET club_balance_cash=club_balance_cash-$2
         WHERE id=$1 AND club_balance_cash >= $2 RETURNING club_balance_cash`,
@@ -395,6 +398,7 @@ async function createOffer(pool, userId, body, now = new Date()) {
          FROM players p JOIN recruitment_market m ON m.player_id=p.id
          JOIN clubs seller ON seller.id=p.club_id
         WHERE p.id=$1 AND m.listing_type='TRANSFER_LIST' AND p.club_id <> $2
+          AND ${NOT_AUCTIONED('p')}
         FOR UPDATE OF p, seller`,
       [playerId, club.id])).rows[0];
     if (!player) throw new HttpError(409, 'RECRUITMENT_PLAYER_NOT_AVAILABLE');
@@ -410,9 +414,7 @@ async function createOffer(pool, userId, body, now = new Date()) {
 
     const botSale = player.seller_user_id === null;
     if (botSale) {
-      const rosterSize = Number((await db.query(
-        'SELECT count(*) AS count FROM players WHERE club_id=$1', [club.id])).rows[0].count);
-      if (rosterSize >= await squadCapacity(db, userId)) throw new HttpError(409, 'SQUAD_FULL');
+      if (await squadSize(db, club.id) >= await squadCapacity(db, userId)) throw new HttpError(409, 'SQUAD_FULL');
     }
     const status = botSale ? 'ACCEPTED' : 'PENDING';
     const result = await db.query(
@@ -465,6 +467,7 @@ async function withdrawOffer(pool, userId, offerId) {
 }
 
 module.exports = {
+  insertBotReplacement, squadSize,
   insertGeneratedPlayer,
   createFreeAgent,
   getRecruitment,

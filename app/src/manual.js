@@ -25,7 +25,8 @@ export const MANUAL = [
   ] },
   { icon: '🧠', title: 'Tactics', lines: [
     'You have two shapes: one with the ball and one without it.',
-    'Drag players on the grid. Tap a player to set his role and instructions.',
+    'Drag players on the grid. Midfield has three rows: AMF, CMF and DMF. Tap a player to set his role and instructions.',
+    'Before a match you have a minute to change the shape, the places and the players.',
     'Playing the same way teaches your team. Changing a lot costs you a little in every match.',
     'Run one drill a day to learn one part faster.',
   ] },
@@ -41,9 +42,11 @@ export const MANUAL = [
     'Training lifts a player until he reaches his potential.',
   ] },
   { icon: '⌕', title: 'Buying and borrowing', lines: [
-    'Scout a player first to see more about him.',
+    'Tap BUY to sign a player straight away. Scouting first is your choice: it shows how good he is.',
     'Offers close to the fair value have the best chance.',
-    'To sell a player, open his profile, tap ⋮ and choose SELL. Offers change every day.',
+    'To sell a player, open his profile, tap ⋮ and choose SELL. Take an offer from a club, or name your own price in an auction.',
+    'In an auction the highest bid wins. A bid in the last minute puts the clock back to one minute, until nobody bids more.',
+    'Your bid is paid at once. If somebody bids more, you get it back.',
     'You can sell three players a season, and a new player only after 14 days.',
     'Now and then a club pays about double. That is a jackpot, and everyone sees it in Transfer News.',
     'Agents bring players at a special price for one day.',

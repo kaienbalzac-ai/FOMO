@@ -223,6 +223,11 @@ test('quick match: finds a bot, starts at once, waits for READY, then presents t
   assert.ok(joined.lineups.home.every((p) => p.number) && joined.ground.skin === 'INFERNO');
   say({ type: 'COMMAND', fixtureId: f.fixtureId, command: { type: 'FORMATION', value: '3-5-2' } });
   assert.equal((await until('SHAPE')).shape.formation, '3-5-2');
+  const cm = got.findLast((x) => x.type === 'SHAPE').shape.places.find((p) => p.position === 'CM');
+  say({ type: 'COMMAND', fixtureId: f.fixtureId, command: { type: 'MOVE', player: cm.id, value: 'AMCL' } });
+  await until('SHAPE', (x) => x.shape.places.find((p) => p.id === cm.id).position === 'AM');
+  say({ type: 'COMMAND', fixtureId: f.fixtureId, command: { type: 'SUB', out: cm.id, in: joined.lineups.home.find((p) => p.position === 'GK' && !p.starter).id } });
+  await until('ERROR', (x) => x.code === 'KEEPER_MUST_REPLACE_KEEPER'); // refused at once, not after kick-off
   clock = new Date(clock.getTime() + 3000);
   await live.pump();
   assert.equal(live.matches.get(f.fixtureId).engine.snapshot().tick, 0, 'the clock waits in the lobby');

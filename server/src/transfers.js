@@ -4,7 +4,7 @@ const crypto = require('node:crypto');
 const { config } = require('../../shared/rules');
 const { fairValue } = require('../../shared/market');
 const { transaction, HttpError } = require('./db');
-const { creditClub } = require('./progression');
+const { creditClub, noWaiting } = require('./progression');
 
 const RULES = config.sales;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -31,23 +31,30 @@ async function moveTo(db, playerId, fromClub, toClub) {
 const NOT_LIVE = `NOT EXISTS (SELECT 1 FROM fixtures f WHERE f.status='LIVE' AND (f.home_club_id=c.id OR f.away_club_id=c.id))`;
 const NOT_LOANED = (p) => `NOT EXISTS (SELECT 1 FROM player_loans l WHERE l.player_id=${p}.id AND l.ended_at_utc IS NULL)`;
 
+const NOT_AUCTIONED = (p) => `NOT EXISTS (SELECT 1 FROM auctions au WHERE au.player_id=${p}.id AND au.status='OPEN')`;
+
 // Whether he may be sold at all, and what the club once paid for him
 async function saleTerms(db, clubId, player, now) {
   if ((await rows(db, 'SELECT 1 FROM player_loans WHERE player_id=$1 AND ended_at_utc IS NULL', [player.id])).length) throw new HttpError(409, 'PLAYER_ON_LOAN');
   if ((await rows(db, 'SELECT 1 FROM squad_task_players tp JOIN squad_tasks t ON t.id=tp.task_id WHERE tp.player_id=$1 AND t.completed_at_utc IS NULL', [player.id])).length) {
     throw new HttpError(409, 'PLAYER_TASK_IN_PROGRESS');
   }
+  if ((await rows(db, "SELECT 1 FROM auctions WHERE player_id=$1 AND status='OPEN'", [player.id])).length) throw new HttpError(409, 'PLAYER_IN_AUCTION');
+  // Test accounts may sell as often as they like
+  const [{ user_id: userId }] = await rows(db, 'SELECT user_id FROM clubs WHERE id=$1', [clubId]);
+  const free = !!userId && await noWaiting(db, userId);
   const [bought] = await rows(db,
     `SELECT fee_cr, at_utc FROM transfers WHERE player_id=$1 AND to_club_id=$2 AND kind<>'LOAN' ORDER BY at_utc DESC, id DESC LIMIT 1`, [player.id, clubId]);
-  if (bought && now - bought.at_utc < RULES.minDays * DAY) throw new HttpError(409, 'JUST_SIGNED');
-  const [size] = await rows(db, 'SELECT count(*)::int AS players, count(*) FILTER (WHERE is_goalkeeper)::int AS keepers FROM players WHERE club_id=$1', [clubId]);
+  if (!free && bought && now - bought.at_utc < RULES.minDays * DAY) throw new HttpError(409, 'JUST_SIGNED');
+  const [size] = await rows(db, `SELECT count(*)::int AS players, count(*) FILTER (WHERE is_goalkeeper)::int AS keepers FROM players p WHERE club_id=$1 AND ${NOT_AUCTIONED('p')}`, [clubId]);
   if (size.players <= config.squad.minPlayers) throw new HttpError(409, 'SQUAD_MINIMUM_PLAYERS');
   if (player.position === 'GK' && size.keepers <= config.squad.minGoalkeepers) throw new HttpError(409, 'SQUAD_MINIMUM_GOALKEEPERS');
   const [season] = await rows(db, 'SELECT starts_utc FROM seasons WHERE starts_utc <= $1 ORDER BY starts_utc DESC LIMIT 1', [now.toISOString()]);
-  const [{ n }] = await rows(db, "SELECT count(*)::int AS n FROM transfers WHERE from_club_id=$1 AND kind='TRANSFER' AND at_utc >= $2",
+  const [{ n }] = await rows(db, `SELECT (SELECT count(*) FROM transfers WHERE from_club_id=$1 AND kind='TRANSFER' AND at_utc >= $2)::int
+    + (SELECT count(*) FROM auctions WHERE seller_club_id=$1 AND status='OPEN')::int AS n`,
     [clubId, (season?.starts_utc ?? new Date(now - 28 * DAY)).toISOString()]);
-  if (n >= RULES.maxPerSeason) throw new HttpError(409, 'SALES_LIMIT');
-  return { costCr: bought ? Number(bought.fee_cr) : null, salesLeft: RULES.maxPerSeason - n };
+  if (!free && n >= RULES.maxPerSeason) throw new HttpError(409, 'SALES_LIMIT');
+  return { costCr: bought ? Number(bought.fee_cr) : null, salesLeft: Math.max(1, RULES.maxPerSeason - n) };
 }
 
 // Bots nearby that he would improve, each with a price for today
@@ -89,15 +96,19 @@ async function complete(db, { userId, club, player, offer, costCr, now }) {
   await creditClub(db, userId, offer.feeCr, 'PLAYER_SALE');
   await moveTo(db, player.id, club.id, offer.clubId);
   await db.query('DELETE FROM recruitment_market WHERE player_id=$1', [player.id]);
-  // The buyer lets its weakest man in that position go, so bot squads keep their size
+  await dropWeakest(db, offer.clubId, player);
+  await record(db, { player, from: club.id, to: offer.clubId, feeCr: offer.feeCr, kind: 'TRANSFER', costCr, jackpot: offer.jackpot, now });
+}
+
+// A bot that buys lets its weakest man in that position go, so bot squads keep their size
+async function dropWeakest(db, clubId, player) {
   const [spare] = await rows(db,
-    `SELECT q.id FROM players q WHERE q.club_id=$1 AND q.position=$2 AND q.id<>$3 AND ${NOT_LOANED('q')} ORDER BY q.ovr, q.id LIMIT 1`, [offer.clubId, player.position, player.id]);
+    `SELECT q.id FROM players q WHERE q.club_id=$1 AND q.position=$2 AND q.id<>$3 AND ${NOT_LOANED('q')} AND ${NOT_AUCTIONED('q')} ORDER BY q.ovr, q.id LIMIT 1`, [clubId, player.position, player.id]);
   if (spare) {
-    await moveTo(db, spare.id, offer.clubId, null);
+    await moveTo(db, spare.id, clubId, null);
     await db.query(`INSERT INTO recruitment_market(player_id, listing_type, asking_fee_cr) VALUES ($1,'FREE_AGENT',0)
       ON CONFLICT (player_id) DO UPDATE SET listing_type='FREE_AGENT', asking_fee_cr=0`, [spare.id]);
   }
-  await record(db, { player, from: club.id, to: offer.clubId, feeCr: offer.feeCr, kind: 'TRANSFER', costCr, jackpot: offer.jackpot, now });
 }
 
 // A sale agreed in a talk: the buyer must still be there, with the money
@@ -133,7 +144,7 @@ async function botTrades(pool, now) {
     made += await transaction(pool, async (db) => {
       const pick = async (extra, params) => (await rows(db,
         `SELECT p.id, p.name, p.position, p.ovr, p.club_id FROM players p JOIN clubs c ON c.id=p.club_id
-          WHERE c.user_id IS NULL AND c.continent=$1 AND ${NOT_LIVE} AND ${NOT_LOANED('p')} ${extra}
+          WHERE c.user_id IS NULL AND c.continent=$1 AND ${NOT_LIVE} AND ${NOT_LOANED('p')} AND ${NOT_AUCTIONED('p')} ${extra}
           ORDER BY md5(p.id::text || $2) LIMIT 1`, [continent, key, ...params]))[0];
       const star = await pick(`AND EXISTS (SELECT 1 FROM players w JOIN clubs x ON x.id=w.club_id
         WHERE x.user_id IS NULL AND x.continent=c.continent AND x.id<>c.id AND w.position=p.position AND w.ovr < p.ovr)`, []);
@@ -173,4 +184,4 @@ async function news(db, userId) {
   })) };
 }
 
-module.exports = { chance, fairFee, saleTerms, sellTo, record, saleOffers, sell, botTrades, news };
+module.exports = { NOT_AUCTIONED, NOT_LIVE, NOT_LOANED, dropWeakest, moveTo, chance, fairFee, saleTerms, sellTo, record, saleOffers, sell, botTrades, news };

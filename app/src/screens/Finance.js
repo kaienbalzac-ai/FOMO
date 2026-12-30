@@ -21,6 +21,7 @@ const LABELS = {
   RECRUITMENT_SIGNING: 'Player signing',
   LOAN_FEE: 'Loan fee',
   PLAYER_SALE: 'Player sold',
+  AUCTION_BID: 'Auction bids',
   BOT_TRANSFER_OUT: 'Player bought',
   RANK_PRIZE: 'League prize money',
   BOARD_BONUS: 'Board goals bonus',

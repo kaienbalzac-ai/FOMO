@@ -180,10 +180,11 @@ async function releasePlayer(pool, userId, playerId) {
       [playerId])).rows[0];
     if (activeTask) throw new HttpError(409, 'PLAYER_TASK_IN_PROGRESS');
     if (await onLoan(db, playerId)) throw new HttpError(409, 'PLAYER_ON_LOAN');
+    if ((await db.query("SELECT 1 FROM auctions WHERE player_id=$1 AND status='OPEN'", [playerId])).rows.length) throw new HttpError(409, 'PLAYER_IN_AUCTION');
 
     const roster = (await db.query(
       `SELECT count(*)::int AS players, count(*) FILTER (WHERE is_goalkeeper)::int AS goalkeepers
-         FROM players WHERE club_id=$1`,
+         FROM players p WHERE club_id=$1 AND NOT EXISTS (SELECT 1 FROM auctions a WHERE a.player_id=p.id AND a.status='OPEN')`,
       [club.id])).rows[0];
     if (roster.players <= 18) throw new HttpError(409, 'SQUAD_MINIMUM_PLAYERS');
     if (player.is_goalkeeper && roster.goalkeepers <= 2) throw new HttpError(409, 'SQUAD_MINIMUM_GOALKEEPERS');

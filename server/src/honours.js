@@ -127,7 +127,7 @@ async function seasonReport(db, userId) {
     `SELECT s.id, s.year, s.number, s.settled_at_utc IS NOT NULL AS finished, k.reason, sum(k.amount)::text AS amount
        FROM cr_ledger k JOIN seasons s ON s.id=${SEASON_AT('k.created_at_utc')}
       WHERE k.club_id=$1 AND k.created_at_utc >= $2 AND k.reason <> 'STARTER_KIT'
-      GROUP BY s.id, s.year, s.number, s.settled_at_utc, s.starts_utc, k.reason, sign(k.amount) ORDER BY s.starts_utc DESC`, [club.id, club.since]);
+      GROUP BY s.id, s.year, s.number, s.settled_at_utc, s.starts_utc, k.reason, CASE WHEN k.reason='AUCTION_BID' THEN 0 ELSE sign(k.amount) END HAVING sum(k.amount) <> 0 ORDER BY s.starts_utc DESC`, [club.id, club.since]);
   const moves = await rows(db,
     `SELECT t.*, s.id AS season_id FROM transfers t JOIN seasons s ON s.id=${SEASON_AT('t.at_utc')}
       WHERE (t.from_club_id=$1 OR t.to_club_id=$1) AND t.at_utc >= $2 AND t.kind<>'LOAN' ORDER BY t.at_utc, t.id`, [club.id, club.since]);

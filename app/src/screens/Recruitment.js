@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useApp, useLoad } from '../context';
 import { errorText, num } from '../format';
@@ -7,11 +7,13 @@ import { C } from '../theme';
 import { Button, Card, Muted, Row, T } from '../ui';
 import Face from './Face';
 import { SigningContract } from './ContractSheet';
+import Auctions from './Auctions';
 import Loans from './Loans';
 import { Segments } from './TacticVisuals';
 
 const SECTIONS = [
   ['players', 'Player market'],
+  ['auctions', 'Auctions'],
   ['reports', 'Scouting reports'],
   ['negotiations', 'Negotiations'],
   ['agreements', 'Provisional agreements'],
@@ -56,12 +58,14 @@ function Price({ player }) {
   );
 }
 
-function PlayerCard({ player, onPress }) {
+const buyWord = (player) => (player.listingType === 'FREE_AGENT' ? 'SIGN FREE' : `BUY · ${num(player.askingFeeCr)} CR`);
+
+function PlayerCard({ player, onPress, onBuy }) {
   const scouting = player.scoutStatus === 'SCOUTING';
   const scouted = ['SCOUTED', 'SHORTLISTED'].includes(player.scoutStatus);
   return (
-    <Pressable accessibilityRole="button" onPress={onPress}>
-      <Card style={s.playerCard}>
+    <Card style={[s.playerCard, { flexDirection: 'column', alignItems: 'stretch' }]}>
+      <Pressable accessibilityRole="button" onPress={onPress} style={s.playerTop}>
         <View style={{ alignItems: 'center', gap: 2 }}><Face id={player.id} size={42} /><T style={{ fontSize: 11, fontWeight: '800' }}>{player.position}</T></View>
         <View style={s.playerMain}>
           <Row style={{ gap: 6 }}><T style={[s.playerName, { flexShrink: 1 }]} numberOfLines={1}>{player.name}</T><Flag code={player.countryCode} /></Row>
@@ -74,8 +78,12 @@ function PlayerCard({ player, onPress }) {
           {player.academy ? <T style={{ fontSize: 10, fontWeight: '700', color: C.lime }}>YOUR ACADEMY</T> : null}
           {player.agentDeal ? <T style={{ fontSize: 10, fontWeight: '700', color: C.violetSoft }}>AGENT DEAL</T> : null}
         </View>
-      </Card>
-    </Pressable>
+      </Pressable>
+      <Row style={{ gap: 8 }}>
+        <Pressable accessibilityRole="button" accessibilityLabel={`${player.scoutStatus === 'NOT_SCOUTED' ? 'Scout' : 'See'} ${player.name}`} onPress={onPress} style={s.cardButton}><T style={{ fontWeight: '700', fontSize: 13 }}>{player.scoutStatus === 'NOT_SCOUTED' ? 'SCOUT' : 'DETAILS'}</T></Pressable>
+        <Pressable accessibilityRole="button" accessibilityLabel={`Buy ${player.name}`} onPress={onBuy} style={[s.cardButton, s.buy]}><T style={{ fontWeight: '900', fontSize: 13, color: C.black }}>{buyWord(player)}</T></Pressable>
+      </Row>
+    </Card>
   );
 }
 
@@ -105,7 +113,7 @@ const PAGE = 20;
 const SOURCES = [['ALL', 'All'], ['FREE_AGENT', 'Free'], ['TRANSFER_LIST', 'Transfer'], ['YOUNG', 'Young'], ['ACADEMY', 'Academy']];
 
 // What kind of player you need first, then who is on the market
-function Market({ players, source, position, onSource, onPosition, onPick, onBack }) {
+function Market({ players, source, position, onSource, onPosition, onPick, onBuy, onBack }) {
   const [role, setRole] = useState('ALL');
   const [shown, setShown] = useState(PAGE);
   const list = (players.data?.players ?? []).filter((p) => (!position || p.position === position) && (source === 'YOUNG' ? p.age <= YOUNG : source === 'ACADEMY' ? p.academy : source === 'ALL' || p.listingType === source));
@@ -131,7 +139,7 @@ function Market({ players, source, position, onSource, onPosition, onPick, onBac
       <Segments value={source} onChange={choose(onSource)} options={SOURCES} />
       {!players.data ? <Card><Muted>{players.error ?? 'Loading players…'}</Muted></Card>
         : !found.length ? <Card><Muted>Nobody like that is on the market now. Try another choice.</Muted></Card>
-          : found.slice(0, shown).map((player) => <PlayerCard key={player.id} player={player} onPress={() => onPick(player)} />)}
+          : found.slice(0, shown).map((player) => <PlayerCard key={player.id} player={player} onPress={() => onPick(player)} onBuy={() => onBuy(player)} />)}
       {found.length > shown ? <Button label={`SHOW MORE (${found.length - shown})`} kind="quiet" onPress={() => setShown(shown + PAGE)} /> : null}
     </>
   );
@@ -158,7 +166,7 @@ function PickerOption({ label, selected, onPress }) {
   );
 }
 
-function PlayerProfile({ player, listingType, onClose, onScout, onContract }) {
+function PlayerProfile({ player, onClose, onScout, onContract }) {
   const [staffPicker, setStaffPicker] = useState(false);
   const [staffId, setStaffId] = useState(player.staff?.[0]?.id ?? null);
   const [duration, setDuration] = useState(1);
@@ -200,6 +208,9 @@ function PlayerProfile({ player, listingType, onClose, onScout, onContract }) {
               {player.askingFeeCr > 0 ? <Muted>Asking price · {cr(player.askingFeeCr)}</Muted> : null}
             </Card>
 
+            <Button label={buyWord(player)} onPress={onContract} />
+            <Muted>Wants at least {cr(player.minimumWageCr)} a day.{unscouted ? ' You can buy him now, or scout him first to see how good he is.' : ''}</Muted>
+
             {unscouted ? (
               <>
                 <Button label={scouting ? 'CLOSE SCOUTING OPTIONS' : 'SCOUT THIS PLAYER'} kind="quiet" onPress={() => setScouting(!scouting)} />
@@ -230,13 +241,7 @@ function PlayerProfile({ player, listingType, onClose, onScout, onContract }) {
               </>
             ) : scoutingInProgress ? (
               <Card><T style={s.sectionTitle}>SCOUTING IN PROGRESS</T><Muted>The report will appear when scouting is complete.</Muted></Card>
-            ) : (
-              <Card>
-                <T style={s.sectionTitle}>{listingType === 'FREE_AGENT' ? 'FREE AGENT' : 'TRANSFER LIST'}</T>
-                <Muted>Wants at least {cr(player.minimumWageCr)} / day{listingType === 'FREE_AGENT' ? '' : ` · fee ${cr(player.askingFeeCr)}`}</Muted>
-                <Button label="OPEN CONTRACT" onPress={onContract} />
-              </Card>
-            )}
+            ) : null}
           </ScrollView>
         </View>
       </View>
@@ -291,6 +296,7 @@ export default function Recruitment({ position: wanted = null, section: opened =
   const pick = (player) => setSelectedPlayer({ ...player, staff: data.data?.staff ?? [], seesFairValue: !!market.data?.seesFairValue });
   const reports = useLoad('/recruitment/reports');
   const [selectedPlayer, setSelectedPlayer] = useState(null);
+  const waiting = useRef(false); // the seller still has to answer
   const [contract, setContract] = useState(null); // the player whose contract page is open
   const [selectedReport, setSelectedReport] = useState(null);
   const [reportBusy, setReportBusy] = useState(false);
@@ -313,7 +319,12 @@ export default function Recruitment({ position: wanted = null, section: opened =
   // Throws on refusal, so the contract page stays open and shows why
   const signContract = async ({ years, wageCr, feeCr }) => {
     const playerId = contract.id;
-    if (contract.listingType !== 'FREE_AGENT') return api('/recruitment/offers', { body: { playerId, type: 'TRANSFER', feeCr, wageCr, years } });
+    waiting.current = false;
+    if (contract.listingType !== 'FREE_AGENT') {
+      const offer = await api('/recruitment/offers', { body: { playerId, type: 'TRANSFER', feeCr, wageCr, years } });
+      waiting.current = offer.status !== 'ACCEPTED';
+      return offer;
+    }
     const agreement = await api('/recruitment/agreements', { body: { playerId, wageCr, years } });
     try {
       return await api(`/recruitment/agreements/${agreement.id}/complete`, { body: {} });
@@ -379,7 +390,8 @@ export default function Recruitment({ position: wanted = null, section: opened =
           <Card style={{ gap: 0 }}>
             {SECTIONS.map(([id, title]) => {
               const offerCount = id === 'transfers' ? data.data?.offers.transfer.sent : undefined;
-              const detail = id === 'players' ? 'Stars, starters and bargains'
+              const detail = id === 'players' ? 'Buy at once, or scout first'
+                : id === 'auctions' ? 'Bid against other clubs, and sell for your own price'
                 : id === 'reports' ? 'Scouted players and shortlist'
                   : id === 'negotiations' ? `${data.data?.negotiations.length ?? 0} active talks`
                     : id === 'agreements' ? `${data.data?.provisionalAgreements.length ?? 0} pending deals`
@@ -392,7 +404,9 @@ export default function Recruitment({ position: wanted = null, section: opened =
           </Card>
         ) : section === 'players' ? (
           <Market key={section} players={players} source={playerType} position={position} onSource={setPlayerType} onPosition={setPosition}
-            onPick={pick} onBack={() => setSection('menu')} />
+            onPick={pick} onBuy={(player) => setContract({ ...player, seesFairValue: !!market.data?.seesFairValue })} onBack={() => setSection('menu')} />
+        ) : section === 'auctions' ? (
+          <Auctions onChanged={data.reload} onBack={() => setSection('menu')} />
         ) : section === 'reports' ? (
           <>
             <T style={s.heading}>Scouting reports</T>
@@ -463,12 +477,12 @@ export default function Recruitment({ position: wanted = null, section: opened =
       </ScrollView>
 
       {selectedPlayer ? (
-        <PlayerProfile player={selectedPlayer} listingType={selectedPlayer.listingType} onClose={() => setSelectedPlayer(null)}
+        <PlayerProfile player={selectedPlayer} onClose={() => setSelectedPlayer(null)}
           onScout={startScout} onContract={() => { setContract(selectedPlayer); setSelectedPlayer(null); }} />
       ) : null}
       {contract ? (
         <SigningContract player={contract} transfer={contract.listingType !== 'FREE_AGENT'} budget={budget} onSign={signContract}
-          onClose={(signed) => { const free = contract.listingType === 'FREE_AGENT'; setContract(null); if (signed) afterAction(free ? 'Player signed.' : 'Deal sent. See History or Negotiations.'); }} />
+          onClose={(signed) => { const { name } = contract; setContract(null); if (signed) afterAction(waiting.current ? 'Offer sent. See Negotiations.' : `${name} is in your squad now.`); }} />
       ) : null}
       <ReportProfile report={selectedReport} onClose={() => setSelectedReport(null)} onAction={updateReport} busy={reportBusy} />
     </View>
@@ -488,6 +502,9 @@ const s = StyleSheet.create({
   heading: { color: C.white, fontSize: 18, fontWeight: '700' },
   changeList: { padding: 8 },
   playerCard: { flexDirection: 'row', alignItems: 'center', gap: 8, padding: 10 },
+  playerTop: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  cardButton: { flex: 1, minHeight: 40, borderRadius: 9, borderWidth: 1, borderColor: C.border, alignItems: 'center', justifyContent: 'center' },
+  buy: { flex: 1.6, backgroundColor: C.lime, borderColor: C.lime },
   playerMain: { flex: 1, minWidth: 0 },
   playerName: { color: C.white, fontSize: 14, fontWeight: '700' },
   offerCounters: { alignItems: 'stretch' },

@@ -90,6 +90,13 @@ test('app: replacements are ranked by fit; players move between fixed places, sw
   const three = movePlayer(movePlayer(phase, 'DL', 'ML'), 'DR', 'MR');
   assert.strictEqual(movePlayer(three, 'DCL', 'DMCL'), null, 'two defenders stay back');
   assert.strictEqual(nearestCell(12, 80).id, 'DL');
+  const { CELLS, MIDFIELD } = await load('lineupHelp.js');
+  for (const [name, top] of MIDFIELD) assert.strictEqual(CELLS.filter((c) => c.name === name && c.top === top).length, 3, `${name} has its own row`);
+  assert.deepStrictEqual(MIDFIELD.map(([name]) => name), ['AMF', 'CMF', 'DMF']);
+  for (const c of CELLS) assert.strictEqual(nearestCell(c.left, c.top), c);
+  const { clock, priceIdeas, readPrice } = await load('auction.js');
+  assert.deepStrictEqual([clock(60000), clock(59001), clock(-5), clock(3600000 * 5 + 60000)], ['1:00', '1:00', '0:00', '5h 01m']);
+  assert.deepStrictEqual([readPrice('1,250 CR'), readPrice(''), priceIdeas(59000)[0][0]], [1250, 0, 35400]);
 });
 
 test('app: tactic advice covers every style and shape and recommends three of each', async () => {

@@ -31,6 +31,28 @@ test('same setup gives the same match; a different seed does not', () => {
   assert.notDeepStrictEqual(createMatch(s).run().events, createMatch({ ...s, seed: 'other' }).run().events);
 });
 
+test('MOVE puts one man in any place, swaps with whoever is there, and keeps two at the back', () => {
+  const { cellsOf } = require('../shared/tactics');
+  const s = setup(4), m = createMatch(s), cells = () => cellsOf(m.shape('home').places), at = (cell) => [...cells()].find(([, c]) => c === cell)?.[0];
+  assert.strictEqual(cells().size, 10);
+  const last = () => m.eventsFrom(0).at(-1), move = (player, value) => { m.submit('home', { type: 'MOVE', player, value }); m.settle(); return last(); };
+  const holder = at('DMC');
+  for (const [cell, position] of [['AMC', 'AM'], ['MC', 'CM'], ['DMC', 'DM']]) {
+    assert.strictEqual(move(holder, cell).type, 'MOVE');
+    assert.deepStrictEqual([at(cell), m.shape('home').places.find((p) => p.id === holder).position], [holder, position]);
+  }
+  const striker = at('STC');
+  assert.strictEqual(move(holder, 'STC').detail.with, striker);
+  assert.deepStrictEqual([at('STC'), at('DMC')], [holder, striker]);
+  assert.match(m.shape('home').formation, /^GRID:/);
+  assert.strictEqual(move(at('DL'), 'ML').type, 'MOVE');
+  assert.strictEqual(move(at('DR'), 'MR').type, 'MOVE');
+  assert.strictEqual(move(at('DCL'), 'DMCL').detail.reason, 'DEFENDERS_NEEDED');
+  assert.throws(() => m.submit('home', { type: 'MOVE', player: holder, value: 'GK' }));
+  const live = m.run();
+  assert.deepStrictEqual(replay(s, live.inputs), live);
+});
+
 test('a live match with tactic inputs replays exactly from its log', () => {
   const s = setup(2);
   const m = createMatch(s);

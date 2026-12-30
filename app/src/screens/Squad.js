@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useApp, useLoad } from '../context';
 import { errorText, num } from '../format';
+import { MidfieldRows, PlaceName } from './PitchPlaces';
 import { CELLS, FIT_COLOR, fitTag, movePlayer, nearestCell, placeOf, rankReplacements, shapeWarnings, toGrid } from '../lineupHelp';
 import { C } from '../theme';
 import { Button, Card, Muted, Row, Screen, T, Tabs, Waiting } from '../ui';
@@ -726,12 +727,13 @@ function Tactics({ squadPlayers }) {
           <View onLayout={(event) => setPitchSize(event.nativeEvent.layout)} style={s.editorPitch}>
             <View pointerEvents="none" style={[s.pitchLine, { top: '47%' }]} />
             <View pointerEvents="none" style={s.pitchCircle} />
+            <MidfieldRows />
             <View pointerEvents="none" style={s.penaltyArea} />
             {CELLS.filter((cell) => !phaseEditor.slots.some((slot) => slot.slotId === cell.id)).map((cell) => (
               <Pressable key={cell.id} accessibilityRole="button" accessibilityLabel={`${cell.id}, empty place`}
                 onPress={() => { setSelectedSlot(cell.id); setSheet('fill'); }}
                 style={[s.place, { left: `${cell.left}%`, top: `${cell.top}%` }]}>
-                <View style={[s.emptyCell, dragging?.target === cell.id && s.targetCell]} />
+                <View style={[s.emptyCell, dragging?.target === cell.id && s.targetCell]}><PlaceName>{cell.name}</PlaceName></View>
               </Pressable>
             ))}
             <View pointerEvents="none" style={StyleSheet.absoluteFill}>
@@ -767,7 +769,7 @@ function Tactics({ squadPlayers }) {
                   onMove={(dx, dy) => dragPlayer(slot.slotId, dx, dy)} onDrop={(dx, dy) => dropPlayer(slot.slotId, dx, dy)} onCancel={() => setDragging(null)}
                   style={[s.place, { left: `${at.left}%`, top: `${at.top}%` }, held && { zIndex: 5, opacity: 0.9, transform: [{ scale: 1.15 }] }]}>
                   <View style={[s.playerCell, { borderColor: color }, dragging?.target === slot.slotId && !held && s.targetCell]}>
-                    <T style={s.playerCellSlot}>{slot.slotId}</T>
+                    <T style={s.playerCellSlot}>{place.name}</T>
                     <T style={[s.playerCellOvr, { color }]}>{player?.ovr ?? '-'}</T>
                   </View>
                   <T numberOfLines={1} style={s.playerCellName}>{player?.name.split(' ').at(-1) ?? 'Empty'}</T>
@@ -931,12 +933,12 @@ const s = StyleSheet.create({
   formationChip: { minHeight: 40, paddingHorizontal: 12, borderRadius: 10, borderWidth: 1, borderColor: C.border, justifyContent: 'center' },
   selectedChip: { borderColor: C.lime, backgroundColor: C.violet },
   chipText: { fontSize: 12, fontWeight: '600' },
-  editorPitch: { aspectRatio: 0.68, borderWidth: 1, borderColor: C.violet, borderRadius: 12, backgroundColor: '#10251B', overflow: 'hidden' },
+  editorPitch: { aspectRatio: 0.6, borderWidth: 1, borderColor: C.violet, borderRadius: 12, backgroundColor: '#10251B', overflow: 'hidden' },
   pitchLine: { position: 'absolute', left: 0, right: 0, height: 1, backgroundColor: '#2C5140' },
   pitchCircle: { position: 'absolute', left: '50%', top: '47%', width: 84, height: 84, marginLeft: -42, marginTop: -42, borderRadius: 42, borderWidth: 1, borderColor: '#2C5140' },
   penaltyArea: { position: 'absolute', left: '26%', right: '26%', bottom: -1, height: '15%', borderWidth: 1, borderColor: '#2C5140' },
   place: { position: 'absolute', width: 66, height: 72, marginLeft: -33, marginTop: -25, alignItems: 'center' },
-  emptyCell: { width: 40, height: 30, marginTop: 4, borderRadius: 7, borderWidth: 1, borderColor: '#2C5140', backgroundColor: 'rgba(0,0,0,0.22)' },
+  emptyCell: { width: 40, height: 30, marginTop: 4, alignItems: 'center', justifyContent: 'center', borderRadius: 7, borderWidth: 1, borderColor: '#2C5140', backgroundColor: 'rgba(0,0,0,0.22)' },
   targetCell: { borderColor: C.white, borderWidth: 2, backgroundColor: C.violet },
   playerCell: { width: 48, height: 38, borderRadius: 9, borderWidth: 2, backgroundColor: C.charcoal, alignItems: 'center', justifyContent: 'center' },
   playerCellSlot: { fontSize: 9, fontWeight: '700', color: C.muted },

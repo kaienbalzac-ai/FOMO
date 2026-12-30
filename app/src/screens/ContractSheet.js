@@ -174,7 +174,7 @@ export function SigningContract({ player, transfer, budget, onSign, onClose }) {
     : budget.availableWageCr < wageCr ? errorText('INSUFFICIENT_WAGE_BUDGET') : null;
   const steps = (first) => OFFERS.map((pct) => [pct, pct ? `+${pct}%` : first]);
   return (
-    <Paper heading={transfer ? 'Transfer Contract' : 'Player Contract'} player={player} action={transfer ? 'OFFER DEAL' : 'SIGN PLAYER'}
+    <Paper heading={transfer ? 'Transfer Contract' : 'Player Contract'} player={player} action={transfer ? 'BUY PLAYER' : 'SIGN PLAYER'}
       detail={`Age ${player.age} · ${player.position} · ${transfer ? 'Transfer list' : 'Free agent'}`}
       says={wagePct ? 'Now you have my attention.' : 'New colours suit me. Shall we?'}
       terms={[['Term', years(term)], ['Wage per day', cr(wageCr), wageCr < player.fullWageCr ? cr(player.fullWageCr) : null], ...(transfer ? [['Transfer fee', cr(feeCr), feeCr < player.fullFeeCr ? cr(player.fullFeeCr) : null]] : [['Signing fee', 'Free']])]}

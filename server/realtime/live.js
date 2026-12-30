@@ -10,6 +10,7 @@ const { drawCupRound } = require('../src/schedule');
 const { advanceUlc } = require('../src/ulc');
 const { rollover } = require('../src/season');
 const { botTrades } = require('../src/transfers');
+const { settleDue, botBids, botAuctions } = require('../src/auctions');
 const { payWages } = require('../src/wages');
 const { dailyTalks } = require('../src/talks');
 const { runCups, advanceCup, cupIdOf } = require('../src/cups');
@@ -26,7 +27,7 @@ const ws = require('./ws');
 const HZ = config.match.tickHz;
 const FRAME_EVERY = Math.round(HZ / config.live.framesPerSecond);
 const DATA_HUB_EVERY = HZ * 5;
-const RESHAPED = new Set(['FORMATION', 'SWAP', 'SUBSTITUTION', 'RED_CARD', 'LINEUP_CHANGE', 'ROLE', 'JOB', 'TEAM']); // where your players stand has changed
+const RESHAPED = new Set(['FORMATION', 'SWAP', 'MOVE', 'SUBSTITUTION', 'RED_CARD', 'LINEUP_CHANGE', 'ROLE', 'JOB', 'TEAM']); // where your players stand has changed
 const round = (v) => Math.round(v * 10) / 10;
 
 function createLive({ pool, lobbySeconds = config.live.lobbySeconds, introSeconds = config.live.introSeconds, now = () => new Date(), owner = crypto.randomUUID(), log = console.error }) {
@@ -242,7 +243,7 @@ function createLive({ pool, lobbySeconds = config.live.lobbySeconds, introSecond
   function command(m, side, cmd) {
     if (!side) return { type: 'ERROR', code: 'NOT_YOUR_MATCH' };
     if (m.done) return { type: 'ERROR', code: 'MATCH_OVER' };
-    if (m.setup.fixedFormation && (cmd?.type === 'FORMATION')) return { type: 'ERROR', code: 'FIXED_FORMATION' };
+    if (m.setup.fixedFormation && ['FORMATION', 'MOVE'].includes(cmd?.type)) return { type: 'ERROR', code: 'FIXED_FORMATION' };
     if (m.commands[side] >= config.live.maxCommandsPerSide) return { type: 'ERROR', code: 'TOO_MANY_COMMANDS' };
     advance(m); // stamp the input with the current server tick
     let entry;
@@ -250,15 +251,21 @@ function createLive({ pool, lobbySeconds = config.live.lobbySeconds, introSecond
       // Copy only known fields into the log
       const clean = cmd?.type === 'SUB' || cmd?.type === 'SWAP' ? { type: cmd.type, out: String(cmd.out), in: String(cmd.in) }
         : cmd?.type === 'TEAM' ? { type: 'TEAM', key: String(cmd.key), value: cmd.value }
-        : ['PLAYER_ORDER', 'ROLE', 'JOB'].includes(cmd?.type) ? { type: cmd.type, player: String(cmd.player), value: cmd.value } : { type: cmd?.type, value: cmd?.value };
+        : ['PLAYER_ORDER', 'ROLE', 'JOB', 'MOVE'].includes(cmd?.type) ? { type: cmd.type, player: String(cmd.player), value: cmd.value } : { type: cmd?.type, value: cmd?.value };
       entry = m.engine.submit(side, clean);
     } catch {
       return { type: 'ERROR', code: 'BAD_COMMAND' };
     }
     m.commands[side] += 1;
-    if (lobbyOf(m)) { m.engine.settle(); for (const [conn, s] of m.viewers) if (s === side) conn.send({ type: 'SHAPE', fixtureId: String(m.fixture.id), shape: m.engine.shape(side) }); }
+    let refused = null;
+    if (lobbyOf(m)) {
+      const before = m.engine.eventsFrom(0).length;
+      m.engine.settle();
+      refused = m.engine.eventsFrom(before).find((e) => e.type === 'INPUT_REJECTED')?.detail.reason ?? null; // the match shows its news only after kick-off
+      for (const [conn, s] of m.viewers) if (s === side) conn.send({ type: 'SHAPE', fixtureId: String(m.fixture.id), shape: m.engine.shape(side) });
+    }
     logInput(m, side, entry);
-    return { type: 'ACCEPTED', seq: entry.seq, tick: entry.tick };
+    return refused ? { type: 'ERROR', code: refused } : { type: 'ACCEPTED', seq: entry.seq, tick: entry.tick };
   }
 
   function logInput(m, side, entry) {
@@ -343,8 +350,9 @@ function createLive({ pool, lobbySeconds = config.live.lobbySeconds, introSecond
     };
     every(1000 / HZ, () => { pump(); });
     every(1000, async () => { await startDue(); });
+    every(config.auctions.tickSeconds * 1000, async () => { await settleDue(pool, now()); await botBids(pool, now()); });
     every(5000, async () => { await heartbeat(); await recover(); });
-    every(60000, async () => { await ensureCupDraws(); await rollover(pool, now()); await recoverEnergy(pool, now().toISOString().slice(0, 10)); await botTrades(pool, now()); await payWages(pool, now()); await dailyTalks(pool, now()); await drawWorldCup(pool, now()); await runCups(pool, now()); await announce(pool, { now: now(), log }); });
+    every(60000, async () => { await ensureCupDraws(); await rollover(pool, now()); await recoverEnergy(pool, now().toISOString().slice(0, 10)); await botTrades(pool, now()); await botAuctions(pool, now()); await payWages(pool, now()); await dailyTalks(pool, now()); await drawWorldCup(pool, now()); await runCups(pool, now()); await announce(pool, { now: now(), log }); });
     every(30000, () => { for (const c of conns) c.ping(); });
   }
   function stop() {

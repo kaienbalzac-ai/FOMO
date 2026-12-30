@@ -16,6 +16,7 @@ async function takeOverBot(db, { userId, name, continent, now }) {
       WHERE c.user_id IS NULL AND c.continent = $1 AND c.current_division = 'DIV_TERRA' AND l.division = 'DIV_TERRA'
         AND s.settled_at_utc IS NULL AND s.starts_utc + make_interval(days => s.days) > $2
         AND NOT EXISTS (SELECT 1 FROM fixtures f WHERE f.status = 'LIVE' AND (f.home_club_id = c.id OR f.away_club_id = c.id))
+        AND NOT EXISTS (SELECT 1 FROM auctions a WHERE a.status = 'OPEN' AND (a.seller_club_id = c.id OR a.top_club_id = c.id))
       ORDER BY (s.starts_utc <= $2) DESC, s.starts_utc DESC, e.points, e.goals_for - e.goals_against, e.slot DESC
       LIMIT 1 FOR UPDATE OF c SKIP LOCKED`, [continent, now.toISOString()])).rows[0];
   if (!bot) return false;

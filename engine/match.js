@@ -7,7 +7,7 @@ const { moraleModifier } = require('./morale');
 const { createView } = require('./view');
 const { WEATHER } = require('../shared/weather');
 const { SHAPE } = require('./lineup');
-const { defaultInstructions, familiarity, roleSuitability, defaultRole, formation, roleEffect, NO_WORK, roles, playerInstructions, definitions: tacticRules } = require('../shared/tactics');
+const { defaultInstructions, familiarity, roleSuitability, defaultRole, formation, cellsOf, isBackCell, cellById, gridFormationId, minimumDefenders, roleEffect, NO_WORK, roles, playerInstructions, definitions: tacticRules } = require('../shared/tactics');
 
 const CFG = config.match;
 const TUNE = CFG.tuning;
@@ -1201,6 +1201,22 @@ function createMatch(setup, { view: wanted = false } = {}) {
       return emit('TEAM', side, null, { key, value });
     }
     if (command.type === 'FORMATION') return emit('FORMATION', side, null, { value: command.value, name: reshape(side, command.value) });
+    if (command.type === 'MOVE') { // one man to another place on the pitch; whoever stands there changes with him
+      const cells = cellsOf(t.pitch.map((p) => ({ id: p.id, position: p.slotPositionIp, ...p.baseIp })));
+      const a = t.pitch.find((p) => p.id === command.player), from = cells.get(command.player), to = command.value;
+      if (!a || !from || from === to) return reject('PLAYER_NOT_AVAILABLE');
+      const b = t.pitch.find((p) => cells.get(p.id) === to), after = new Map(cells);
+      after.set(a.id, to);
+      if (b) after.set(b.id, from);
+      else if ([...after.values()].filter(isBackCell).length < minimumDefenders) return reject('DEFENDERS_NEEDED');
+      const [, position, x, y] = cellById.get(to), old = placeOf(a), same = old.slotPositionIp === position;
+      if (b) { const his = placeOf(b); takePlace(b, old); takePlace(a, his); } else {
+        takePlace(a, { baseIp: { x, y }, baseOop: { x, y }, slotPositionIp: position, slotPositionOop: position,
+          roleIp: same ? old.roleIp : defaultRole('IP', position), roleOop: same ? old.roleOop : defaultRole('OOP', position), individualInstructions: same ? old.individualInstructions : [] });
+      }
+      if (after.size === 10) t.formation = gridFormationId([...after.values()]);
+      return emit('MOVE', side, a, { with: b?.id ?? null, place: to });
+    }
     if (command.type === 'SWAP') {
       const a = t.pitch.find((p) => p.id === command.out), b = t.pitch.find((p) => p.id === command.in);
       if (!a || !b || a === b) return reject('PLAYER_NOT_AVAILABLE');
@@ -1247,6 +1263,7 @@ function createMatch(setup, { view: wanted = false } = {}) {
       (c.type === 'JOB' && c.player != null && playerInstructions.some((x) => x.id === c.value)) ||
       (c.type === 'TEAM' && isTeamOrder(c)) ||
       (c.type === 'FORMATION' && typeof c.value === 'string' && isFormation(c.value)) ||
+      (c.type === 'MOVE' && c.player != null && cellById.has(c.value)) ||
       ((c.type === 'SUB' || c.type === 'SWAP') && c.out != null && c.in != null));
     if (!ok) throw new Error('invalid command');
   }

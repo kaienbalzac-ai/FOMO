@@ -43,13 +43,14 @@ const LINES = {
   MENTALITY: (x) => [`You change the mentality: ${words(x.value)}.`],
   STRATEGY: (x) => [`You change the strategy: ${words(x.value)}.`],
   FORMATION: (x) => [`You change the shape to ${x.heard.name}.`],
+  MOVE: (x) => [x.paired ? `${x.who} and ${x.swapped} swap places.` : `${x.who} moves to a new place.`],
   SWAP: (x) => [`${x.who} and ${x.swapped} swap places.`],
   ASSISTANT: () => ['Your assistant follows your orders:'],
   SHOUT: (x) => [`You shout: “${SHOUT[x.value]}” ${x.heard.up ? `${x.heard.up} ${x.heard.up === 1 ? 'player lifts' : 'players lift'} their game.` : 'It changes little.'}${x.heard.down ? ` ${x.heard.down} did not like it.` : ''}`],
   PLAYER_ORDER: (x) => [`You tell ${x.who} to ${ORDER[x.value]}.`],
 };
 const BIG = new Set(['GOAL', 'RED_CARD', 'PENALTY_AWARDED', 'FULL_TIME']);
-const YOURS = new Set(['PLAN_WAITING', 'TWEAK', 'SHOUT', 'MENTALITY', 'STRATEGY', 'PLAYER_ORDER', 'FORMATION', 'SWAP', 'ASSISTANT']);
+const YOURS = new Set(['PLAN_WAITING', 'TWEAK', 'SHOUT', 'MENTALITY', 'STRATEGY', 'PLAYER_ORDER', 'FORMATION', 'SWAP', 'MOVE', 'ASSISTANT']);
 
 // Newest first
 export function commentary(state) {
@@ -61,7 +62,7 @@ export function commentary(state) {
     if (e.type === 'GOAL_DISALLOWED') score[e.side] -= 1;
     if (!LINES[e.type]) continue;
     const text = pick(LINES[e.type]({
-      who: people.get(e.playerId) ?? 'the player', other: people.get(e.detail?.out) ?? 'a team-mate', swapped: people.get(e.detail?.with) ?? 'a team-mate', club: state.clubs[e.side],
+      who: people.get(e.playerId) ?? 'the player', other: people.get(e.detail?.out) ?? 'a team-mate', paired: !!e.detail?.with, swapped: people.get(e.detail?.with) ?? 'a team-mate', club: state.clubs[e.side],
       kind: e.detail?.kind, heard: e.detail ?? {}, value: e.detail?.value, scoreline: `${state.clubs.home} ${score.home}, ${state.clubs.away} ${score.away}`,
     }), e.seq);
     lines.push({ key: `e${e.seq}`, minute: e.minute, order: e.seq, text, big: BIG.has(e.type), yours: YOURS.has(e.type), side: e.side });

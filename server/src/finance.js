@@ -48,6 +48,13 @@ async function getFinance(db, userId, now = new Date()) {
     reasons.set(`${bucket}:${reason}`, detail);
   }
 
+  // A bid that came back was never spent
+  const bid = reasons.get('expenses:AUCTION_BID'), back = reasons.get('income:AUCTION_BID');
+  if (bid && back) {
+    const same = Math.min(bid.amountCr, back.amountCr);
+    for (const [side, item] of [['expenses', bid], ['income', back]]) { item.amountCr -= same; if (!item.amountCr) reasons.delete(`${side}:AUCTION_BID`); }
+  }
+
   const dailyWageCr = asNumber(club.daily_wage);
   const days = Array.from({ length: 7 }, (_, index) => {
     const date = new Date(firstDay.getTime() + index * DAY_MS);

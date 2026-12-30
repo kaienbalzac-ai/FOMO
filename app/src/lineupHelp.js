@@ -37,11 +37,15 @@ export function recommendSubs(playing, bench) {
   });
 }
 
-// The pitch on screen: five rows of five places, strikers at the top, with the goalkeeper below.
-// `top` and `left` are percentages, evenly spaced; the match engine uses its own coordinates.
-const ROW_TOP = [77, 60, 43, 26, 9];
-export const CELLS = pitchCells.map(([id, position], i) => ({ id, position, top: ROW_TOP[Math.floor(i / 5)], left: 10 + (i % 5) * 20 }));
-export const KEEPER = { id: 'GK', position: 'GK', top: 93, left: 50 };
+// The pitch on screen: defence, three rows of midfield (DMF, CMF, AMF) and attack, with the goalkeeper below.
+// The wing forwards stand a little higher than the attacking midfielders, so that row is plainly midfield.
+// `top` and `left` are percentages; the match engine uses its own coordinates.
+const ROW_TOP = [77, 61, 45, 28.5, 7.5], WING_TOP = 22;
+const NAMES = ['LB', 'CB', 'CB', 'CB', 'RB', 'LWB', 'DMF', 'DMF', 'DMF', 'RWB', 'LMF', 'CMF', 'CMF', 'CMF', 'RMF', 'LWF', 'AMF', 'AMF', 'AMF', 'RWF', 'CF', 'CF', 'CF', 'CF', 'CF'];
+export const CELLS = pitchCells.map(([id, position], i) => ({ id, position, name: NAMES[i], top: ['AML', 'AMR'].includes(id) ? WING_TOP : ROW_TOP[Math.floor(i / 5)], left: 10 + (i % 5) * 20 }));
+export const KEEPER = { id: 'GK', position: 'GK', name: 'GK', top: 93, left: 50 };
+// The three rows of midfield, to be marked on the pitch
+export const MIDFIELD = [['AMF', ROW_TOP[3]], ['CMF', ROW_TOP[2]], ['DMF', ROW_TOP[1]]];
 const places = new Map([KEEPER, ...CELLS].map((cell) => [cell.id, cell]));
 export const placeOf = (slotId) => places.get(slotId);
 export const nearestCell = (left, top) => CELLS.reduce((best, cell) => (

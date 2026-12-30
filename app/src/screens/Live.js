@@ -93,9 +93,9 @@ function LivePlayer({ state, playerId, send, canSub, onReplace, onClose }) {
   return (
     <PlayerSheet player={full} height="62%" places={{ IP: at.position, OOP: at.positionOop }} roles={{ IP: at.roleIp, OOP: at.roleOop }} jobs={at.jobs} rating={typeof rating === 'number' && state.phase !== 'PRE_MATCH' ? rating : null}
       locked={(item, roleId) => (instructionLockReason(item.id, roleId, state.shape.instructions))}
-      extra={[['NOW', <Now key="now" state={state} playerId={playerId} send={send} onClose={onClose} />]]}
+      extra={state.lobby && !state.frame ? [] : [['NOW', <Now key="now" state={state} playerId={playerId} send={send} onClose={onClose} />]]}
       onRole={(phase, value) => send({ type: 'ROLE', player: playerId, value })} onJob={(value) => send({ type: 'JOB', player: playerId, value })}
-      onReplace={onReplace} replaceReason={canSub ? null : 'No changes left.'} onClose={onClose} />
+      onReplace={onReplace} replaceReason={canSub || !onReplace ? null : 'No changes left.'} onClose={onClose} />
   );
 }
 
@@ -292,7 +292,14 @@ export default function Live({ fixtureId }) {
       </Screen>
     );
   }
-  if (state.lobby && !state.frame) return <Lobby state={state} send={send} ready={ready} />;
+  if (state.lobby && !state.frame) {
+    return (
+      <>
+        <Lobby state={state} send={send} ready={ready} onPlayer={setPicked} />
+        {picked && state.side ? <LivePlayer state={state} playerId={picked} send={send} onClose={() => setPicked(null)} /> : null}
+      </>
+    );
+  }
   const numbers = new Map([...state.lineups.home, ...state.lineups.away].map((p) => [p.id, p.number]));
   const entering = songNow({ ...state.frame, phase: state.phase });
   const playing = !!state.side && !state.over, used = state.side ? teamSheet(state, state.side).subs : 0, canSub = playing && used < MAX_SUBS;

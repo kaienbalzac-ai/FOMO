@@ -1,10 +1,10 @@
 'use strict';
 // Season-long loans with bot clubs. A bot answers at once; the player always goes home when the season is settled.
-const { record } = require('./transfers');
+const { NOT_AUCTIONED, record } = require('./transfers');
 const { config } = require('../../shared/rules');
 const { transaction, HttpError } = require('./db');
 const { creditClub, squadCapacity } = require('./progression');
-const { budgetStatus, clubForUser, minimumWageDemand } = require('./recruitment');
+const { budgetStatus, clubForUser, minimumWageDemand, squadSize } = require('./recruitment');
 const { bestByPosition, squadRole } = require('../../shared/market');
 const { formation } = require('../../shared/tactics');
 const { talentTotals } = require('./talents');
@@ -43,6 +43,7 @@ const OFFERS = `SELECT x.* FROM (
      WHERE c.user_id IS NULL AND e.continent=$2 AND p.position<>'GK') x
   WHERE x.place BETWEEN $3 AND $4
     AND NOT EXISTS (SELECT 1 FROM recruitment_market m WHERE m.player_id=x.id)
+    AND ${NOT_AUCTIONED('x')}
     AND NOT EXISTS (SELECT 1 FROM player_loans l WHERE l.ended_at_utc IS NULL AND (l.owner_club_id=x.club_id OR l.player_id=x.id))`;
 
 // Bots of this season with room for a player like this in their first eleven, the strongest first
@@ -55,7 +56,7 @@ async function lendable(db, clubId, season) {
   if (!season?.open) return [];
   return (await rows(db,
     `SELECT mine.id FROM players mine JOIN jsonb_each_text($4::jsonb) AS place(position, n) ON place.position=mine.position
-      WHERE mine.club_id=$3 AND NOT EXISTS (SELECT 1 FROM player_loans l WHERE l.player_id=mine.id AND l.ended_at_utc IS NULL)
+      WHERE mine.club_id=$3 AND ${NOT_AUCTIONED('mine')} AND NOT EXISTS (SELECT 1 FROM player_loans l WHERE l.player_id=mine.id AND l.ended_at_utc IS NULL)
         AND EXISTS (SELECT 1 ${TAKERS} AND ${FITS('mine.position', 'mine.ovr', 'place.n::int')})`,
     [season.season_id, season.continent, clubId, JSON.stringify(PLACES)])).map((r) => r.id);
 }
@@ -107,8 +108,7 @@ async function borrow(pool, userId, body, now) {
     const club = await clubForUser(db, userId, true);
     const [{ n }] = await rows(db, 'SELECT count(*)::int AS n FROM player_loans WHERE borrower_club_id=$1 AND ended_at_utc IS NULL', [club.id]);
     if (n >= RULES.maxIn) throw new HttpError(409, 'TOO_MANY_LOANS');
-    const [{ size }] = await rows(db, 'SELECT count(*)::int AS size FROM players WHERE club_id=$1', [club.id]);
-    if (size >= await squadCapacity(db, userId)) throw new HttpError(409, 'SQUAD_FULL');
+    if (await squadSize(db, club.id) >= await squadCapacity(db, userId)) throw new HttpError(409, 'SQUAD_FULL');
     const cost = price(player, await talentTotals(db, club.id));
     const budget = await budgetStatus(db, userId, club);
     if (budget.availableBalanceCr < cost.feeCr) throw new HttpError(409, 'INSUFFICIENT_CR');
@@ -136,10 +136,11 @@ async function lend(pool, userId, body, now) {
     const [player] = await rows(db, 'SELECT id, name, position, ovr, wage_cr FROM players WHERE id=$1 AND club_id=$2 FOR UPDATE', [body.playerId, club.id]);
     if (!player) throw new HttpError(404, 'SQUAD_PLAYER_NOT_FOUND');
     if (await activeLoan(db, player.id)) throw new HttpError(409, 'PLAYER_ON_LOAN');
+    if ((await rows(db, "SELECT 1 FROM auctions WHERE player_id=$1 AND status='OPEN'", [player.id])).length) throw new HttpError(409, 'PLAYER_IN_AUCTION');
     if ((await rows(db, `SELECT 1 FROM squad_task_players tp JOIN squad_tasks t ON t.id=tp.task_id WHERE tp.player_id=$1 AND t.completed_at_utc IS NULL`, [player.id])).length) {
       throw new HttpError(409, 'PLAYER_TASK_IN_PROGRESS');
     }
-    const [size] = await rows(db, 'SELECT count(*)::int AS players, count(*) FILTER (WHERE is_goalkeeper)::int AS keepers FROM players WHERE club_id=$1', [club.id]);
+    const [size] = await rows(db, `SELECT count(*)::int AS players, count(*) FILTER (WHERE is_goalkeeper)::int AS keepers FROM players p WHERE club_id=$1 AND ${NOT_AUCTIONED('p')}`, [club.id]);
     if (size.players <= config.squad.minPlayers) throw new HttpError(409, 'SQUAD_MINIMUM_PLAYERS');
     if (player.position === 'GK' && size.keepers <= config.squad.minGoalkeepers) throw new HttpError(409, 'SQUAD_MINIMUM_GOALKEEPERS');
     const [target] = await rows(db,

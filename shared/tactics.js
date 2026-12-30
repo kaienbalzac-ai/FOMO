@@ -164,6 +164,16 @@ function presetCells(presetId) {
   }));
 }
 
+// Which cell each player on the pitch stands in: the nearest one of his position. The goalkeeper is left out.
+function cellsOf(places) {
+  const pairs = places.filter((p) => p.position !== 'GK').flatMap((p) => pitchCells.map((cell) => (
+    { id: p.id, cell: cell[0], cost: Math.hypot(cell[2] - p.x, cell[3] - p.y) + (cell[1] === p.position ? 0 : 1000) }))).sort((a, b) => a.cost - b.cost);
+  const found = new Map(), used = new Set();
+  for (const { id, cell } of pairs) if (!found.has(id) && !used.has(cell)) { found.set(id, cell); used.add(cell); }
+  return found;
+}
+const isBackCell = (id) => pitchCells.findIndex(([cell]) => cell === id) < 5;
+
 // Shapes offered besides the presets
 const extraShapes = [
   ['4-2-2-2', ['DL', 'DCL', 'DCR', 'DR', 'DMCL', 'DMCR', 'AMCL', 'AMCR', 'STCL', 'STCR']],
@@ -689,7 +699,7 @@ function assessTactics(starters, inPossession, outOfPossession, value, options =
 }
 
 module.exports = { roleEffect, NO_WORK,
-  pitchCells, gridFormationId, presetCells, readyShapes, teamInstructionCount, minimumDefenders,
+  pitchCells, gridFormationId, presetCells, cellsOf, isBackCell, cellById, readyShapes, teamInstructionCount, minimumDefenders,
   definitions, formation, style, familiarity, styleFit, depthWarnings,
   roles, playerInstructions, instructionsClash, defaultRoles, availableRoles, role, defaultRole, roleSuitability, autoPickDualLineup,
   instructionLockReason,

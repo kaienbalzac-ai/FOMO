@@ -1,13 +1,21 @@
-import { useRef } from 'react';
+import { useEffect, useRef } from 'react';
 import { Platform, View } from 'react-native';
 
 // Something a finger can tap or drag. A Pressable keeps every touch for itself, so this is a plain View.
 // onMove and onDrop get how far the finger has gone since it came down.
 export default function Draggable({ label, onTap, onStart, onMove, onDrop, onCancel, fixed, style, children }) {
-  const from = useRef(null);
+  const from = useRef(null), box = useRef(null);
+  // A long press on an Android browser asks for a menu, and that would take the player out of the finger
+  useEffect(() => {
+    const at = box.current;
+    if (Platform.OS !== 'web' || !at?.addEventListener) return undefined;
+    const stop = (event) => { event.preventDefault(); event.stopPropagation(); };
+    at.addEventListener('contextmenu', stop);
+    return () => at.removeEventListener('contextmenu', stop);
+  }, []);
   const gone = ({ nativeEvent: { pageX, pageY } }) => ({ dx: pageX - from.current.x, dy: pageY - from.current.y });
   return (
-    <View accessible accessibilityRole="button" accessibilityLabel={label} onAccessibilityTap={onTap}
+    <View ref={box} accessible accessibilityRole="button" accessibilityLabel={label} onAccessibilityTap={onTap}
       onStartShouldSetResponder={() => true} onMoveShouldSetResponder={() => !fixed} onResponderTerminationRequest={() => false}
       onResponderGrant={({ nativeEvent: { pageX, pageY } }) => { from.current = { x: pageX, y: pageY, moved: false }; return true; /* the page must not scroll now */ }}
       onResponderMove={(event) => {

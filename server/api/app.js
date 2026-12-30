@@ -34,6 +34,7 @@ const { songFor, validSong } = require('../../shared/songs');
 const songs = require('../src/songs');
 const honours = require('../src/honours');
 const transfers = require('../src/transfers');
+const auctions = require('../src/auctions');
 const countryCodes = new Set(require('../../shared/countryCodes.json'));
 const countryDisplayNames = new Intl.DisplayNames(['en'], { type: 'region' });
 const EMPTY_LANDS = new Set(['AQ', 'BV', 'HM', 'TF', 'GS', 'UM', 'IO']); // nobody lives there to play football
@@ -313,6 +314,13 @@ function createApp({ pool, now = () => new Date(), discordSecret = process.env.D
     if (path === 'GET /awards') return { status: 200, body: await honours.awardsView(pool, at) };
     if (path === 'GET /finance/seasons') return { status: 200, body: await honours.seasonReport(pool, me.userId) };
     if (path === 'GET /transfers') return { status: 200, body: await transfers.news(pool, me.userId) };
+    if (path === 'GET /auctions') return { status: 200, body: await auctions.list(pool, me.userId, at) };
+    const lot = /^(GET|POST) \/squad\/players\/([^/]+)\/auction$/.exec(path);
+    if (lot?.[1] === 'GET') return { status: 200, body: await auctions.auctionTerms(pool, me.userId, lot[2], at) };
+    if (lot) return auctions.open(pool, me.userId, lot[2], parse(raw), at);
+    const onLot = /^POST \/auctions\/(\d+)\/(bids|cancel)$/.exec(path);
+    if (onLot?.[2] === 'bids') return auctions.bid(pool, me.userId, onLot[1], parse(raw), at);
+    if (onLot) return auctions.cancel(pool, me.userId, onLot[1], at);
     const sale = /^(GET|POST) \/squad\/players\/([^/]+)\/sale$/.exec(path);
     if (sale?.[1] === 'GET') return { status: 200, body: await transfers.saleOffers(pool, me.userId, sale[2], at) };
     if (sale) return transfers.sell(pool, me.userId, sale[2], parse(raw), at);

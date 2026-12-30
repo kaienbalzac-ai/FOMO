@@ -1754,7 +1754,7 @@
   },
   "live": {
     "framesPerSecond": 10,
-    "lobbySeconds": 20,
+    "lobbySeconds": 60,
     "introSeconds": 6,
     "maxCommandsPerSide": 100,
     "leaseSeconds": 30
@@ -1788,6 +1788,11 @@
   "sales": {
     "offers": 3, "share": [0.7, 1.05], "potentialPct": 1, "jackpotChance": 0.02, "jackpotShare": [1.8, 2.5],
     "minDays": 14, "maxPerSeason": 3, "newsShown": 60
+  },
+  "auctions": {
+    "minutes": [5, 60, 360, 1440], "lastSeconds": 60, "stepPct": 5, "minStepCr": 100, "maxTimesFair": 10,
+    "tickSeconds": 3, "bots": 4, "botShare": [0.75, 1.3], "botLastChance": 0.25, "botEarlyBids": 8,
+    "botOpen": 3, "botMinutes": [10, 30, 60], "botStartShare": 0.6, "shown": 60, "showClosedMinutes": 3
   },
   "goldenBall": {
     "nominees": 20, "minAppsShare": 0.5, "goal": 1, "assist": 0.6, "perDivision": 1.5, "youngAge": 21, "nightsShown": 6, "shotsShown": 120
