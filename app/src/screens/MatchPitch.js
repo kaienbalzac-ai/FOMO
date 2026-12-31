@@ -6,7 +6,7 @@ import { loadChoice, saveChoice } from '../storage';
 import { isStruggling } from '../matchReport';
 import { C } from '../theme';
 import { T } from '../ui';
-import { pictureNow, poses, silentCheck, wordNow } from '../matchArt';
+import { hurtOnes, noteNow, pictureNow, poses, silentCheck, wordNow } from '../matchArt';
 import { varNow } from '../liveState';
 import Figure from './MatchFigure';
 import { Picture } from './MatchArt';
@@ -143,6 +143,7 @@ export default function MatchPitch({ frame, mine, onPick, live, ordered, ms = 10
   const own = (p) => p.side === mine;
   const off = offsideNow(events, frame);
   const stand = poses(frame, events), picture = state ? pictureNow(state) : null, quiet = state ? silentCheck(state) : null, checking = state ? varNow(state) : null;
+  const note = state ? noteNow(state) : null, hurt = hurtOnes(events);
   const word = useRef(null), trail = useRef([]);
   const saying = wordNow(frame, word.current);
   if (saying) word.current = saying;
@@ -177,6 +178,7 @@ export default function MatchPitch({ frame, mine, onPick, live, ordered, ms = 10
                 <Mover key={p.id} x={p.x} y={p.y} z={Math.round(p.y) + (['SLIDE', 'DIVE', 'DOWN'].includes(stand.get(p.id)) ? 80 : 0)} area={area} ms={ms}>
                   {p.id === star ? <View style={[disc(28), { top: -17, borderWidth: 2, borderColor: YELLOW }]} /> : null}
                   <Figure id={p.id} x={p.x} y={p.y} tick={frame.tick} pose={stand.get(p.id)} number={numbers?.get(p.id)} {...kit(p)} edge={own(p) && ordered?.(p.id) ? C.white : undefined} />
+                  {own(p) && hurt.has(p.id) ? <View pointerEvents="none" style={{ position: 'absolute', left: -13, top: -23, width: 9, height: 9, borderRadius: 2, backgroundColor: C.white, borderWidth: 1, borderColor: '#0A0A0A' }}><View style={{ position: 'absolute', left: 2.5, top: 0.5, width: 2, height: 6, backgroundColor: C.red }} /><View style={{ position: 'absolute', left: 0.5, top: 2.5, width: 6, height: 2, backgroundColor: C.red }} /></View> : null}
                   {own(p) && isStruggling(live?.get(p.id)?.rating) ? <View pointerEvents="none" style={{ position: 'absolute', left: 6, top: -22, width: 6, height: 6, borderRadius: 3, backgroundColor: YELLOW, borderWidth: 1, borderColor: '#0A0A0A' }} /> : null}
                   {own(p) && camera.near && people?.get(p.id) ? <View pointerEvents="none" style={{ position: 'absolute', left: -30, width: 60, top: 11 }}><T style={s.name} numberOfLines={1}>{people.get(p.id).name}</T></View> : null}
                   {own(p) && energy(p) !== null ? (
@@ -199,6 +201,7 @@ export default function MatchPitch({ frame, mine, onPick, live, ordered, ms = 10
           </StadiumBowl>
         </View>
         {picture && view ? <Picture key={picture.seq} e={picture} state={state} logos={logos} width={view.width} height={view.height} color={side} /> : null}
+        {note && !picture && !quiet ? <View pointerEvents="none" style={{ position: 'absolute', top: 10, left: 0, right: 0, alignItems: 'center' }}><View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: 'rgba(9,9,14,0.92)', borderRadius: 8, borderWidth: 1, borderColor: YELLOW, paddingHorizontal: 9, paddingVertical: 4 }}><T style={{ fontSize: 11, fontWeight: '900', color: YELLOW }}>{note.title}</T><T style={{ fontSize: 11, fontWeight: '700' }}>{note.playerId ? `${people?.get(note.playerId)?.name ?? ''}: ` : ''}{note.text}</T></View></View> : null}
         {quiet && !picture ? <View pointerEvents="none" style={{ position: 'absolute', top: 10, left: 0, right: 0, alignItems: 'center' }}><View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: 'rgba(9,9,14,0.92)', borderRadius: 8, borderWidth: 1, borderColor: C.lime, paddingHorizontal: 9, paddingVertical: 4 }}><T style={{ fontSize: 11, fontWeight: '900', backgroundColor: C.white, color: C.black, paddingHorizontal: 4, borderRadius: 3, overflow: 'hidden' }}>VAR</T><T style={{ fontSize: 11, fontWeight: '700' }}>{quiet} checked. Play on.</T></View></View> : null}
         {children}
       </View>

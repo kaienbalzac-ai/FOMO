@@ -29,6 +29,8 @@ const buyMatches = (pool, userId, now) => transaction(pool, async (db) => {
 
 // Called when a match is prepared: uses up one match if there is something to follow
 async function ordersFor(db, clubId) {
+  const [club] = (await db.query('SELECT user_id FROM clubs WHERE id=$1', [clubId])).rows;
+  if (!club?.user_id) return RULES.bots; // a bot's manager changes things during the match too
   const [c] = (await db.query('SELECT assistant_text AS text FROM clubs WHERE id=$1 AND user_id IS NOT NULL AND assistant_on AND assistant_matches > 0', [clubId])).rows;
   const { rules } = c ? readOrders(c.text, await squadOf(db, clubId)) : { rules: [] };
   if (rules.length) await db.query('UPDATE clubs SET assistant_matches=assistant_matches-1 WHERE id=$1', [clubId]);

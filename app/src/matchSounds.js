@@ -5,6 +5,7 @@ const EVENTS = {
   HALF_TIME: ['whistle2'], ET_BREAK: ['whistle2'], FULL_TIME: ['whistle3'],
   FOUL: ['foul'], OFFSIDE: ['foul'], PENALTY_AWARDED: ['penalty', 'gasp'], SHOT: ['shot'], SAVE: ['gasp'], MISS: ['groan'],
   WALL_BLOCK: ['gasp'], GOAL: ['net', 'goal'], COIN_TOSS: ['coin'], GOAL_DISALLOWED: ['whistle', 'groan'], RED_CARD: ['gasp'],
+  BLOCK: ['gasp'], REBOUND: ['gasp'], CLAIM: ['shot'], INJURY: ['foul'], ADVANTAGE_OVER: ['foul'],
   SHOOTOUT_GOAL: ['goal'], SHOOTOUT_MISS: ['groan'],
 };
 const FRESH_TICKS = 60; // after joining late or reconnecting, old events stay silent

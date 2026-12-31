@@ -8,7 +8,8 @@ const { createMatch } = require('./match');
 const HZ = config.match.tickHz, ASK_EVERY = HZ, AGAIN = 60 * HZ;
 
 const holds = (w, s) => (w.behind === undefined || s.lead <= -w.behind) && (w.ahead === undefined || s.lead >= w.ahead) && (!w.level || s.lead === 0)
-  && (w.minute === undefined || s.minute >= w.minute) && (!w.ourRed || s.ourReds > 0) && (!w.theirRed || s.theirReds > 0) && (!w.theirShape || s.theirShape === w.theirShape);
+  && (w.minute === undefined || s.minute >= w.minute) && (!w.ourRed || s.ourReds > 0) && (!w.theirRed || s.theirReds > 0) && (!w.theirShape || s.theirShape === w.theirShape)
+  && (!w.losingBall || s.ball < 40) && (!w.overrun || !!s.overrun);
 
 // The man with the least energy goes off for the substitute who fits his place best
 function tiredSwap(s) {
@@ -55,6 +56,9 @@ function createAssistant(rules, side) {
           if (!now || tick - m.at < AGAIN / 3) continue;
           const swap = swapped.size ? null : tiredSwap(s);
           if (swap) { commands.push({ ...swap, by: 'AI' }); swapped.add(swap.in); m.at = tick; }
+        } else if (action.type === 'GUARD_FLANK') { // the full-back on the side they keep coming down stays at home
+          const back = started && s.pitch.find((p) => p.place === 'FB' && p.wing === s.overrun && !p.jobs.includes('HOLD_POSITION'));
+          if (back) commands.push({ type: 'JOB', player: back.id, value: 'HOLD_POSITION', by: 'AI' });
         } else if (started && !(action.type === 'STRATEGY' && s.strategy === action.value) && !(action.type === 'FORMATION' && s.shape === action.value)) commands.push({ ...action, by: 'AI' });
       }
     });

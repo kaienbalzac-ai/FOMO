@@ -57,7 +57,7 @@ export function playerOfTheMatch(hub, lineups) {
   return SIDES.flatMap((side) => ratingsList(hub, lineups, side)).sort((a, b) => b.rating - a.rating || b.goals - a.goals)[0] ?? null;
 }
 
-const SHOWN = { GOAL: '⚽', RED_CARD: '🟥', YELLOW_CARD: '🟨', SUBSTITUTION: '⇄' };
+const SHOWN = { GOAL: '⚽', RED_CARD: '🟥', YELLOW_CARD: '🟨', SUBSTITUTION: '⇄', INJURY: '✚' };
 // Goals carry their assist; a goal ruled out by VAR is left out
 export function storyLines(hub, lineups) {
   const names = new Map(SIDES.flatMap((side) => lineups?.[side] ?? []).map((p) => [p.id, p.name]));

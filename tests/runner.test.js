@@ -2,7 +2,7 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const { createSeason, scheduleLeagues, drawCupRound, cupDay } = require('../server/src/schedule');
-const { runDue, replayFixture, leagueTable, prepareFixture } = require('../server/src/runner');
+const { runDue, replayFixture, leagueTable, prepareFixture, recordInjuries } = require('../server/src/runner');
 const { transaction } = require('../server/src/db');
 const { seedClub } = require('../server/src/squad');
 const { pickLineup } = require('../engine/lineup');
@@ -39,6 +39,25 @@ test('schedule: 14 clubs, 26 matchdays, every ordered pair once; reruns are refu
   assert.strictEqual(await count("fixtures WHERE league_id=$1 AND (home_club_id=$2 OR away_club_id=$2)", [leagueId, clubId]), 26);
   await assert.rejects(scheduleLeagues(pool, seasonId, 'OCEANIA'));
   assert.strictEqual(await drawCupRound(pool, seasonId, 'OCEANIA'), 0); // round not finished
+});
+
+test('a hurt player misses the next matches, his manager is told once, and bots bring their own plan', async () => {
+  const [f] = await q(`SELECT * FROM fixtures WHERE home_club_id=$1 AND competition='LEAGUE' ORDER BY kickoff_utc LIMIT 1`, [clubId]);
+  const db = await pool.connect();
+  try {
+    await db.query('BEGIN');
+    await db.query('SAVEPOINT before');
+    const setup = await prepareFixture(db, f, f.kickoff_utc);
+    await db.query('ROLLBACK TO before'); // as if not started
+    assert.deepStrictEqual(setup.home.orders, config.assistant.bots); // nobody owns Runner FC
+    const id = setup.home.starters[3].id, result = { events: [{ type: 'INJURY', side: 'home', playerId: id }] };
+    await recordInjuries(db, f, { home: clubId, away: f.away_club_id }, result);
+    const [p] = (await db.query('SELECT injured_until_utc AS until FROM players WHERE id=$1', [id])).rows;
+    const hours = (p.until - f.kickoff_utc) / 3600000;
+    assert.ok([36, 60, 84].includes(hours), String(hours));
+    const tomorrow = await prepareFixture(db, { ...f, kickoff_utc: new Date(f.kickoff_utc.getTime() + 86400000) }, f.kickoff_utc);
+    assert.ok(![...tomorrow.home.starters, ...tomorrow.home.bench].some((x) => x.id === id));
+  } finally { await db.query('ROLLBACK'); db.release(); }
 });
 
 test('runner snapshots dual-phase shapes, player roles, staff ratings and instructions', async () => {
@@ -135,7 +154,7 @@ test('runner snapshots dual-phase shapes, player roles, staff ratings and instru
   assert.deepStrictEqual(setup.tactics.captainPriority, captainPriority);
   assert.strictEqual(setup.starters.find((player) => player.id === winger.id).oop.position, oopWinger.slotPosition);
   assert.ok(['LEFT', 'RIGHT'].includes(setup.starters.find((player) => player.id === winger.id).preferredFoot));
-  assert.strictEqual(config.match.engineVersion, '0.18.0');
+  assert.strictEqual(config.match.engineVersion, '0.19.0');
 });
 
 test('nothing runs before kickoff', async () => {

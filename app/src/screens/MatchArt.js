@@ -82,7 +82,7 @@ export function RefArm({ children, open }) {
   );
 }
 
-const WHY = { LAST_MAN: 'The last man in front of goal', SERIOUS: 'Dangerous tackle', SECOND_YELLOW: 'Second yellow card', TACTICAL: 'Stopped a fast attack', REPEATED: 'One foul too many', RECKLESS: 'Wild tackle' };
+const WHY = { LAST_MAN: 'The last man in front of goal', SERIOUS: 'Dangerous tackle', SECOND_YELLOW: 'Second yellow card', TACTICAL: 'Stopped a fast attack', REPEATED: 'One foul too many', RECKLESS: 'Wild tackle', TIME_WASTING: 'Wasting time' };
 
 // A band across the pitch with the player and his club, and the card held high
 function CardPicture({ e, state, logos, width, height, color }) {
@@ -191,7 +191,33 @@ function BoardPicture({ e, state, width, height }) {
   );
 }
 
-const PICTURES = { GOAL: GoalPicture, YELLOW_CARD: CardPicture, RED_CARD: CardPicture, PENALTY_AWARDED: PenaltyPicture, OFFSIDE: FlagPicture, SUBSTITUTION: BoardPicture };
+// Minutes the referee adds, held up on the board
+function TimePicture({ e, width, height }) {
+  const run = useRun(2200, e.seq);
+  return (
+    <Animated.View style={{ position: 'absolute', left: (width - 150) / 2, top: height * 0.26, width: 150, alignItems: 'center', transform: [{ translateY: move(run, [0, 0.14, 0.2, 0.86, 1], [height, -8, 0, 0, height]) }] }}>
+      <View style={{ width: 150, borderRadius: 12, borderWidth: 4, borderColor: '#3F3F46', backgroundColor: INK, padding: 6, alignItems: 'center' }}>
+        <T style={{ fontSize: 48, lineHeight: 54, fontWeight: '900', color: C.lime, textShadowColor: C.lime, textShadowRadius: 12, textShadowOffset: { width: 0, height: 0 } }}>+{e.detail.minutes}</T>
+        <T style={{ fontSize: 11, fontWeight: '800', color: C.muted }}>ADDED TIME</T>
+      </View>
+      <View style={{ width: 12, height: 70, backgroundColor: '#3F3F46' }} />
+    </Animated.View>
+  );
+}
+
+function HurtPicture({ e, state, width, height }) {
+  const run = useRun(3000, e.seq), who = state.lineups[e.side].find((p) => p.id === e.playerId);
+  return (
+    <>
+      <Band run={run} width={width} top={height * 0.36} color={C.redSoft} title="INJURY" text={`${splitName(who?.name ?? '')[1]} cannot go on.`} />
+      <Animated.View style={{ position: 'absolute', right: 20, top: height * 0.36 - 4, transform: [{ scale: move(run, [0, 0.12, 0.2, 0.5, 0.86, 1], [0, 0, 1.15, 1, 1, 0]) }] }}>
+        <View style={{ width: 72, height: 72, borderRadius: 16, borderWidth: 4, borderColor: INK, backgroundColor: C.white }}><View style={at(26, 9, 12, 46, C.red, { borderRadius: 2 })} /><View style={at(9, 26, 46, 12, C.red, { borderRadius: 2 })} /></View>
+      </Animated.View>
+    </>
+  );
+}
+
+const PICTURES = { INJURY: HurtPicture, ADDED_TIME: TimePicture, GOAL: GoalPicture, YELLOW_CARD: CardPicture, RED_CARD: CardPicture, PENALTY_AWARDED: PenaltyPicture, OFFSIDE: FlagPicture, SUBSTITUTION: BoardPicture };
 export function Picture({ e, ...rest }) {
   const Shape = PICTURES[e.type];
   return <View pointerEvents="none" style={[StyleSheet.absoluteFill, { overflow: 'hidden' }]} accessibilityLiveRegion="assertive"><Shape e={e} {...rest} /></View>;

@@ -288,6 +288,15 @@ export default function Live({ fixtureId }) {
     return () => clearTimeout(timer);
   }, [state.notice, dispatch]);
 
+  // One of ours cannot go on: the list of substitutes opens by itself. If nobody is chosen, the best one comes on.
+  const injured = state.side ? state.events.findLast((e) => e.type === 'INJURY' && e.side === state.side) : null;
+  const needed = injured && state.frame && state.frame.tick - injured.tick < 300 && !state.events.some((e) => e.seq > injured.seq && ['SUBSTITUTION', 'OFF_HURT'].includes(e.type) && e.side === state.side) ? injured.playerId : null;
+  useEffect(() => {
+    if (!needed) return undefined;
+    setPicked(null); setOut(needed); setOpen('SUBS');
+    return () => { setOut(null); setOpen((now) => (now === 'SUBS' ? null : now)); }; // someone is on: back to the match
+  }, [needed]);
+
   if (!state.joined) {
     return (
       <Screen>

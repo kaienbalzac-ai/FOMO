@@ -52,7 +52,7 @@ export function teamSheet(state, side) {
     if (e.side !== side) continue;
     if (e.type === 'LINEUP_CHANGE') { on.delete(e.detail.out); on.add(e.playerId); }
     if (e.type === 'SUBSTITUTION') { on.delete(e.detail.out); used.add(e.detail.out); on.add(e.playerId); subs += 1; }
-    if (e.type === 'RED_CARD') { on.delete(e.playerId); used.add(e.playerId); }
+    if (e.type === 'RED_CARD' || e.type === 'OFF_HURT') { on.delete(e.playerId); used.add(e.playerId); }
   }
   return { pitch: all.filter((p) => on.has(p.id)), bench: all.filter((p) => !on.has(p.id) && !used.has(p.id)), subs };
 }
@@ -101,7 +101,7 @@ const LABELS = {
   GOAL: 'GOAL', GOAL_DISALLOWED: 'Goal disallowed', SAVE: 'Save', MISS: 'Shot wide', WALL_BLOCK: 'Blocked by the wall',
   CORNER_AWARDED: 'Corner', OFFSIDE: 'Offside',
   YELLOW_CARD: 'Yellow card', RED_CARD: 'Red card', FOUL: 'Foul', PENALTY_AWARDED: 'Penalty', PENALTY_OVERTURNED: 'Penalty overturned',
-  SHOOTOUT_GOAL: 'Penalty scored', SHOOTOUT_MISS: 'Penalty missed', SUBSTITUTION: 'Substitution',
+  SHOOTOUT_GOAL: 'Penalty scored', SHOOTOUT_MISS: 'Penalty missed', SUBSTITUTION: 'Substitution', BLOCK: 'Shot blocked', INJURY: 'Injury', REBOUND: 'Rebound',
 };
 export function latestLine(state) {
   const e = state.events.filter((x) => LABELS[x.type]).at(-1);

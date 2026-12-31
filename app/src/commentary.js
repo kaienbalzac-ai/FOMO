@@ -7,7 +7,7 @@ const words = (value) => value.replaceAll('_', ' ').toLowerCase();
 const SHOUT = { ENCOURAGE: 'Come on, keep going!', DEMAND_MORE: 'I want more from you!', PRAISE: 'Well played, lads!', CALM_DOWN: 'Calm down and keep your heads!' };
 const CHECK = { goal: 'the goal', penalty: 'the penalty', straightRed: 'a possible red card', secondYellow: 'the second yellow card', identity: 'who made the foul', retake: 'where the goalkeeper stood' };
 
-const BECAUSE = { LAST_MAN: ', the last man in front of goal', SERIOUS: ' for a dangerous tackle', SECOND_YELLOW: ' with a second yellow card', TACTICAL: ' for stopping a fast attack', REPEATED: ' for one foul too many', RECKLESS: ' for a wild tackle' };
+const BECAUSE = { LAST_MAN: ', the last man in front of goal', SERIOUS: ' for a dangerous tackle', SECOND_YELLOW: ' with a second yellow card', TACTICAL: ' for stopping a fast attack', REPEATED: ' for one foul too many', RECKLESS: ' for a wild tackle', TIME_WASTING: ' for wasting time' };
 
 const LINES = {
   FIRST_HALF: () => ['Kick-off! The match is under way.'],
@@ -20,12 +20,23 @@ const LINES = {
   FULL_TIME: (x) => [`Full time! ${x.scoreline}.`],
   GOAL: (x) => (x.kind === 'PENALTY' ? [`GOAL! ${x.who} scores the penalty for ${x.club}.`] : x.kind === 'FREE_KICK'
     ? [`GOAL! ${x.who} scores from the free kick! What a strike.`]
+    : x.heard.header ? [`GOAL! A great header by ${x.who} for ${x.club}!`] : x.heard.deflected ? [`GOAL! It hits a defender and goes in. ${x.who} will not mind!`]
     : [`GOAL! ${x.who} scores for ${x.club}!`, `GOAL! ${x.who} finds the net! ${x.club} celebrate.`, `GOAL! ${x.club} score, and it is ${x.who}!`]),
   ASSIST: (x) => [`${x.who} made that goal with a fine pass.`, `Great work from ${x.who} to set it up.`],
   GOAL_DISALLOWED: (x) => [`No goal! It is ruled out, and ${x.club} cannot believe it.`],
   SAVE: (x) => [`Good save by ${x.who}!`, `${x.who} keeps it out for ${x.club}.`, `${x.who} gets down well and stops the shot.`],
   MISS: (x) => [`${x.who} shoots, but it goes wide.`, `A chance for ${x.who}, and he misses the target.`, `${x.who} tries his luck. Off target.`],
   OFFSIDE: (x) => [`Offside! ${x.who} was ${x.metres < 1 ? 'just ' : ''}behind the last defender.`, `The flag is up. ${x.who} went too early.`, `${x.who} is caught offside.`],
+  THROW_IN: (x) => [`Out of play. Throw-in to ${x.club}.`],
+  BLOCK: (x) => [`${x.who} throws himself in front of the shot!`, `Blocked by ${x.who}!`],
+  REBOUND: () => ['The goalkeeper cannot hold it! The ball is loose in the box.'],
+  CLAIM: (x) => [x.heard.held ? `${x.who} comes out and takes the corner.` : `${x.who} punches the corner away.`],
+  ADVANTAGE: (x) => [`A foul on ${x.who}, but the referee lets ${x.club} play on.`],
+  ADVANTAGE_OVER: (x) => [`No gain for ${x.club}. The referee goes back to the free kick.`],
+  ADDED_TIME: (x) => [`${x.heard.minutes} ${x.heard.minutes === 1 ? 'minute' : 'minutes'} added.`],
+  KNOCK: (x) => [`${x.who} takes a knock. He plays on, but he is slower.`],
+  INJURY: (x) => [`${x.who} is hurt and cannot go on. ${x.club} must change him.`],
+  OFF_HURT: (x) => [`${x.who} goes off, and ${x.club} have nobody left to bring on.`],
   WALL_BLOCK: () => ['The free kick hits the wall.'],
   CORNER_AWARDED: (x) => [`Corner to ${x.club}.`, `${x.club} win a corner.`],
   FOUL: (x) => [`Foul by ${x.who}.`, `${x.who} brings his man down. Free kick.`, `The referee stops play for a foul by ${x.who}.`],

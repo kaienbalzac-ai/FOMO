@@ -5,7 +5,7 @@ const { createMatch } = require('./match');
 
 const RULES = config.highlights;
 const HZ = config.match.tickHz;
-const ENDS = new Set(['GOAL', 'SAVE', 'MISS', 'WALL_BLOCK']);
+const ENDS = new Set(['GOAL', 'SAVE', 'MISS', 'WALL_BLOCK', 'BLOCK']);
 // Players are put back in place at these moments, so a clip never starts before one
 const RESETS = new Set(['GOAL', 'FIRST_HALF', 'SECOND_HALF', 'ET_FIRST', 'ET_SECOND']);
 

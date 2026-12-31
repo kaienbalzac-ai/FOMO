@@ -9,6 +9,7 @@ const { drawCupRound } = require('./schedule');
 const { advanceUlc } = require('./ulc');
 const { runMatch } = require('../../engine/assistant');
 const { ordersFor } = require('./assistant');
+const { loadStanding, gateOf } = require('./reputation');
 const { cupRules, payCupMatch, advanceCup, cupIdOf } = require('./cups');
 const { payRewards, payFriendly } = require('./rewards');
 const {
@@ -211,7 +212,11 @@ async function prepareFixture(db, f, startedAt, lease = null) {
   const orders = {};
   for (const [side, clubId] of Object.entries(clubs)) orders[side] = await ordersFor(db, clubId);
   const seed = crypto.randomBytes(32).toString('hex');
+  // A big, full stadium lifts its own team a little. Cups on neutral ground and friendly matches have none of it.
+  const standing = f.competition === 'LEAGUE' || f.competition === 'LOC_CUP' ? await loadStanding(db, clubs.home) : null;
+  const homeEdge = standing ? Math.round((standing.input.levels.reduce((a, b) => a + b, 0) / standing.input.levels.length - 1) / 4 * gateOf(standing, f.id).fill * 100) / 100 : 0;
   const setup = {
+    ...(homeEdge > 0 && { homeEdge }),
     matchId: String(f.id), seed, competition: f.competition, knockout: isKnockout(f), weather: weatherOf(f.id), ...(cup?.theme === 'PENALTY' && { penaltiesOnly: true }), ...(cup?.formation && { fixedFormation: cup.formation }),
     home: { divisionTier: tiers.home, ...lineups.home, tactics: tactics.home, ...(orders.home.length && { orders: orders.home }) },
     away: { divisionTier: tiers.away, ...lineups.away, tactics: tactics.away, ...(orders.away.length && { orders: orders.away }) },
@@ -250,6 +255,19 @@ async function postResult(db, f, clubs, managers, setup, result, started) {
 }
 
 // Saves the result, standings, morale and rewards, all in the caller's transaction.
+// A player who could not go on misses his club's next one to three daily matches. Friendlies, daily cups and World Cups never cost a club a player.
+async function recordInjuries(db, f, clubs, result) {
+  const [least, most] = config.match.play.knock.missMatches;
+  for (const e of result.events.filter((x) => x.type === 'INJURY')) {
+    const days = least + crypto.createHash('sha256').update(`${f.id}:${e.playerId}`).digest()[0] % (most - least + 1);
+    const until = new Date(f.kickoff_utc.getTime() + (days * 24 + 12) * 3600000); // half a day more, so the match on the last day is missed too
+    const [player] = (await db.query(
+      `UPDATE players p SET injured_until_utc=GREATEST(COALESCE(p.injured_until_utc, $3::timestamptz), $3::timestamptz) FROM clubs c
+        WHERE p.id=$1 AND p.club_id=$2 AND c.id=p.club_id RETURNING p.name, p.injured_until_utc, c.user_id`, [e.playerId, clubs[e.side], until.toISOString()])).rows;
+    if (player) await post(db, player.user_id, 'INJURED', `injured:${f.id}:${e.playerId}`, { player: player.name, matches: days, untilUtc: player.injured_until_utc.toISOString() }, f.kickoff_utc);
+  }
+}
+
 async function finishFixture(db, f, setup, result) {
   await lockParties(db, f);
   const clubs = { home: f.home_club_id, away: f.away_club_id };
@@ -302,6 +320,7 @@ async function finishFixture(db, f, setup, result) {
   if (!friendly) {
     await saveMatchStats(db, f, clubs, result);
     await spendEnergy(db, clubs, result, date);
+    await recordInjuries(db, f, clubs, result);
     for (const [side, clubId] of Object.entries(clubs)) await learnFromMatch(db, clubId, setup[side].tactics?.choices);
   }
   const managers = (await db.query('SELECT id, name, user_id FROM clubs WHERE id IN ($1,$2)', [clubs.home, clubs.away])).rows;
@@ -405,4 +424,4 @@ async function leagueTable(db, leagueId) {
   return rows;
 }
 
-module.exports = { playNow, loadPartnerships, runDue, replayFixture, leagueTable, claimFixture, prepareFixture, finishFixture, FIXTURE_COLUMNS };
+module.exports = { recordInjuries, playNow, loadPartnerships, runDue, replayFixture, leagueTable, claimFixture, prepareFixture, finishFixture, FIXTURE_COLUMNS };

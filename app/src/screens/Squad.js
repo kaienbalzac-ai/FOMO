@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useApp, useLoad } from '../context';
-import { errorText, num } from '../format';
+import { errorText, num, when } from '../format';
 import { MidfieldRows, PlaceName } from './PitchPlaces';
 import { CELLS, FIT_COLOR, fitTag, movePlayer, nearestCell, placeOf, rankReplacements, shapeWarnings, toGrid } from '../lineupHelp';
 import { C } from '../theme';
@@ -25,7 +25,7 @@ const title = (s) => s.replace(/([a-z0-9])([A-Z])/g, '$1 $2')
   .replace(/\b[a-z]/g, (c) => c.toUpperCase())
   .replace(/\bGk\b/g, 'GK')
   .replace(/\bBuy In\b/g, 'Buy-in');
-const status = (p) => (p.injuredUntilUtc ? 'Injured' : p.suspendedMatches > 0 ? 'Suspended' : null);
+const status = (p) => (p.injuredUntilUtc ? `Injured until ${when(p.injuredUntilUtc)}` : p.suspendedMatches > 0 ? 'Suspended' : null);
 const countdown = (finish, now) => {
   const seconds = Math.max(0, Math.ceil((Date.parse(finish) - now) / 1000));
   const hours = Math.floor(seconds / 3600);
@@ -92,6 +92,7 @@ function List({ players, onSaved }) {
               <T numberOfLines={1} style={s.playerName}>{p.name}</T>
               {p.title ? <T numberOfLines={1} style={{ fontSize: 11, fontWeight: '700', color: '#FACC15' }}>★ {p.title}</T> : null}
               <Muted>{p.age} · {flag(p.countryCode)} · {positionName(p.position)}</Muted>
+              {status(p) ? <T style={{ fontSize: 11, fontWeight: '700', color: C.redSoft }}>{status(p)}</T> : null}
             </View>
             <View style={[s.statusBadge, p.squadStatus === 'FIRST_ELEVEN' && s.statusFirst]}>
               <T style={s.statusText}>{p.squadStatus === 'FIRST_ELEVEN' ? 'First Eleven' : p.squadStatus === 'RESERVE' ? 'Reserve' : 'Idle'}</T>
