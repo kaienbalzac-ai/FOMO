@@ -7,7 +7,7 @@ const words = (value) => value.replaceAll('_', ' ').toLowerCase();
 const SHOUT = { ENCOURAGE: 'Come on, keep going!', DEMAND_MORE: 'I want more from you!', PRAISE: 'Well played, lads!', CALM_DOWN: 'Calm down and keep your heads!' };
 const CHECK = { goal: 'the goal', penalty: 'the penalty', straightRed: 'a possible red card', secondYellow: 'the second yellow card', identity: 'who made the foul', retake: 'where the goalkeeper stood' };
 
-const BECAUSE = { LAST_MAN: ', the last man in front of goal', SERIOUS: ' for a dangerous tackle', SECOND_YELLOW: ' with a second yellow card', TACTICAL: ' for stopping a fast attack', REPEATED: ' for one foul too many', RECKLESS: ' for a wild tackle', TIME_WASTING: ' for wasting time' };
+const BECAUSE = { LAST_MAN: ', the last man in front of goal', SERIOUS: ' for a dangerous tackle', SECOND_YELLOW: ' with a second yellow card', TACTICAL: ' for stopping a fast attack', REPEATED: ' for one foul too many', RECKLESS: ' for a wild tackle', TIME_WASTING: ' for wasting time', GOAL_HAND: ' for stopping a goal with his hands', ELBOW: ' for an elbow in the face', SIMULATION: ' for diving', SCUFFLE: ' for pushing an opponent', SHIRT_OFF: ' for taking off his shirt' };
 
 const LINES = {
   FIRST_HALF: () => ['Kick-off! The match is under way.'],
@@ -38,6 +38,12 @@ const LINES = {
   KNOCK: (x) => [`${x.who} takes a knock. He plays on, but he is slower.`],
   INJURY: (x) => [`${x.who} is hurt and cannot go on. ${x.club} must change him.`],
   OFF_HURT: (x) => [`${x.who} goes off, and ${x.club} have nobody left to bring on.`],
+  HANDBALL: (x) => [x.heard.late ? `UNBELIEVABLE! ${x.who} stops the ball on the line with his hands! He gives up himself to save his team.` : `${x.who} stops it on the line with his hands!`],
+  SCUFFLE: () => ['Tempers! Players from both sides run in and push each other.', 'They are all around each other now, and the referee has to step in.'],
+  DIVE: (x) => [`${x.who} goes down in the box, but nobody touched him.`],
+  WOODWORK: (x) => [x.heard.bar ? `Off the bar! ${x.who} was so close.` : `Off the post! ${x.who} cannot believe it.`],
+  COUNTDOWN: (x) => [`${x.club} take too long, and the referee holds up five fingers.`],
+  COUNTDOWN_OVER: (x) => [`Five seconds are over. The ${x.kind === 'GOAL_KICK' ? 'corner' : 'throw-in'} goes to ${x.club}.`],
   WALL_BLOCK: () => ['The free kick hits the wall.'],
   CORNER_AWARDED: (x) => [`Corner to ${x.club}.`, `${x.club} win a corner.`],
   FOUL: (x) => [`Foul by ${x.who}.`, `${x.who} brings his man down. Free kick.`, `The referee stops play for a foul by ${x.who}.`],
@@ -46,7 +52,7 @@ const LINES = {
   VAR_CHECK: (x) => [`VAR is checking ${CHECK[x.kind] ?? 'the decision'}…`],
   VAR_DECISION: (x) => [`${x.heard.way === 'MONITOR' ? 'The referee has looked at the screen' : 'VAR tells the referee'}: ${(FOUND[x.heard.reason] ?? 'the decision stands').replace(/^./, (c) => c.toLowerCase())}. ${x.heard.overturned ? 'The decision changes.' : 'The decision stands.'}`],
   COIN_TOSS: (x) => [`${x.heard.face === 'HEADS' ? 'Heads' : 'Tails'}! ${x.club} win the toss and choose ${x.heard.choice === 'BALL' ? 'the ball' : 'their side of the pitch'}.`],
-  PENALTY_AWARDED: (x) => [`PENALTY to ${x.club}! ${x.who} was fouled in the box.`],
+  PENALTY_AWARDED: (x) => [`PENALTY to ${x.club}! ${x.heard.hand ? 'The ball was stopped by a hand.' : `${x.who} was fouled in the box.`}`],
   PENALTY_READY: (x) => [`${x.who} puts the ball on the spot.`],
   PENALTY_OVERTURNED: () => ['No penalty. VAR changes the decision.'],
   SUBSTITUTION: (x) => [`${x.club} make a change: ${x.who} on, ${x.other} off.`],
@@ -63,7 +69,7 @@ const LINES = {
   SHOUT: (x) => [`You shout: “${SHOUT[x.value]}” ${x.heard.up ? `${x.heard.up} ${x.heard.up === 1 ? 'player lifts' : 'players lift'} their game.` : 'It changes little.'}${x.heard.down ? ` ${x.heard.down} did not like it.` : ''}`],
   PLAYER_ORDER: (x) => [`You tell ${x.who} to ${ORDER[x.value]}.`],
 };
-const BIG = new Set(['GOAL', 'RED_CARD', 'PENALTY_AWARDED', 'FULL_TIME']);
+const BIG = new Set(['HANDBALL', 'GOAL', 'RED_CARD', 'PENALTY_AWARDED', 'FULL_TIME']);
 const YOURS = new Set(['PLAN_WAITING', 'TWEAK', 'SHOUT', 'MENTALITY', 'STRATEGY', 'PLAYER_ORDER', 'FORMATION', 'SWAP', 'MOVE', 'ASSISTANT']);
 
 // Newest first

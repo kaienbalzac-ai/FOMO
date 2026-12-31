@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Animated, Platform, Pressable, StyleSheet, View } from 'react-native';
 import { STARTER } from '../ground';
-import { moveOfficials, offsideNow } from '../officials';
+import { flagNow, moveOfficials, offsideNow } from '../officials';
 import { loadChoice, saveChoice } from '../storage';
 import { isStruggling } from '../matchReport';
 import { C } from '../theme';
@@ -74,11 +74,13 @@ function Lines({ mud = 0 }) {
 function Officials({ frame, area, ms, off, card, checking, acts, spot, away }) {
   const at = useRef(null);
   if (at.current?.tick !== frame.tick) at.current = moveOfficials(at.current, frame, { spot, away });
-  const flag = (up) => (up ? <><View style={{ position: 'absolute', left: 4, top: -24, width: 1.5, height: 16, backgroundColor: '#FFFFFF' }} /><View style={{ position: 'absolute', left: 5, top: -25, width: 11, height: 8, backgroundColor: '#F97316' }} /></>
+  const over = flagNow(frame);
+  // A ball over the line: the flag points the way the throw-in goes, to the corner or to the goal
+  const flag = (up, who) => (over?.who === who && !up ? <View style={{ position: 'absolute', left: over.way > 0 ? 4 : -16, top: -20, width: 13, height: 1.5, backgroundColor: '#FFFFFF' }}><View style={{ position: 'absolute', left: over.way > 0 ? 6 : -4, top: -7, width: 11, height: 8, backgroundColor: '#F97316' }} /></View> : up ? <><View style={{ position: 'absolute', left: 4, top: -24, width: 1.5, height: 16, backgroundColor: '#FFFFFF' }} /><View style={{ position: 'absolute', left: 5, top: -25, width: 11, height: 8, backgroundColor: '#F97316' }} /></>
     : <View style={{ position: 'absolute', left: 5, top: -11, width: 6, height: 5, backgroundColor: '#FACC15' }} />);
   return ['referee', 'near', 'far'].map((who) => (
     <Mover key={who} x={at.current[who].x} y={at.current[who].y} area={area} ms={ms}>
-      <Figure id={who} x={at.current[who].x} y={at.current[who].y} shirt="#38BDF8" shorts="#111118" small tick={frame.tick} pose={who === 'referee' ? (card ? 'CARD' : checking ? 'EAR' : acts?.pose) : null} whistle={who === 'referee' && !card && !!acts?.whistle} mood={who === 'referee' && card ? 'ANGRY' : null} card={who === 'referee' ? card : null} />{who === 'referee' ? null : flag(off && who === (off.side === 'home' ? 'far' : 'near'))}
+      <Figure id={who} x={at.current[who].x} y={at.current[who].y} shirt="#38BDF8" shorts="#111118" small tick={frame.tick} pose={who === 'referee' ? (card ? 'CARD' : checking ? 'EAR' : acts?.pose) : over?.who === who ? 'POINTING' : null} whistle={who === 'referee' && !card && !!acts?.whistle} mood={who === 'referee' && card ? 'ANGRY' : null} card={who === 'referee' ? card : null} />{who === 'referee' ? null : flag(off && who === (off.side === 'home' ? 'far' : 'near'), who)}
     </Mover>
   ));
 }
@@ -161,6 +163,14 @@ export default function MatchPitch({ frame, mine, onPick, live, ordered, ms = 10
     if (past.length > 7) past.shift();
   }
   const pace = past.length > 1 ? Math.hypot(past.at(-1).x - past.at(-2).x, past.at(-1).y - past.at(-2).y) / Math.max(1, past.at(-1).tick - past.at(-2).tick) * 20 : 0;
+  // A ball that suddenly runs was kicked: the man who stood over it swings his leg
+  const kick = useRef(null), was = past.at(-2), before = past.at(-3);
+  if (frame && was && before && pace > 8 && kick.current?.tick !== was.tick) {
+    const slow = Math.hypot(was.x - before.x, was.y - before.y) / Math.max(1, was.tick - before.tick) * 20;
+    const by = pace - slow > 7 ? frame.players.reduce((best, p) => { const far = Math.hypot(p.x - was.x, p.y - was.y); return far < 2.6 && (!best || far < best.far) ? { id: p.id, far } : best; }, null) : null;
+    if (by) kick.current = { id: by.id, tick: was.tick };
+  }
+  if (kick.current && frame && frame.tick - kick.current.tick < 8 && frame.tick >= kick.current.tick && [undefined, 'ARM_UP', 'WAIT', 'CALL', 'HOLD'].includes(stand.get(kick.current.id))) stand.set(kick.current.id, 'KICK');
   const side = (who) => (who === mine ? C.lime : C.violet);
   const kit = (p) => (people?.get(p.id)?.keeper ? { shirt: own(p) ? '#FB923C' : '#F472B6', text: C.black, shorts: '#111118' } : own(p) ? { shirt: C.lime, text: C.black, shorts: '#F4F4F5' } : { shirt: C.violet, text: C.white, shorts: '#1E1235' });
   const energy = (p) => (frame.phase === 'PRE_MATCH' ? null : live?.get(p.id)?.energy ?? null);
@@ -174,6 +184,7 @@ export default function MatchPitch({ frame, mine, onPick, live, ordered, ms = 10
             <View style={s.pitch} onLayout={(e) => setArea(e.nativeEvent.layout)} accessibilityLabel="2D pitch with both teams and the ball">
               <View style={[StyleSheet.absoluteFill, { overflow: 'hidden', borderWidth: 1, borderColor: LINE }]}><Lines mud={weather === 'RAIN' ? Math.min(1, (state?.minute ?? 0) / 90) : 0} /></View>
               {area ? <><Goal area={area} shake={right ? 0 : goals} color={side('home')} /><Goal right area={area} shake={right ? goals : 0} color={side('away')} /></> : null}
+              {area ? [[0, 0], [105, 0], [0, 68], [105, 68]].map(([x, y]) => <View key={`${x}-${y}`} pointerEvents="none" style={{ position: 'absolute', left: x / 105 * area.width - 0.75, top: y / 68 * area.height - 15, width: 1.5, height: 15, backgroundColor: C.white }}><View style={{ position: 'absolute', left: x ? -8 : 1.5, top: 0, width: 8, height: 6, backgroundColor: YELLOW }} /></View>) : null}
               {area && frame ? <Mover x={frame.ball.x} y={frame.ball.y} area={area} ms={ms}><View pointerEvents="none" style={{ position: 'absolute', left: -4 - high * 0.3, top: 0, width: 8 + high * 0.6, height: 4 + high * 0.3, borderRadius: 6, backgroundColor: `rgba(0,0,0,${0.6 - high * 0.05})` }} /></Mover> : null}
               {area && frame ? <Officials frame={frame} area={area} ms={ms} off={off} checking={checking} acts={refereeNow(frame, events)} spot={foulSpot} away={celebrating} card={picture?.type === 'YELLOW_CARD' ? YELLOW : picture?.type === 'RED_CARD' ? C.red : null} /> : null}
               {area && off ? <View pointerEvents="none" style={{ position: 'absolute', top: 0, bottom: 0, left: off.line / 105 * area.width - 1, width: 2, backgroundColor: '#F97316' }} /> : null}
@@ -206,8 +217,8 @@ export default function MatchPitch({ frame, mine, onPick, live, ordered, ms = 10
           </StadiumBowl>
         </View>
         {picture && view ? <Picture key={picture.seq} e={picture} state={state} logos={logos} width={view.width} height={view.height} color={side} /> : null}
-        {note && !picture && !quiet ? <View pointerEvents="none" style={{ position: 'absolute', top: 10, left: 0, right: 0, alignItems: 'center' }}><View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: 'rgba(9,9,14,0.92)', borderRadius: 8, borderWidth: 1, borderColor: YELLOW, paddingHorizontal: 9, paddingVertical: 4 }}><T style={{ fontSize: 11, fontWeight: '900', color: YELLOW }}>{note.title}</T><T style={{ fontSize: 11, fontWeight: '700' }}>{note.playerId ? `${people?.get(note.playerId)?.name ?? ''}: ` : ''}{note.text}</T></View></View> : null}
-        {quiet && !picture ? <View pointerEvents="none" style={{ position: 'absolute', top: 10, left: 0, right: 0, alignItems: 'center' }}><View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: 'rgba(9,9,14,0.92)', borderRadius: 8, borderWidth: 1, borderColor: C.lime, paddingHorizontal: 9, paddingVertical: 4 }}><T style={{ fontSize: 11, fontWeight: '900', backgroundColor: C.white, color: C.black, paddingHorizontal: 4, borderRadius: 3, overflow: 'hidden' }}>VAR</T><T style={{ fontSize: 11, fontWeight: '700' }}>{quiet} checked. Play on.</T></View></View> : null}
+        {note && !picture && !quiet ? <View pointerEvents="none" style={{ position: 'absolute', top: 10, left: 0, right: 0, alignItems: 'center' }}><View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: 'rgba(9,9,14,0.92)', borderRadius: 8, borderWidth: 1, borderColor: YELLOW, paddingHorizontal: 9, paddingVertical: 4 }}><T style={{ fontSize: 11, fontWeight: '900', color: YELLOW }}>{note.title}</T><T style={{ fontSize: 11, fontWeight: '700' }}>{note.takes ? `${people?.get(note.playerId)?.name ?? ''} takes it` : <>{note.playerId ? `${people?.get(note.playerId)?.name ?? ''}: ` : ''}{note.text}</>}</T></View></View> : null}
+        {quiet && !picture ? <View pointerEvents="none" style={{ position: 'absolute', top: 10, left: 0, right: 0, alignItems: 'center' }}><View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: 'rgba(9,9,14,0.92)', borderRadius: 8, borderWidth: 1, borderColor: C.lime, paddingHorizontal: 9, paddingVertical: 4 }}><T style={{ fontSize: 11, fontWeight: '900', backgroundColor: C.white, color: C.black, paddingHorizontal: 4, borderRadius: 3, overflow: 'hidden' }}>VAR</T><T style={{ fontSize: 11, fontWeight: '700' }}>{quiet} checked. It stands.</T></View></View> : null}
         {children}
       </View>
       <Pressable accessibilityRole="button" accessibilityLabel={camera.on ? 'Use the wide camera' : 'Let the camera follow the ball'} onPress={camera.toggle} style={{ alignSelf: 'flex-end', minHeight: 32, justifyContent: 'center' }}>

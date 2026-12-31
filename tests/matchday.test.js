@@ -237,7 +237,7 @@ test('quick match: finds a bot, starts at once, waits for READY, then presents t
   await live.pump();
   assert.equal(live.matches.get(f.fixtureId).engine.snapshot().tick, 40);
   await until('FRAME');
-  for (let i = 0; i < 42 && live.matches.size; i++) { clock = new Date(clock.getTime() + 10000); await live.pump(); await new Promise((r) => setTimeout(r, 15)); }
+  for (let i = 0; i < 75 && live.matches.size; i++) { clock = new Date(clock.getTime() + 10000); await live.pump(); await new Promise((r) => setTimeout(r, 15)); }
   await until('FULL_TIME');
   socket.close(); live.stop();
   const replayed = await call(a, 'GET', `/matches/${f.fixtureId}/replay`);

@@ -9,7 +9,7 @@ export const MANUAL = [
   { icon: '⚽', title: 'Match day', lines: [
     'League matches start by themselves at a fixed time every day. Your team plays even when you are away.',
     'Both teams walk out first, five seconds each, with their club songs. Use that time to check your plan.',
-    'A match lasts about six and a half minutes. The clock waits for fouls, cards, corners and goals.',
+    'A match lasts about eight minutes. When the ball is dead everyone takes his place first, as in a real match.',
     'Bots change their plan too. They attack when they are behind and protect a lead late on.',
     'QUICK MATCH finds a bot at once. Check your plan, tap NEXT and the match starts.',
     'Tap TEAM · FORMATION in a match to change your shape, swap two players or bring one on. At half time you do it in the dressing room.',
@@ -83,6 +83,19 @@ export const MANUAL = [
     'A man who slides in and misses lies on the grass for a second or two. Dribblers profit.',
     'Changing your formation unsettles the team for a few seconds.',
     'A bigger and fuller stadium helps your team a little at home, above all late in the match.',
+  ] },
+  { icon: '⚑', title: 'When the ball is dead', lines: [
+    'Play stops when the ball goes out or the referee blows. Everyone walks to his place, and then the kick is taken.',
+    'Penalty: only the taker and the goalkeeper are in the box. All the others wait outside it, 9.15 metres from the ball.',
+    'Free kick: the other side stays 9.15 metres away, and makes a wall when it is close to goal.',
+    'Goal kick: the other side leaves the box. With a free man near him the goalkeeper plays it short, and without one he goes long.',
+    'A side that wastes time gets five seconds. After that a throw-in goes to the other side, and a goal kick becomes a corner.',
+  ] },
+  { icon: '✶', title: 'Things that can always happen', lines: [
+    'A man on the line can stop a goal with his hands. He is sent off, and it is a penalty. It happens most in the last minutes.',
+    'An elbow in the face is a red card. A dive, pushing in a fight and taking off the shirt after a goal are yellow cards.',
+    'One goal down at the very end, your goalkeeper goes up for a corner. Behind him the goal is empty.',
+    'A shot can come back off the post or the bar, and the first man there may score.',
   ] },
   { icon: '✚', title: 'Fouls, injuries and added time', lines: [
     'If your team keeps the ball after a foul, the referee lets you play on. If nothing comes of it, he goes back to the free kick.',

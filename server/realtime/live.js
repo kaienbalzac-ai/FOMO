@@ -74,7 +74,7 @@ function createLive({ pool, lobbySeconds = config.live.lobbySeconds, introSecond
     {
       m.frame = {
         tick: snap.tick, ball: { x: round(snap.ball.x), y: round(snap.ball.y), z: round(snap.ball.z) },
-        players: snap.players.map((p) => ({ id: p.id, side: p.side, x: round(p.x), y: round(p.y) })), moment: reviewing ? m.frame?.moment ?? null : snap.moment,
+        players: snap.players.map((p) => ({ id: p.id, side: p.side, x: round(p.x), y: round(p.y) })), moment: reviewing ? m.frame?.moment ?? null : snap.moment, dead: snap.dead,
       };
     }
     // Held during a VAR check too: its goals and ratings would give the verdict away

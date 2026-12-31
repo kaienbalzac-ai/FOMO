@@ -42,8 +42,9 @@ function createView({ S, teams, events, takerOf, keeperOf, goalX }) {
   const people = new Map(); // player id -> { x, y, vx, vy }
   const ball = { x: S.ball.x, y: S.ball.y, z: 0, vx: 0, vy: 0, vz: 0 };
   const rooted = new Map(); // player id -> tick until which he stays where he fell
+  const leaving = new Map(); // sent off: player id -> { side, at, hand } until he has walked off the pitch
   let shown = [], wait = null, crowd = null; // who is on the pitch, where they stand during a check, and who runs to the referee
-  let seen = 0, pass = null, loose = null, party = null, touch = 0, shot = null, dead = null, taker = null;
+  let scuffle = null, seen = 0, pass = null, loose = null, party = null, touch = 0, shot = null, dead = null, taker = null;
 
   function readEvents() {
     for (; seen < events.length; seen++) {
@@ -57,12 +58,27 @@ function createView({ S, teams, events, takerOf, keeperOf, goalX }) {
         rooted.set(e.detail.victimId, S.tick + (e.detail.down ?? GROUND));
         rooted.set(e.playerId, S.tick + SLIDE);
       }
+      if (e.type === 'HANDBALL') leaving.set(e.playerId, { side: e.side, at: S.tick, hand: { x: e.detail.x, y: e.detail.y } });
+      if (e.type === 'RED_CARD' && !leaving.has(e.playerId)) leaving.set(e.playerId, { side: e.side, at: S.tick });
+      // Both sides run together and push. It goes on until the referee has them apart.
+      if (e.type === 'SCUFFLE') scuffle = { until: S.tick + 96, ids: [...e.detail.groups.home, ...e.detail.groups.away], home: new Set(e.detail.groups.home), x: e.detail.x, y: e.detail.y };
       if (e.type === 'INJURY') rooted.set(e.playerId, S.tick + 90);
       // The two nearest team-mates go to the referee and complain
-      if (/_CARD$|^PENALTY_AWARDED$/.test(e.type) && S.dead) {
+      // After a plain foul it is one man, and not every time. A card or a penalty brings more of them.
+      const plain = e.type === 'FOUL' || e.type === 'OFFSIDE';
+      if ((/_CARD$|^PENALTY_AWARDED$/.test(e.type) || (plain && e.seq % 2 === 0)) && S.dead && !(plain && crowd && S.tick < crowd.until)) {
         const side = e.type === 'PENALTY_AWARDED' ? (e.side === 'home' ? 'away' : 'home') : e.side, { spot } = S.dead;
         const far = (p) => { const v = people.get(p.id); return v ? Math.hypot(v.x - spot.x, v.y - spot.y) : 99; };
-        crowd = { until: S.tick + 58, ids: teams[side].pitch.filter((p) => p.position !== 'GK' && p.id !== e.playerId).sort((a, b) => far(a) - far(b)).slice(0, 2).map((p) => p.id), x: ball.x, y: ball.y };
+        crowd = { until: S.tick + (e.type === 'PENALTY_AWARDED' ? 84 : plain ? 50 : 72), ids: teams[side].pitch.filter((p) => p.position !== 'GK' && p.id !== e.playerId).sort((a, b) => far(a) - far(b)).slice(0, e.type === 'PENALTY_AWARDED' ? 4 : plain ? 1 : 3).map((p) => p.id), x: ball.x, y: ball.y };
+      }
+      // Over a line: it rolls on until it stops at the boards
+      if (['THROW_IN', 'GOAL_KICK', 'CORNER_AWARDED'].includes(e.type) && !loose && S.dead) {
+        const toGoal = e.type !== 'THROW_IN', edge = toGoal ? (S.dead.spot.x < 52.5 ? 0 : 105) : (S.dead.spot.y < 34 ? 0 : 68);
+        const out = edge ? 1 : -1, inside = Math.max(0, (edge - (toGoal ? ball.x : ball.y)) * out);
+        const pace = inside * 1.6 + 3.2;
+        if (toGoal) { ball.vx = out * Math.max(pace, ball.vx * out); ball.vy *= 0.5; } else { ball.vy = out * Math.max(pace, ball.vy * out); ball.vx *= 0.5; }
+        ball.vx = clamp(ball.vx, -22, 22); ball.vy = clamp(ball.vy, -22, 22);
+        loose = { kind: 'OUT', side: e.side };
       }
       if (e.type === 'MISS' || e.type === 'SHOOTOUT_MISS') loose ??= { kind: 'OUT', side: e.side };
       if (e.type === 'SAVE') loose = { kind: 'HELD', side: e.side };
@@ -99,7 +115,11 @@ function createView({ S, teams, events, takerOf, keeperOf, goalX }) {
         people.set(p.id, v);
       }
       let x = p.x, y = p.y, top = null;
-      if (S.tick < Math.max(rooted.get(p.id) ?? 0, p.downUntil ?? 0)) { x = v.x + v.vx * 0.12; y = v.y + v.vy * 0.12; top = 3; } // he slides to a stop and lies there
+      if (scuffle && S.tick < scuffle.until && scuffle.ids.includes(p.id)) { // chest to chest, back and forth
+        const mine = scuffle.home.has(p.id), i = scuffle.ids.indexOf(p.id) % 4, rock = Math.sin(S.tick * 0.16 + i) * 0.5;
+        x = scuffle.x + 2.5 + (mine ? -0.9 : 0.9) + rock; y = scuffle.y - 2.4 + i * 1.5; top = 7.5;
+      }
+      else if (S.tick < Math.max(rooted.get(p.id) ?? 0, p.downUntil ?? 0)) { x = v.x + v.vx * 0.12; y = v.y + v.vy * 0.12; top = 3; } // he slides to a stop and lies there
       else if (party?.late && S.tick < party.until && p.side === party.side) {
         // The last minute: the scorer runs to the crowd, and every one of them, the goalkeeper too, runs to him
         const gx = goalX(party.side), back = gx === 105 ? -1 : 1, i = teams[side].pitch.indexOf(p), edge = party.y < 34 ? 2.5 : 65.5;
@@ -112,8 +132,15 @@ function createView({ S, teams, events, takerOf, keeperOf, goalX }) {
         const gx = goalX(party.side), back = gx === 105 ? -1 : 1, i = teams[side].pitch.indexOf(p);
         if (p.id === party.id) { x = gx + back * 5; y = party.y; }
         else if (Math.abs(v.x - gx) < 60) { x = gx + back * (8 + (i % 4) * 2.2); y = party.y + (party.y < 34 ? 1 : -1) * ((i % 3) * 2.4); }
-      } else if (crowd && S.tick < crowd.until && crowd.ids.includes(p.id)) { x = crowd.x + (crowd.ids[0] === p.id ? 3 : -3); y = crowd.y + (crowd.y > 34 ? -4.5 : 4.5); }
-      else if (S.dead && p === taker) { x = S.dead.spot.x; y = S.dead.spot.y; }
+      } else if (crowd && S.tick < crowd.until && crowd.ids.includes(p.id)) { // around the referee, who stands about three metres from the ball
+        const i = crowd.ids.indexOf(p.id), turn = i * 1.6 + 0.6;
+        x = crowd.x + (crowd.x > 52.5 ? -3 : 3) + Math.cos(turn) * 2.6; y = crowd.y + (crowd.y > 34 ? -3 : 3) + Math.sin(turn) * 2.2; top = 6;
+      }
+      else if (S.dead && p === taker && S.dead.kind === 'KICK_OFF') { x = S.dead.spot.x; y = S.dead.spot.y; }
+      else if (S.dead?.kind === 'CORNER' && S.pause < 40 && Math.abs(p.x - S.dead.spot.x) < 18 && p !== taker) { // pushing and pulling in the box while they wait
+        const i = teams[side].pitch.indexOf(p) + (side === 'home' ? 0 : 5);
+        x += Math.sin(S.tick * 0.22 + i * 1.7) * 0.55; y += Math.cos(S.tick * 0.17 + i * 2.3) * 0.7;
+      }
       else if (S.shot && p === S.shot.keeper) { // off his line and across the goal with the ball
         const gx = goalX(S.shot.side);
         x = gx + (gx === 105 ? -0.8 : 0.8);
@@ -122,9 +149,24 @@ function createView({ S, teams, events, takerOf, keeperOf, goalX }) {
       const far = Math.hypot(x - v.x, y - v.y);
       // Quick men reach a higher speed and turn more sharply; tired legs lose a little of both. Slower ones take a wider arc.
       const legs = clamp(((p.attrs?.pace ?? p.ovr ?? 60) - 30) / 65, 0, 1) - (p.fatigue ?? 0) * 0.35, grip = 40 + legs * 34;
-      // Nobody sprints while the match is stopped, unless he still has a long way to go
-      const walk = S.pause > 12 && far < 14 ? 4.6 : null;
-      follow(v, x, y, grip, 2 * Math.sqrt(grip), top ?? walk ?? (far > 12 ? 15 : 9.4 + legs * 2.6));
+      follow(v, x, y, grip, 2 * Math.sqrt(grip), top ?? (far > 12 ? 15 : 9.4 + legs * 2.6));
+    }
+  }
+
+  // A man who is sent off cannot believe it, and then walks off the shortest way
+  function walkOff() {
+    for (const [id, l] of leaving) {
+      const v = people.get(id), since = S.tick - l.at;
+      if (!v || since > 400) { leaving.delete(id); continue; }
+      if (l.hand && since < 24) follow(v, l.hand.x, l.hand.y, 260, 24, 15);
+      else if (since < 50) follow(v, v.x, v.y, 30, 10, 2);
+      else {
+        const ways = [[v.x, -3], [v.x, 71], ...(v.x < 20 ? [[-4, v.y < 34 ? 24 : 44]] : v.x > 85 ? [[109, v.y < 34 ? 24 : 44]] : [])].sort((a, b) => Math.hypot(a[0] - v.x, a[1] - v.y) - Math.hypot(b[0] - v.x, b[1] - v.y));
+        l.to ??= ways[0];
+        follow(v, l.to[0], l.to[1], 12, 7, 4.2);
+        if (v.y < -1.5 || v.y > 69.5 || v.x < -2.5 || v.x > 107.5) { leaving.delete(id); continue; }
+      }
+      shown.push({ id, side: l.side, keeper: false, leaving: true });
     }
   }
 
@@ -150,7 +192,7 @@ function createView({ S, teams, events, takerOf, keeperOf, goalX }) {
       ball.vz = 0; ball.z += (0.9 - ball.z) * 0.2;
       return;
     }
-    const gx = goalX(loose.side), out = gx === 105 ? 1 : -1;
+    const gx = loose.kind === 'NET' ? goalX(loose.side) : ball.x < 52.5 ? 0 : 105, out = gx === 105 ? 1 : -1;
     ball.x += ball.vx * DT; ball.y += ball.vy * DT;
     fall(ball);
     const drag = ball.z > 0 ? 0.985 : 0.95; // the grass slows a rolling ball
@@ -177,15 +219,22 @@ function createView({ S, teams, events, takerOf, keeperOf, goalX }) {
     }
     shot = null;
     if (S.dead) {
-      if (dead?.of !== S.dead) dead = { of: S.dead, from: null };
-      const left = S.dead.at - S.tick + S.pause, place = 16;
+      if (dead?.of !== S.dead) dead = { of: S.dead, from: null, carry: false };
+      const left = S.dead.at - S.tick + S.pause, kind = S.dead.kind;
+      // How long before the kick the ball is back: somebody has to fetch it first
+      const back = { THROW_IN: 40, GOAL_KICK: 62, CORNER: 84 }[kind] ?? 16, place = back;
       if (loose && left > place) return run();
       // Thrown back and put on the spot in time for the restart
       const { spot } = S.dead;
-      if (loose || dead.from) {
-        dead.from ??= { x: ball.x, y: ball.y, left: Math.max(1, Math.min(left, place) - 3) };
+      // A throw-in: he picks it up and holds it behind his head
+      if (kind === 'THROW_IN' && taker && left < 26) {
+        const v = people.get(taker.id);
+        if (v && Math.hypot(v.x - spot.x, v.y - spot.y) < 3) { loose = null; dead.from = null; follow(ball, v.x, v.y, 120, 20, 26); ball.vz = 0; ball.z += (2.1 - ball.z) * 0.25; return undefined; }
+      }
+      if (loose || (dead.from && S.tick - dead.from.at <= dead.from.ticks)) {
+        dead.from ??= { x: ball.x, y: ball.y, at: S.tick, ticks: Math.max(1, Math.min(left - 3, 16)) };
         loose = null;
-        const f = clamp(1 - (left - 3) / dead.from.left, 0, 1), s = f * f * (3 - 2 * f);
+        const f = clamp((S.tick - dead.from.at) / dead.from.ticks, 0, 1), s = f * f * (3 - 2 * f);
         const z = Math.min(5, Math.hypot(spot.x - dead.from.x, spot.y - dead.from.y) * 0.12) * 4 * f * (1 - f);
         Object.assign(ball, { x: dead.from.x + (spot.x - dead.from.x) * s, y: dead.from.y + (spot.y - dead.from.y) * s, z, vx: 0, vy: 0, vz: 0 });
         return undefined;
@@ -197,7 +246,7 @@ function createView({ S, teams, events, takerOf, keeperOf, goalX }) {
     dead = null; loose = null;
     if (S.pass) {
       if (pass?.of !== S.pass) pass = { of: S.pass, x: ball.x, y: ball.y };
-      const to = people.get(S.pass.to.id) ?? S.pass.to, f = 1 - S.pass.left / S.pass.ticks;
+      const to = S.pass.drop ?? people.get(S.pass.to.id) ?? S.pass.to, f = 1 - S.pass.left / S.pass.ticks;
       const { s, z } = passAt(f, Math.hypot(to.x - pass.x, to.y - pass.y));
       const x = pass.x + (to.x - pass.x) * s, y = pass.y + (to.y - pass.y) * s;
       ball.vx = clamp((x - ball.x) / DT, -26, 26); ball.vy = clamp((y - ball.y) / DT, -26, 26); ball.vz = 0;
@@ -222,6 +271,7 @@ function createView({ S, teams, events, takerOf, keeperOf, goalX }) {
       readEvents();
       if (S.dead !== dead?.of) taker = S.dead ? takerOf(S.dead) : null;
       movePlayers();
+      walkOff();
       moveBall();
     },
     ball: () => ({ x: ball.x, y: ball.y, z: ball.z }),

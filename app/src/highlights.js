@@ -14,5 +14,5 @@ export const decided = (clip, index) => index >= (clip.decidedAt ?? clip.frames.
 export function caption(clip, name, club) {
   const who = name(clip.playerId);
   if (clip.result === 'GOAL') return { title: `GOAL! ${who}`, detail: clip.assistId ? `Assist: ${name(clip.assistId)}` : club };
-  return { title: `${who} ${{ SAVED: 'is stopped by the goalkeeper', BLOCKED: 'hits the wall' }[clip.result] ?? 'misses'}`, detail: club };
+  return { title: `${who} ${{ SAVED: 'is stopped by the goalkeeper', BLOCKED: 'is blocked', POST: 'hits the frame of the goal' }[clip.result] ?? 'misses'}`, detail: club };
 }

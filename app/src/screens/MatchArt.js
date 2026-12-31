@@ -82,12 +82,12 @@ export function RefArm({ children, open }) {
   );
 }
 
-const WHY = { LAST_MAN: 'The last man in front of goal', SERIOUS: 'Dangerous tackle', SECOND_YELLOW: 'Second yellow card', TACTICAL: 'Stopped a fast attack', REPEATED: 'One foul too many', RECKLESS: 'Wild tackle', TIME_WASTING: 'Wasting time' };
+const WHY = { LAST_MAN: 'The last man in front of goal', SERIOUS: 'Dangerous tackle', SECOND_YELLOW: 'Second yellow card', TACTICAL: 'Stopped a fast attack', REPEATED: 'One foul too many', RECKLESS: 'Wild tackle', TIME_WASTING: 'Wasting time', GOAL_HAND: 'Stopped a goal with his hands', ELBOW: 'Elbow in the face', SIMULATION: 'He dived', SCUFFLE: 'Pushing an opponent', SHIRT_OFF: 'Took off his shirt' };
 
 // A band across the pitch with the player and his club, and the card held high
 function CardPicture({ e, state, logos, width, height, color }) {
   const red = e.type === 'RED_CARD', paint = red ? C.red : YELLOW, ms = red ? 3200 : 2700, run = useRun(ms, e.seq);
-  const who = state.lineups[e.side].find((p) => p.id === e.playerId), top = height * 0.3;
+  const who = state.lineups[e.side].find((p) => p.id === e.playerId), top = height * 0.9; // low, so the men in the middle stay in sight
   return (
     <>
       <Animated.View style={{ position: 'absolute', left: 0, top, width, height: 86, transform: [{ translateX: move(run, [0, 0.12, 0.88, 1], [-width, 0, 0, -width]) }] }}>
@@ -149,7 +149,7 @@ function PenaltyPicture({ e, state, width, height }) {
   const run = useRun(2200, e.seq), who = state.lineups[e.side].find((p) => p.id === e.playerId);
   return (
     <>
-      <Band run={run} width={width} top={height * 0.36} color={YELLOW} title="PENALTY" text={`${splitName(who?.name ?? '')[1]} was fouled. ${state.clubs[e.side]} take it.`} />
+      <Band run={run} width={width} top={height * 0.36} color={YELLOW} title="PENALTY" text={e.detail?.hand ? 'Stopped with the hands' : `${splitName(who?.name ?? '')[1]} was fouled`} />
       <Animated.View style={{ position: 'absolute', right: 26, top: height * 0.2, transform: [{ translateX: move(run, [0, 0.14, 0.86, 1], [200, 0, 0, 200]) }, { rotate: move(run, [0, 0.16, 0.24, 0.32, 1], ['0deg', '-72deg', '-54deg', '-62deg', '-62deg']) }] }}><RefArm open /></Animated.View>
     </>
   );

@@ -55,7 +55,7 @@ export function Momentum({ hub }) {
 }
 
 export function Shots({ hub }) {
-  const COLORS = { GOAL: '#FACC15', SAVED: C.white, BLOCKED: C.muted, MISS: C.muted };
+  const COLORS = { GOAL: '#FACC15', SAVED: C.white, BLOCKED: C.muted, POST: '#FB923C', MISS: C.muted };
   return (
     <Card>
       <T style={heading}>Shot map</T>

@@ -15,6 +15,13 @@ export function offsideNow(events, frame) {
   return e && frame && frame.tick >= e.tick && frame.tick - e.tick < 46 ? { side: e.side, playerId: e.playerId, line: e.detail.line, metres: e.detail.metres } : null;
 }
 
+// Which assistant shows a ball over the line, and where he points
+export function flagNow(frame) {
+  const d = frame?.dead;
+  if (!d || !['THROW_IN', 'CORNER', 'GOAL_KICK'].includes(d.kind) || frame.tick - d.from > 46) return null;
+  return { who: d.kind === 'THROW_IN' ? (d.y > 34 ? 'near' : 'far') : d.x < 52.5 ? 'near' : 'far', way: d.kind === 'THROW_IN' ? (d.side === 'home' ? 1 : -1) : d.x < 52.5 ? -1 : 1 };
+}
+
 const REST = { referee: { x: 52.5, y: 39 }, near: { x: 30, y: 69.4 }, far: { x: 75, y: -1.4 } };
 export function moveOfficials(before, frame, at = null) {
   if (!frame) return REST;

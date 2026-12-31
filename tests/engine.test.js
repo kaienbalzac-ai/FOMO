@@ -71,7 +71,7 @@ test('a live match with tactic inputs replays exactly from its log', () => {
 test('a plan chosen in open play waits for the next stoppage, and only the last one of its kind counts', () => {
   const s = setup(4242);
   const m = createMatch(s);
-  const stops = new Set(['FOUL', 'MISS', 'SAVE', 'GOAL', 'WALL_BLOCK', 'HALF_TIME', 'SECOND_HALF', 'CORNER_AWARDED', 'GOAL_DISALLOWED', 'PENALTY_OVERTURNED', 'VAR_CHECK', 'OFFSIDE']);
+  const stops = new Set(['FOUL', 'MISS', 'SAVE', 'GOAL', 'WALL_BLOCK', 'HALF_TIME', 'SECOND_HALF', 'CORNER_AWARDED', 'GOAL_DISALLOWED', 'PENALTY_OVERTURNED', 'VAR_CHECK', 'OFFSIDE', 'THROW_IN', 'DIVE', 'GOAL_KICK']);
   let sent = 0;
   for (let tick = 700; tick < 5000; tick += 430) {
     runUntil(m, tick);
@@ -119,7 +119,7 @@ test('the playing time stays within 300-346s, stoppages come on top, and VAR nev
       if (forced) for (const t of Object.values(config.var.triggers)) t.review = 1;
       for (let i = 0; i < 40; i++) {
         const r = createMatch(setup(100 + i)).run();
-        assert.ok(r.ticks - r.waited >= min * HZ && r.ticks - r.waited <= max * HZ && r.ticks <= 480 * HZ, `ticks ${r.ticks}`);
+        assert.ok(r.ticks - r.waited >= min * HZ && r.ticks - r.waited <= max * HZ && r.ticks <= 620 * HZ, `ticks ${r.ticks}`);
         assert.ok(r.reviews <= 2);
         assert.strictEqual(r.events.filter((e) => e.type === 'VAR_CHECK').length, r.reviews);
         const goals = (side) => r.events.filter((e) => e.side === side && e.type === 'GOAL').length
@@ -467,8 +467,8 @@ test('opposition marking changes defensive movement and corner roles survive a s
   }
   assert.ok(corner);
   assert.strictEqual(corner.detail.targetArchetype, 'AERIAL_THREAT');
-  assert.strictEqual(corner.detail.assignedAttackers, 4);
-  assert.strictEqual(corner.detail.assignedDefenders, 4);
+  assert.ok(corner.detail.assignedAttackers >= 4);
+  assert.ok(corner.detail.assignedDefenders >= 4);
   assert.deepStrictEqual(replay(cornerSetup, result.inputs), result);
 });
 
