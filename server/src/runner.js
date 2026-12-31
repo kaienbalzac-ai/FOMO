@@ -10,6 +10,10 @@ const { advanceUlc } = require('./ulc');
 const { runMatch } = require('../../engine/assistant');
 const { ordersFor } = require('./assistant');
 const { loadStanding, gateOf } = require('./reputation');
+const { settleMatch } = require('./ranked');
+const { clauseDue } = require('../../shared/contracts');
+const { creditClub } = require('./progression');
+const RANKED = config.ranked;
 const { cupRules, payCupMatch, advanceCup, cupIdOf } = require('./cups');
 const { payRewards, payFriendly } = require('./rewards');
 const {
@@ -29,7 +33,7 @@ const { keepFinal } = require('./watch');
 const { weatherOf } = require('../../shared/weather');
 
 // Cup, playoff and ULC knockout ties must produce a winner; ULC group matches may be drawn
-const OUTSIDE = new Set(['FRIENDLY', 'QUICK', 'WORLD_CUP']); // saved like any match, but they leave the season alone
+const OUTSIDE = new Set(['FRIENDLY', 'QUICK', 'WORLD_CUP', 'RANKED']); // saved like any match, but they leave the season alone
 const isKnockout = (f) => f.competition === 'QUICK' || (f.competition === 'WORLD_CUP' && f.cup_stage !== 'GROUP') || f.competition === 'LOC_CUP' || f.competition === 'PLAYOFF' || (f.competition === 'ULC' && f.stage !== 'GROUP');
 
 const FIXTURE_COLUMNS = `f.id, f.season_id, f.competition, f.league_id, f.matchday, f.home_club_id, f.away_club_id,
@@ -49,7 +53,7 @@ async function claimFixture(db, now, skip) {
        FROM fixtures f
       WHERE f.status='SCHEDULED' AND f.kickoff_utc <= $1 ${notSkipped('f')}
         AND NOT EXISTS (SELECT 1 FROM fixtures e WHERE e.status IN ('SCHEDULED','LIVE') AND e.kickoff_utc < f.kickoff_utc ${notSkipped('e')}
-              AND (e.competition <> 'FRIENDLY' OR f.competition = 'FRIENDLY')
+              AND (e.competition NOT IN ('FRIENDLY','RANKED') OR f.competition IN ('FRIENDLY','RANKED'))
               AND (e.home_club_id IN (f.home_club_id, f.away_club_id) OR e.away_club_id IN (f.home_club_id, f.away_club_id)))
       ORDER BY f.kickoff_utc, f.id LIMIT 1 FOR UPDATE OF f SKIP LOCKED`, params);
   return rows[0];
@@ -58,7 +62,7 @@ async function claimFixture(db, now, skip) {
 // Loads a squad and applies the daily pull toward neutral morale up to the match date.
 async function loadSquad(db, clubId, date, kickoffUtc, cup = null) {
   // A nation plays with the men it called up, wherever they earn their living
-  const nation = cup?.kind === 'WORLD';
+  const nation = cup?.kind === 'WORLD', ranked = cup?.kind === 'RANKED', fit = nation || ranked;
   const { rows } = await db.query(
     `SELECT p.id, p.name, p.position, p.age, p.ovr, p.attributes, p.energy, p.morale, p.morale_date::text AS morale_date,
             (p.suspended_matches > 0 OR COALESCE(p.injured_until_utc > $2, FALSE)) AS unavailable,
@@ -73,11 +77,12 @@ async function loadSquad(db, clubId, date, kickoffUtc, cup = null) {
   return rows.map((p) => {
     let morale = Number(p.morale);
     for (let d = p.morale_date ? daysBetween(p.morale_date, date) : 0; d > 0; d--) morale = dailyDrift(morale);
-    const less = weaker(p);
+    // Ranked is about tactics: nobody is better than the cap, and everyone is fit
+    const less = ranked ? Math.max(0, p.ovr - RANKED.abilityCap) : weaker(p);
     return {
       id: p.id, name: p.name, position: p.position, ovr: Math.max(1, p.ovr - less),
       attributes: less ? Object.fromEntries(Object.entries(p.attributes).map(([k, v]) => [k, Math.max(1, Number(v) - less)])) : p.attributes,
-      energy: nation ? 100 : Number(p.energy), morale: nation ? config.morale.neutral : morale, unavailable: nation ? false : p.unavailable,
+      energy: fit ? 100 : Number(p.energy), morale: fit ? config.morale.neutral : morale, unavailable: fit ? false : p.unavailable,
       preferredFoot: p.preferred_foot,
       traits: p.traits ?? [],
       ...(p.promised && { promised: true }),
@@ -128,7 +133,7 @@ async function prepareFixture(db, f, startedAt, lease = null) {
   const clubs = { home: f.home_club_id, away: f.away_club_id };
   const lineups = {}, tiers = {}, tactics = {};
   await recoverEnergy(db, date, Object.values(clubs));
-  const cup = f.cup_stage ? await cupRules(db, f.id) : null;
+  const cup = f.cup_stage ? await cupRules(db, f.id) : f.competition === 'RANKED' ? { kind: 'RANKED' } : null;
   for (const [side, clubId] of Object.entries(clubs)) {
     const squad = await loadSquad(db, clubId, date, f.kickoff_utc, cup);
     // A nation plays the way its coach's own club does
@@ -268,6 +273,23 @@ async function recordInjuries(db, f, clubs, result) {
   }
 }
 
+// Bonus clauses: goals, clean sheets, matches and cup wins are paid from the balance right after the match
+async function payClauses(db, f, clubs, result) {
+  const played = new Map((result.dataHub?.players ?? []).filter((p) => p.minutesPlayed > 0).map((p) => [p.playerId, p]));
+  for (const [side, clubId] of Object.entries(clubs)) {
+    const owed = (await db.query(
+      `SELECT p.id, p.clause_type AS type, p.clause_cr AS cr, c.user_id, c.club_balance_cash AS cash FROM players p JOIN clubs c ON c.id=p.club_id
+        WHERE p.club_id=$1 AND c.user_id IS NOT NULL AND p.clause_type IS NOT NULL AND NOT EXISTS (SELECT 1 FROM player_loans l WHERE l.player_id=p.id AND l.ended_at_utc IS NULL) ORDER BY p.id`, [clubId])).rows
+      .map((p) => { const m = played.get(p.id); return { ...p, due: m ? clauseDue({ type: p.type, cr: Number(p.cr) }, { goals: m.goals, minutes: m.minutesPlayed, conceded: result.score[side === 'home' ? 'away' : 'home'], cupWin: result.winner === side && f.competition !== 'LEAGUE' }) : 0 }; })
+      .filter((p) => p.due > 0);
+    const total = owed.reduce((sum, p) => sum + p.due, 0);
+    if (!total) continue;
+    if (Number(owed[0].cash) >= total) await creditClub(db, owed[0].user_id, -total, 'PLAYER_BONUS');
+    // No money for it: they remember
+    else await db.query('UPDATE players SET morale=GREATEST(0, morale-$2) WHERE id=ANY($1::uuid[])', [owed.map((p) => p.id), config.contracts.clauseUnpaidMorale]);
+  }
+}
+
 async function finishFixture(db, f, setup, result) {
   await lockParties(db, f);
   const clubs = { home: f.home_club_id, away: f.away_club_id };
@@ -321,6 +343,7 @@ async function finishFixture(db, f, setup, result) {
     await saveMatchStats(db, f, clubs, result);
     await spendEnergy(db, clubs, result, date);
     await recordInjuries(db, f, clubs, result);
+    await payClauses(db, f, clubs, result);
     for (const [side, clubId] of Object.entries(clubs)) await learnFromMatch(db, clubId, setup[side].tactics?.choices);
   }
   const managers = (await db.query('SELECT id, name, user_id FROM clubs WHERE id IN ($1,$2)', [clubs.home, clubs.away])).rows;
@@ -330,6 +353,12 @@ async function finishFixture(db, f, setup, result) {
   }
   await keepFinal(db, f);
   if (friendly) {
+    if (f.competition === 'RANKED') {
+      await settleMatch(db, f, result);
+      await postResult(db, f, clubs, managers, setup, result, started);
+      await db.query("UPDATE fixtures SET status='FINISHED' WHERE id=$1", [f.id]);
+      return;
+    }
     if (f.competition !== 'FRIENDLY') {
       await payCupMatch(db, f, result);
       await postResult(db, f, clubs, managers, setup, result, started);
@@ -424,4 +453,4 @@ async function leagueTable(db, leagueId) {
   return rows;
 }
 
-module.exports = { recordInjuries, playNow, loadPartnerships, runDue, replayFixture, leagueTable, claimFixture, prepareFixture, finishFixture, FIXTURE_COLUMNS };
+module.exports = { recordInjuries, payClauses, playNow, loadPartnerships, runDue, replayFixture, leagueTable, claimFixture, prepareFixture, finishFixture, FIXTURE_COLUMNS };

@@ -35,4 +35,17 @@ function recommendRenewal(player, years, discountPct = 0) {
     .sort((a, b) => a.totalCr - b.totalCr)[0];
 }
 
-module.exports = { RULES, BONUSES, wantedRaise, quoteRenewal, recommendRenewal };
+// A bonus clause: he takes less every day, and earns it back when he does his job
+const CLAUSES = RULES.clauses;
+const clausesFor = (position) => [['GK', 'CB', 'FB'].includes(position) ? 'CLEAN_SHEET' : 'GOAL', 'APPEARANCE', 'CUP'];
+const wageWithClause = (minimumCr, type) => (type ? Math.ceil(minimumCr * (100 - CLAUSES[type].cutPct) / 100) : minimumCr);
+const clauseCr = (minimumCr, type) => (type ? Math.max(1, Math.round(minimumCr * CLAUSES[type].times)) : 0);
+// What one match costs: `did` is what he did in it
+function clauseDue({ type, cr }, did) {
+  if (type === 'GOAL') return cr * did.goals;
+  if (type === 'CLEAN_SHEET') return did.minutes >= 60 && did.conceded === 0 ? cr : 0;
+  if (type === 'APPEARANCE') return did.minutes > 0 ? cr : 0;
+  return type === 'CUP' && did.minutes > 0 && did.cupWin ? cr : 0;
+}
+
+module.exports = { CLAUSES, clausesFor, wageWithClause, clauseCr, clauseDue, RULES, BONUSES, wantedRaise, quoteRenewal, recommendRenewal };

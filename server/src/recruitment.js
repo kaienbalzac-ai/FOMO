@@ -9,6 +9,7 @@ const { generatePlayerData, generateSquad } = require('../../shared/starter');
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const { years: CONTRACT_YEARS } = config.contracts;
+const { CLAUSES, clausesFor, wageWithClause, clauseCr } = require('../../shared/contracts');
 const asNumber = (value) => Number(value ?? 0);
 const badRequest = () => new HttpError(400, 'BAD_RECRUITMENT_REQUEST');
 
@@ -299,13 +300,16 @@ async function updateReport(pool, userId, playerId, status) {
   return { status: 200, body: { playerId, status } };
 }
 
+const goodClause = (clause) => clause === null || (typeof clause === 'string' && Object.hasOwn(CLAUSES, clause));
+
 async function createAgreement(pool, userId, body) { // free agents
-  const { playerId, wageCr, years = 1 } = body ?? {};
+  const { playerId, wageCr, years = 1, clause = null } = body ?? {};
+  if (!goodClause(clause)) throw badRequest();
   if (!CONTRACT_YEARS.includes(years) || !UUID.test(playerId ?? '') || !Number.isSafeInteger(wageCr) || wageCr < 1) throw badRequest();
   return transaction(pool, async (db) => {
     const club = await clubForUser(db, userId, true);
     const player = (await db.query(
-      `SELECT p.id, p.ovr, p.wage_cr, p.price_factor FROM players p JOIN recruitment_market m ON m.player_id=p.id
+      `SELECT p.id, p.position, p.ovr, p.wage_cr, p.price_factor FROM players p JOIN recruitment_market m ON m.player_id=p.id
         WHERE p.id=$1 AND m.listing_type='FREE_AGENT' AND p.club_id IS NULL
           AND (m.academy_club_id IS NULL OR m.academy_club_id=$2) FOR UPDATE OF p`,
       [playerId, club.id])).rows[0];
@@ -313,12 +317,13 @@ async function createAgreement(pool, userId, body) { // free agents
     const budget = await budgetStatus(db, userId, club, { fee: 0, wage: wageCr });
     if (budget.availableWageCr < wageCr) throw new HttpError(409, 'INSUFFICIENT_WAGE_BUDGET');
     const { minimumWageCr } = deal({ wageCr: minimumWageDemand(player.ovr, player.wage_cr, player.price_factor), feeCr: 0 }, await talentTotals(db, club.id), false);
-    if (wageCr < minimumWageCr) throw new HttpError(409, 'WAGE_BELOW_MINIMUM');
+    if (clause && !clausesFor(player.position).includes(clause)) throw badRequest();
+    if (wageCr < wageWithClause(minimumWageCr, clause)) throw new HttpError(409, 'WAGE_BELOW_MINIMUM');
     let result;
     try {
       result = await db.query(
-        `INSERT INTO provisional_agreements(user_id, player_id, fee_cr, wage_cr, contract_years)
-         VALUES ($1,$2,0,$3,$4) RETURNING id`, [userId, playerId, wageCr, years]);
+        `INSERT INTO provisional_agreements(user_id, player_id, fee_cr, wage_cr, contract_years, clause_type, clause_cr)
+         VALUES ($1,$2,0,$3,$4,$5,$6) RETURNING id`, [userId, playerId, wageCr, years, clause, clauseCr(minimumWageCr, clause)]);
     } catch (error) {
       if (error.code === '23505') throw new HttpError(409, 'AGREEMENT_ALREADY_EXISTS');
       throw error;
@@ -332,7 +337,7 @@ async function completeAgreement(pool, userId, agreementId, now = new Date()) {
   return transaction(pool, async (db) => {
     const club = await clubForUser(db, userId, true);
     const agreement = (await db.query(
-      `SELECT a.id, a.player_id, a.fee_cr, a.wage_cr, a.contract_years, p.name, p.position, p.club_id
+      `SELECT a.id, a.player_id, a.fee_cr, a.wage_cr, a.contract_years, a.clause_type, a.clause_cr, p.name, p.position, p.club_id
          FROM provisional_agreements a JOIN players p ON p.id=a.player_id
         WHERE a.id=$1 AND a.user_id=$2 AND a.status='PENDING' FOR UPDATE OF a,p`,
       [agreementId, userId])).rows[0];
@@ -350,8 +355,8 @@ async function completeAgreement(pool, userId, agreementId, now = new Date()) {
         WHERE id=$1 AND club_balance_cash >= $2 RETURNING club_balance_cash`,
       [club.id, agreement.fee_cr]);
     if (!debited.rows[0]) throw new HttpError(409, 'INSUFFICIENT_BUDGET');
-    await db.query('UPDATE players SET club_id=$2, wage_cr=$3, contract_months=$4 WHERE id=$1',
-      [agreement.player_id, club.id, agreement.wage_cr, agreement.contract_years * 12]);
+    await db.query('UPDATE players SET club_id=$2, wage_cr=$3, contract_months=$4, clause_type=$5, clause_cr=$6 WHERE id=$1',
+      [agreement.player_id, club.id, agreement.wage_cr, agreement.contract_years * 12, agreement.clause_type, agreement.clause_cr]);
     await db.query('UPDATE recruitment_market SET academy_club_id=NULL WHERE player_id=$1', [agreement.player_id]); // he is no longer waiting
     await db.query(
       `UPDATE provisional_agreements
@@ -386,7 +391,8 @@ async function cancelAgreement(pool, userId, agreementId) {
 }
 
 async function createOffer(pool, userId, body, now = new Date()) {
-  const { playerId, feeCr, wageCr, years = 1, type = 'TRANSFER' } = body ?? {};
+  const { playerId, feeCr, wageCr, years = 1, type = 'TRANSFER', clause = null } = body ?? {};
+  if (!goodClause(clause)) throw badRequest();
   if (!CONTRACT_YEARS.includes(years) || !UUID.test(playerId ?? '') || !Number.isSafeInteger(feeCr) || feeCr < 0
     || !Number.isSafeInteger(wageCr) || wageCr < 1 || !['TRANSFER', 'LOAN'].includes(type)) throw badRequest();
   if (type === 'LOAN') throw new HttpError(409, 'LOANS_UNAVAILABLE');
@@ -410,7 +416,8 @@ async function createOffer(pool, userId, body, now = new Date()) {
     const budget = await budgetStatus(db, userId, club, { fee: feeCr, wage: wageCr });
     if (budget.availableBalanceCr < feeCr) throw new HttpError(409, 'INSUFFICIENT_BUDGET');
     if (budget.availableWageCr < wageCr) throw new HttpError(409, 'INSUFFICIENT_WAGE_BUDGET');
-    if (wageCr < price.minimumWageCr) throw new HttpError(409, 'WAGE_BELOW_MINIMUM');
+    if (clause && !clausesFor(player.position).includes(clause)) throw badRequest();
+    if (wageCr < wageWithClause(price.minimumWageCr, clause)) throw new HttpError(409, 'WAGE_BELOW_MINIMUM');
 
     const botSale = player.seller_user_id === null;
     if (botSale) {
@@ -418,9 +425,9 @@ async function createOffer(pool, userId, body, now = new Date()) {
     }
     const status = botSale ? 'ACCEPTED' : 'PENDING';
     const result = await db.query(
-      `INSERT INTO recruitment_offers(user_id, player_id, offer_type, fee_cr, wage_cr, status, contract_years)
-       VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id`,
-      [userId, playerId, type, feeCr, wageCr, status, years]);
+      `INSERT INTO recruitment_offers(user_id, player_id, offer_type, fee_cr, wage_cr, status, contract_years, clause_type, clause_cr)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id`,
+      [userId, playerId, type, feeCr, wageCr, status, years, clause, clauseCr(price.minimumWageCr, clause)]);
     if (botSale) {
       const buyer = await db.query(
         `UPDATE clubs SET club_balance_cash=club_balance_cash-$2
@@ -440,7 +447,7 @@ async function createOffer(pool, userId, body, now = new Date()) {
       await db.query(
         'DELETE FROM club_player_partnerships WHERE club_id=$1 AND (player_a_id=$2 OR player_b_id=$2)',
         [player.club_id, player.id]);
-      await db.query('UPDATE players SET club_id=$2, wage_cr=$3, contract_months=$4 WHERE id=$1', [player.id, club.id, wageCr, years * 12]);
+      await db.query('UPDATE players SET club_id=$2, wage_cr=$3, contract_months=$4, clause_type=$5, clause_cr=$6 WHERE id=$1', [player.id, club.id, wageCr, years * 12, clause, clauseCr(price.minimumWageCr, clause)]);
       await db.query('DELETE FROM recruitment_market WHERE player_id=$1', [player.id]);
       await insertBotReplacement(db, player.club_id, player.position);
       await db.query(

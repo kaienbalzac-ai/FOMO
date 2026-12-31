@@ -18,6 +18,7 @@ import { StatsSheet, SubsSheet, TacticsSheet, TalkSheet } from './LiveSheets';
 import VarScreen from './VarScreen';
 import { Button, Card, Muted, Row, Screen, T, Tabs, Waiting } from '../ui';
 import { MatchReport } from './MatchReport';
+import { RankedResult } from './Ranked';
 import MatchPitch from './MatchPitch';
 import Highlights from './Highlights';
 import { Room } from './DressingRoom';
@@ -124,6 +125,7 @@ function FullTime({ state, fixtureId }) {
   return (
     <>
       <FullTimeScene mood={mood} skin={state.ground?.skin} />
+      {state.side && state.competition === 'RANKED' ? <RankedResult fixtureId={fixtureId} /> : null}
       {p ? <T style={{ textAlign: 'center', fontWeight: '700' }}>Penalties {p.home} - {p.away}</T> : null}
       {r ? (
         <Pressable accessibilityRole="button" accessibilityState={{ expanded: all }} onPress={() => setAll(!all)}>

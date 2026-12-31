@@ -7,7 +7,7 @@ import { FIT_COLOR, fitTag } from '../lineupHelp';
 import { ratingColor } from '../matchReport';
 import { C } from '../theme';
 import { Button, Card, Muted, Row, T, Tabs, Waiting } from '../ui';
-import { RenewalContract } from './ContractSheet';
+import { CLAUSE, RenewalContract } from './ContractSheet';
 import Face from './Face';
 import SellPlayer from './SellPlayer';
 import Shots from './Shots';
@@ -185,6 +185,7 @@ function Overview({ player, onSection, onContract }) {
         <View style={{ flex: 1 }}>
           <T style={{ fontWeight: '700' }}>{player.contract.loanFrom ? 'On loan' : 'Contract'}</T>
           <Muted>{player.contract.loanFrom ? `From ${player.contract.loanFrom} until the season ends` : `${player.contract.durationMonths} months`} · {num(player.contract.wageCr)} CR / day</Muted>
+          {player.contract.clause ? <Muted>Bonus: {num(player.contract.clause.cr)} CR {CLAUSE[player.contract.clause.type][1]}</Muted> : null}
         </View>
         {player.contract.loanFrom ? null : <T style={{ color: C.lime, fontWeight: '700' }}>RENEW ›</T>}
       </Pressable>

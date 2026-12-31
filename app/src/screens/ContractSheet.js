@@ -7,7 +7,7 @@ import { STAMP } from '../market';
 import { C } from '../theme';
 import { Button, Row, T } from '../ui';
 import Face from './Face';
-import { RULES, quoteRenewal, recommendRenewal, wantedRaise } from '../../../shared/contracts';
+import { CLAUSES, RULES, clauseCr, clausesFor, quoteRenewal, wageWithClause, recommendRenewal, wantedRaise } from '../../../shared/contracts';
 
 // The paper is the one light surface in the app, so it reads as a real document
 const PAPER = { page: '#F3EFE4', ink: '#17171C', soft: '#6B675E', rule: '#D8D0BC' };
@@ -162,13 +162,15 @@ export function LoanContract({ player, budget, onSign, onClose }) {
 
 const plus = (value, pct) => Math.ceil(value * (100 + pct) / 100);
 const OFFERS = [0, 5, 10];
+export const CLAUSE = { GOAL: ['Goals', 'for every goal'], CLEAN_SHEET: ['Zero', 'for every match without a goal against'], APPEARANCE: ['Plays', 'for every match he plays'], CUP: ['Cups', 'for every cup match you win'] };
 
 // A free agent signs at once; a transfer sends the offer to the selling club, and bot clubs accept at once
 export function SigningContract({ player, transfer, budget, onSign, onClose }) {
   const [term, setTerm] = useState(1);
   const [wagePct, setWage] = useState(0);
   const [feePct, setFee] = useState(0);
-  const wageCr = plus(player.minimumWageCr, wagePct);
+  const [clause, setClause] = useState(null);
+  const wageCr = plus(wageWithClause(player.minimumWageCr, clause), wagePct), extra = clauseCr(player.minimumWageCr, clause);
   const feeCr = transfer ? plus(player.askingFeeCr, feePct) : 0;
   const blocked = !budget ? 'Loading your budget…' : budget.availableBalanceCr < feeCr ? errorText('INSUFFICIENT_CR')
     : budget.availableWageCr < wageCr ? errorText('INSUFFICIENT_WAGE_BUDGET') : null;
@@ -176,16 +178,17 @@ export function SigningContract({ player, transfer, budget, onSign, onClose }) {
   return (
     <Paper heading={transfer ? 'Transfer Contract' : 'Player Contract'} player={player} action={transfer ? 'BUY PLAYER' : 'SIGN PLAYER'}
       detail={`Age ${player.age} · ${player.position} · ${transfer ? 'Transfer list' : 'Free agent'}`}
-      says={wagePct ? 'Now you have my attention.' : 'New colours suit me. Shall we?'}
-      terms={[['Term', years(term)], ['Wage per day', cr(wageCr), wageCr < player.fullWageCr ? cr(player.fullWageCr) : null], ...(transfer ? [['Transfer fee', cr(feeCr), feeCr < player.fullFeeCr ? cr(player.fullFeeCr) : null]] : [['Signing fee', 'Free']])]}
+      says={clause ? 'Less every day, more when I deliver. I like it.' : wagePct ? 'Now you have my attention.' : 'New colours suit me. Shall we?'}
+      terms={[['Term', years(term)], ['Wage per day', cr(wageCr), wageCr < player.fullWageCr ? cr(player.fullWageCr) : null], ...(clause ? [['Bonus', `${cr(extra)} ${CLAUSE[clause][1]}`]] : []), ...(transfer ? [['Transfer fee', cr(feeCr), feeCr < player.fullFeeCr ? cr(player.fullFeeCr) : null]] : [['Signing fee', 'Free']])]}
       controls={[
         { ...TERM, value: term, onChange: setTerm },
         { label: 'Wage', value: wagePct, onChange: setWage, options: steps('Minimum') },
+        { label: 'Bonus', value: clause, onChange: setClause, options: [[null, 'None'], ...clausesFor(player.position).map((type) => [type, CLAUSE[type][0], `-${CLAUSES[type].cutPct}% wage`])] },
         ...(transfer ? [{ label: 'Fee', value: feePct, onChange: setFee, options: steps('Asking') }] : []),
       ]}
       value={player.value?.stamp}
       tip={player.seesFairValue ? { using: !wagePct && !feePct, use: () => { setWage(0); setFee(0); }, saves: 'They will accept the lowest price' } : { locked: true }}
-      blocked={blocked} onSign={() => onSign({ years: term, wageCr, feeCr })} onClose={onClose} />
+      blocked={blocked} onSign={() => onSign({ years: term, wageCr, feeCr, clause })} onClose={onClose} />
   );
 }
 

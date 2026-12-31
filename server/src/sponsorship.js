@@ -28,11 +28,11 @@ async function missionProgress(db, clubId, userId, now) {
   const weeklyStart = periodStart('WEEKLY', now);
   const matches = await db.query(
     `SELECT count(*)::int AS count FROM fixtures f
-      WHERE f.status='FINISHED' AND f.competition<>'FRIENDLY' AND (f.home_club_id=$1 OR f.away_club_id=$1)
+      WHERE f.status='FINISHED' AND f.competition NOT IN ('FRIENDLY','RANKED') AND (f.home_club_id=$1 OR f.away_club_id=$1)
         AND f.kickoff_utc >= $2::date AND f.kickoff_utc < GREATEST($3::timestamptz, now())`, [clubId, dailyStart, now]);
   const wins = await db.query(
     `SELECT count(*)::int AS count FROM fixtures f JOIN matches m ON m.fixture_id=f.id
-      WHERE f.status='FINISHED' AND f.competition<>'FRIENDLY'
+      WHERE f.status='FINISHED' AND f.competition NOT IN ('FRIENDLY','RANKED')
         AND ((f.home_club_id=$1 AND m.home_goals > m.away_goals)
           OR (f.away_club_id=$1 AND m.away_goals > m.home_goals))
         AND f.kickoff_utc >= $2::date AND f.kickoff_utc < GREATEST($3::timestamptz, now())`, [clubId, weeklyStart, now]);

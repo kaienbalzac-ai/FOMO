@@ -44,6 +44,12 @@ const roles = [
   { id: 'DEEP_FORWARD', name: 'Deep-Lying Forward', phase: 'IP', positions: ['ST'], attributes: ['passing', 'technique', 'movement'] },
   { id: 'PRESSING_FORWARD', name: 'Pressing Forward', phase: 'OOP', positions: ['ST'], attributes: ['stamina', 'teamwork', 'tackling'] },
   { id: 'CHANNEL_BLOCKER', name: 'Channel Blocker', phase: 'OOP', positions: ['ST'], attributes: ['positioning', 'decisions', 'teamwork'] },
+  { id: 'NO_NONSENSE_CB', name: 'No-Nonsense Defender', phase: 'IP', positions: ['CB'], attributes: ['aerial', 'strength', 'tackling'] },
+  { id: 'NO_NONSENSE_FULLBACK', name: 'No-Nonsense Full-Back', phase: 'IP', positions: ['FB'], attributes: ['tackling', 'positioning', 'strength'] },
+  { id: 'CARRILERO', name: 'Carrilero', phase: 'IP', positions: ['CM'], attributes: ['stamina', 'teamwork', 'positioning'] },
+  { id: 'INVERTED_WINGER', name: 'Inverted Winger', phase: 'IP', positions: ['W'], attributes: ['dribbling', 'passing', 'shooting'] },
+  { id: 'WIDE_TARGET', name: 'Wide Target Forward', phase: 'IP', positions: ['W'], attributes: ['aerial', 'strength', 'crossing'] },
+  { id: 'RAUMDEUTER', name: 'Raumdeuter', phase: 'IP', positions: ['W'], attributes: ['movement', 'decisions', 'shooting'] },
 ];
 // What each role changes on the pitch, and what it gives and costs in plain words.
 // up: metres further forward · inside: how far he comes in from the side (below 0: wider) · ask: how often he is
@@ -86,6 +92,12 @@ const roleWork = {
   DEEP_FORWARD: { up: -6, ask: 1.15, forward: 0.12, shot: 0.85, good: 'Links midfield and attack', bad: 'Fewer men in the box' },
   FALSE_NINE: { up: -15, ask: 1.25, forward: 0.16, shot: 0.8, dribble: 1.05, good: 'Drops deep and pulls defenders out', bad: 'Nobody stays up front' },
   PRESSING_FORWARD: { good: 'Presses their defenders', bad: 'Tires a little' },
+  NO_NONSENSE_CB: { up: -2, forward: 0.22, ask: 0.75, dribble: 0.9, good: 'Clears the ball far away at once', bad: 'Gives the ball away a lot' },
+  NO_NONSENSE_FULLBACK: { up: -6, ask: 0.8, tire: 0.94, good: 'Stays back and shuts the side', bad: 'No help in attacks' },
+  CARRILERO: { up: -2, inside: -0.4, shot: 0.75, tire: 1.05, good: 'Covers the side when the full-back runs', bad: 'Seldom near their box' },
+  INVERTED_WINGER: { up: -1, inside: 0.28, ask: 1.1, forward: 0.08, shot: 1.08, good: 'Comes inside to pass or shoot', bad: 'Leaves the side to the full-back' },
+  WIDE_TARGET: { up: 2, ask: 1.18, dribble: 0.92, good: 'Takes long balls out wide', bad: 'Slow with the ball at his feet' },
+  RAUMDEUTER: { up: 6, inside: 0.4, ask: 0.8, shot: 1.28, tire: 0.94, good: 'Finds the empty space near goal', bad: 'Does little without the ball' },
   CHANNEL_BLOCKER: { up: -5, good: 'Blocks the pass into midfield', bad: 'Nobody up front when you win it' },
 };
 const NO_WORK = { up: 0, inside: 0, ask: 1, shot: 1, dribble: 1, tire: 1, forward: 0 };

@@ -15,13 +15,14 @@ function Lot({ lot, left, last, rich, busy, onBid, onCancel }) {
   const raise = [lot.nextCr, lot.nextCr + lot.stepCr * 4];
   const word = lot.status === 'SOLD' ? `SOLD to ${lot.topClub}` : lot.status === 'UNSOLD' ? 'Nobody bid' : over ? 'Closing…' : null;
   return (
-    <Card style={[{ gap: 8 }, lot.leading && { borderColor: C.lime }, late && !lot.leading && { borderColor: YELLOW }]}>
+    <Card style={[{ gap: 8 }, lot.special && { borderColor: YELLOW, borderWidth: 2 }, lot.leading && { borderColor: C.lime }, late && !lot.leading && { borderColor: YELLOW }]}>
       <Row style={{ alignItems: 'flex-start' }}>
         <Face id={lot.player.id} size={48} />
         <View style={{ flex: 1, gap: 1 }}>
+          {lot.special ? <T style={{ fontSize: 11, fontWeight: '900', color: YELLOW }}>★ {lot.special === 'STAR' ? 'STAR' : 'WONDERKID'}</T> : null}
           <T style={{ fontWeight: '800', fontSize: 15 }}>{lot.player.name}</T>
-          <T style={{ fontSize: 12, fontWeight: '700' }}>{lot.player.position} · OVR {lot.player.ovr} · Age {lot.player.age}</T>
-          <Muted>{lot.yours ? 'Your player' : `From ${lot.seller}`} · {num(lot.wageCr)} CR/day</Muted>
+          <T style={{ fontSize: 12, fontWeight: '700' }}>{lot.player.position} · OVR {lot.player.ovr} · Age {lot.player.age}{lot.special === 'WONDERKID' ? ` · Can reach ${lot.player.potential}` : ''}</T>
+          <Muted>{lot.yours ? 'Your player' : lot.seller ? `From ${lot.seller}` : 'Free of any club'} · {num(lot.wageCr)} CR/day</Muted>
         </View>
         <View style={{ alignItems: 'flex-end' }}>
           <T style={{ fontSize: 24, fontWeight: '900', color: over ? C.muted : late ? C.redSoft : C.white }} accessibilityLabel={`${Math.ceil(left / 1000)} seconds left`}>{over ? '0:00' : clock(left)}</T>
@@ -73,6 +74,7 @@ export default function Auctions({ onChanged, onBack }) {
     <>
       <Row style={{ justifyContent: 'space-between' }}><T style={{ fontSize: 18, fontWeight: '700' }}>Auctions</T><Link label="Menu" onPress={onBack} /></Row>
       <Muted>The highest bid wins. A bid in the last minute puts the clock back to 1:00. If somebody bids more, your money comes back.</Muted>
+      <Card style={{ borderColor: YELLOW, padding: 10 }}><Row><T style={{ fontSize: 20, color: YELLOW }}>★</T><View style={{ flex: 1 }}><T style={{ fontWeight: '800' }}>Special players</T><Muted>Three to five wonderkids and stars, every four hours, for one hour.</Muted></View><View style={{ alignItems: 'flex-end' }}><Muted style={{ fontSize: 10 }}>NEXT IN</Muted><T style={{ fontWeight: '900', color: YELLOW }}>{clock(new Date(page.data.nextSpecialUtc) - now)}</T></View></Row></Card>
       <Tabs small value={tab} onChange={setTab} items={[['ALL', 'ALL'], ['BIDS', 'MY BIDS'], ['MINE', 'MY SALES']]} />
       {list.length ? list.map((lot) => (
         <Lot key={lot.id} lot={lot} left={lot.leftMs - (now - at)} last={page.data.lastSeconds} rich={page.data.availableCr} busy={busy}

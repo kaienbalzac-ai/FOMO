@@ -5,6 +5,7 @@ import { countdown, errorText, localKickoff, when } from '../format';
 import { C } from '../theme';
 import { Button, Card, Empty, Field, Muted, Row, Screen, T, Tabs, Waiting } from '../ui';
 import { SavedReport } from './MatchReport';
+import Ranked from './Ranked';
 
 const DAYS = [['asap', 'ASAP'], ['0', 'TODAY'], ['1', 'TMRW'], ['2', '+2 D'], ['3', '+3 D'], ['7', '+7 D']];
 const label = { fontWeight: '600' };
@@ -15,7 +16,7 @@ function LiveList() {
   const state = useLoad('/fixtures', 10000); // so WATCH LIVE appears soon after kickoff
   if (!state.data) return <Waiting {...state} />;
   const { fixtures } = state.data;
-  if (!fixtures.length) return <Empty>No scheduled matches. Send a challenge under FRIENDLY to play now.</Empty>;
+  if (!fixtures.length) return <Empty>No scheduled matches. Find a match under RANKED, or play a friendly.</Empty>;
   return fixtures.map((f) => {
     const live = f.status === 'LIVE';
     const left = new Date(f.kickoff_utc) - now;
@@ -211,8 +212,8 @@ export default function Matches({ initial = 'live' }) {
   const [tab, setTab] = useState(initial);
   return (
     <Screen>
-      <Tabs value={tab} onChange={setTab} items={[['live', 'LIVE'], ['friendly', 'FRIENDLY']]} />
-      {tab === 'live' ? <LiveList /> : <Friendlies />}
+      <Tabs value={tab} onChange={setTab} items={[['live', 'LIVE'], ['ranked', 'RANKED'], ['friendly', 'FRIENDLY']]} />
+      {tab === 'live' ? <LiveList /> : tab === 'ranked' ? <Ranked /> : <Friendlies />}
     </Screen>
   );
 }

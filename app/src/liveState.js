@@ -20,7 +20,7 @@ export function liveReducer(state, msg) {
   switch (msg.type) {
     case 'CONNECTION': return { ...state, connection: msg.value };
     case 'JOINED': return addEvents({
-      ...state, joined: true, connection: 'OPEN', side: msg.yourSide, clubs: msg.clubs, songs: msg.songs ?? null, ground: msg.ground ?? null, weather: msg.weather ?? 'CLEAR', shape: msg.shape ?? null, lobby: withTimes(msg.lobby), lineups: msg.lineups,
+      ...state, joined: true, connection: 'OPEN', side: msg.yourSide, competition: msg.competition ?? null, clubs: msg.clubs, songs: msg.songs ?? null, ground: msg.ground ?? null, weather: msg.weather ?? 'CLEAR', shape: msg.shape ?? null, lobby: withTimes(msg.lobby), lineups: msg.lineups,
       score: msg.score, frame: msg.frame ?? state.frame, dataHub: msg.dataHub ?? state.dataHub, events: [], notice: null,
     }, msg.events);
     case 'LOBBY': return { ...state, lobby: withTimes(msg.lobby) };

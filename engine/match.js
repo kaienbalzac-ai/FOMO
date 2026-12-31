@@ -38,6 +38,8 @@ function createMatch(setup, { view: wanted = false } = {}) {
   const { matchId, seed, competition = 'LEAGUE', knockout = false } = setup;
   const weather = WEATHER[setup.weather] ?? WEATHER.CLEAR;
   if (!matchId || !seed) throw new Error('matchId and seed are required');
+  // Rain digs the pitch up: every part of it gets worse until the end
+  const mud = (what) => (setup.weather === 'RAIN' ? PLAY.mud[what] * Math.min(1, minute() / 90) : 0);
   const init = stream(seed, matchId, 'setup');
   const secs = ([a, b]) => Math.round(init.range(a, b) * HZ);
   const lengths = {
@@ -695,11 +697,12 @@ function createMatch(setup, { view: wanted = false } = {}) {
         return setPiece('CORNER', sh.side, spot);
       }
       // A hard or wet ball is not always held, and somebody has to get to it first
-      if (!inShootout && sh.kind === 'OPEN' && rng.chance(clamp(PLAY.spill.base + weather.spill + pace * 0.5 - (skill(sh.keeper, 'handling') - 60) / 500, 0.02, 0.3))) {
+      if (!inShootout && sh.kind === 'OPEN' && rng.chance(clamp(PLAY.spill.base + weather.spill + mud('spill') + pace * 0.5 - (skill(sh.keeper, 'handling') - 60) / 500, 0.02, 0.3))) {
         emit('REBOUND', sh.side, null);
-        const spot = { x: goalX(sh.side) - dir(sh.side) * rng.range(3, 7), y: clamp(hit.y + rng.range(-5, 5), 22, 46) };
+        const wide = clamp((skill(sh.keeper, 'handling', 'reflexes') - 50) / 40, 0, 1); // a good keeper pushes it to the side, not back in front of goal
+        const spot = { x: goalX(sh.side) - dir(sh.side) * rng.range(3, 7), y: clamp(hit.y + rng.range(-5, 5) + Math.sign(hit.y - 34) * wide * 8, 16, 52) };
         S.lastPass = null;
-        return scramble(spot, sh.side, PLAY.spill.attacker);
+        return scramble(spot, sh.side, PLAY.spill.attacker - wide * 0.15);
       }
       return restart();
     }
@@ -1115,7 +1118,7 @@ function createMatch(setup, { view: wanted = false } = {}) {
     // A high ball into the box is won or lost in the air
     const aerial = high && !thrown && wideOrigin && upfieldOf(side, to.x) > 84 && Math.abs(to.y - 34) < 14 && dist(marker, to) < 3;
     const inAir = aerial ? clamp(PLAY.cross.aerial + weather.air + (skill(to, 'aerial', 'strength') - skill(marker, 'aerial', 'strength')) / PLAY.cross.gap + (skill(from, 'crossing') - 60) / 300, 0.2, 0.8) : 1;
-    const success = Math.min(inAir, clamp(0.84 + TUNE.passBase + weather.passing + (high ? weather.air : 0) - Math.min(2, blockers.length) * PLAY.lane.loss * (1 - Math.min(1, counterPower(side))) + more + gaps + back - lost + (thrown ? 0.08 : 0) + (attack - defend) / 120 - length / 220
+    const success = Math.min(inAir, clamp(0.84 + TUNE.passBase + weather.passing - mud('passing') + (high ? weather.air : 0) - Math.min(2, blockers.length) * PLAY.lane.loss * (1 - Math.min(1, counterPower(side))) + more + gaps + back - lost + (thrown ? 0.08 : 0) + (attack - defend) / 120 - length / 220
       + Math.min(dist(marker, to), 8) / 60 - trap - executionError + errorReduction + traitErrorReduction + orderOf(from).passing
       + (from.individualInstructions.includes('PASS_SHORTER') ? 0.035 * m.adherence : 0)
       - crowd * crowd * TUNE.crowding.loss, 0.35, 0.97));
@@ -1161,7 +1164,7 @@ function createMatch(setup, { view: wanted = false } = {}) {
   function receive(p, ps) {
     const foe = nearest(other(p.side), p), away = foe && foe.position !== 'GK' ? dist(foe, p) : 9;
     if (ps.header && rng.chance(PLAY.cross.firstTime)) { S.owner = p; Object.assign(S.ball, { x: p.x, y: p.y, z: 0 }); S.pass = null; return shoot(p, 'OPEN', { header: true }); }
-    const loose = looseTouch({ control: skill(p, 'technique', 'decisions'), length: ps.length, pressure: away, weather: weather.touch, tired: p.fatigue, chemistry: ps.chemistry });
+    const loose = looseTouch({ control: skill(p, 'technique', 'decisions'), length: ps.length, pressure: away, weather: weather.touch + mud('touch'), tired: p.fatigue, chemistry: ps.chemistry });
     if (p.position !== 'GK' && rng.chance(loose)) {
       if (away < 5 && rng.chance(PLAY.touch.lost)) {
         recordLoss(p.id, p.side, p.x, p.y, 'TOUCH');

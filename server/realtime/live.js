@@ -10,10 +10,11 @@ const { drawCupRound } = require('../src/schedule');
 const { advanceUlc } = require('../src/ulc');
 const { rollover } = require('../src/season');
 const { botTrades } = require('../src/transfers');
-const { settleDue, botBids, botAuctions } = require('../src/auctions');
+const { specialAuctions, settleDue, botBids, botAuctions } = require('../src/auctions');
 const { payWages } = require('../src/wages');
 const { dailyTalks } = require('../src/talks');
 const { runCups, advanceCup, cupIdOf } = require('../src/cups');
+const { pairUp, settleSeasons } = require('../src/ranked');
 const { drawWorldCup } = require('../src/worldCup');
 const { announce } = require('../src/discord');
 const { recoverEnergy } = require('../src/energy');
@@ -305,7 +306,7 @@ function createLive({ pool, lobbySeconds = config.live.lobbySeconds, introSecond
       const clubName = (id) => clubs.find((c) => c.id === id).name;
       const [homeSong, awaySong] = await clubSongs(pool, [m.fixture.home_club_id, m.fixture.away_club_id]);
       return conn.send({
-        type: 'JOINED', lobby: lobbyOf(m), fixtureId: String(m.fixture.id), yourSide: side,
+        type: 'JOINED', competition: m.fixture.competition, lobby: lobbyOf(m), fixtureId: String(m.fixture.id), yourSide: side,
         clubs: { home: clubName(m.fixture.home_club_id), away: clubName(m.fixture.away_club_id) }, songs: { home: homeSong, away: awaySong },
         ground: await groundOf(pool, m.fixture.home_club_id, m.fixture.id), weather: m.setup.weather ?? 'CLEAR', shape: side ? m.engine.shape(side) : null,
         lineups: { home: names(m.setup.home), away: names(m.setup.away) },
@@ -351,9 +352,10 @@ function createLive({ pool, lobbySeconds = config.live.lobbySeconds, introSecond
     };
     every(1000 / HZ, () => { pump(); });
     every(1000, async () => { await startDue(); });
+    every(2000, async () => { await pairUp(pool, now()); });
     every(config.auctions.tickSeconds * 1000, async () => { await settleDue(pool, now()); await botBids(pool, now()); });
     every(5000, async () => { await heartbeat(); await recover(); });
-    every(60000, async () => { await ensureCupDraws(); await rollover(pool, now()); await recoverEnergy(pool, now().toISOString().slice(0, 10)); await botTrades(pool, now()); await botAuctions(pool, now()); await payWages(pool, now()); await dailyTalks(pool, now()); await drawWorldCup(pool, now()); await runCups(pool, now()); await announce(pool, { now: now(), log }); });
+    every(60000, async () => { await ensureCupDraws(); await rollover(pool, now()); await recoverEnergy(pool, now().toISOString().slice(0, 10)); await botTrades(pool, now()); await botAuctions(pool, now()); await specialAuctions(pool, now()); await payWages(pool, now()); await dailyTalks(pool, now()); await drawWorldCup(pool, now()); await runCups(pool, now()); await settleSeasons(pool, now()); await announce(pool, { now: now(), log }); });
     every(30000, () => { for (const c of conns) c.ping(); });
   }
   function stop() {

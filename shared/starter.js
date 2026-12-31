@@ -94,6 +94,15 @@ function generateYouth(position, rng = (n) => crypto.randomInt(n), country = nul
   };
 }
 
+// A player for the special auctions: a teenager who can become a star, or a star with a few seasons left
+function generateSpecial(kind, position, rng = (n) => crypto.randomInt(n)) {
+  const { ovr, potential, age } = config.auctions.special[kind], now = between(rng, ovr[0], ovr[1]), countryCode = pick(rng, config.youth.countries);
+  return {
+    ...makePlayer(rng, position, now, nameFrom(countryCode, rng)),
+    potential: potential ? between(rng, potential[0], potential[1]) : now, age: between(rng, age[0], age[1]), countryCode,
+  };
+}
+
 function generatePlayerData(position, ovr, rng = (n) => crypto.randomInt(n)) {
   if (!PROFILE[position] || !Number.isInteger(ovr) || ovr < 1 || ovr > 99) {
     throw new RangeError('Invalid generated player');
@@ -112,4 +121,4 @@ function generateStaff(rng = (n) => crypto.randomInt(n)) {
     { role, tier: 1, name: makeName(rng, used), salaryCr: min + rng((max - min) / 1000 + 1) * 1000 }));
 }
 
-module.exports = { generateSquad, generateYouth, generateStaff, generatePlayerData };
+module.exports = { generateSpecial, generateSquad, generateYouth, generateStaff, generatePlayerData };

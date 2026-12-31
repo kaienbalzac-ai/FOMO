@@ -8,7 +8,8 @@ const { generateYouth } = require('../../shared/starter');
 
 const RULES = config.youth;
 
-async function addYouth(db, player, academyClubId = null) {
+// A new player who belongs to nobody yet
+async function insertPlayer(db, player) {
   const id = (await db.query(
     `INSERT INTO players(club_id, name, position, is_goalkeeper, ovr, potential, attributes, avatar, preferred_foot, traits,
                          preferred_foot_rating, age, country_code, wage_cr)
@@ -20,6 +21,11 @@ async function addYouth(db, player, academyClubId = null) {
   await db.query(
     `INSERT INTO player_hidden(player_id, consistency, important_matches, injury_proneness, dirtiness, versatility)
      VALUES ($1,$2,$3,$4,$5,$6)`, [id, h.consistency, h.important_matches, h.injury_proneness, h.dirtiness, h.versatility]);
+  return id;
+}
+
+async function addYouth(db, player, academyClubId = null) {
+  const id = await insertPlayer(db, player);
   await db.query("INSERT INTO recruitment_market(player_id, listing_type, asking_fee_cr, academy_club_id) VALUES ($1,'FREE_AGENT',0,$2)", [id, academyClubId]);
 }
 
@@ -63,4 +69,4 @@ function refreshFreeAgents(pool, seasonId, now) {
   });
 }
 
-module.exports = { refreshFreeAgents, openAcademy };
+module.exports = { insertPlayer, refreshFreeAgents, openAcademy };

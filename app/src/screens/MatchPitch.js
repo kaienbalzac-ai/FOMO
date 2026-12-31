@@ -53,14 +53,16 @@ function Goal({ right, area, shake, color }) {
 }
 
 // Where the grass is worn: in front of both goals, around the middle and along the wings
+const PUDDLES = [[7, 44, 5, 4], [90, 53, 4, 5], [46, 47, 6, 4], [54, 55, 4, 3], [33, 28, 4, 3], [68, 72, 5, 4]]; // where the water stands when it keeps raining
 const PATCHES = [[4, 50, 11, 40, 0.32], [5, 50, 7, 24, 0.35], [96, 50, 11, 40, 0.32], [95, 50, 7, 24, 0.35], [50, 50, 17, 24, 0.26], [47, 53, 8, 13, 0.29], [36, 46, 20, 18, 0.16], [66, 56, 22, 20, 0.16], [28, 14, 24, 13, 0.16], [73, 87, 24, 13, 0.16], [70, 20, 13, 13, 0.13], [30, 80, 14, 15, 0.13]];
 
-function Lines() {
+function Lines({ mud = 0 }) {
   const box = (right, w, h) => <View key={`${right}${w}`} style={[s.box, { width: `${w / 105 * 100}%`, height: `${h / 68 * 100}%`, top: `${(68 - h) / 136 * 100}%` }, right ? { right: 0, borderRightWidth: 0 } : { left: 0, borderLeftWidth: 0 }]} />;
   return (
     <View pointerEvents="none" style={StyleSheet.absoluteFill}>
       {[1, 3, 5, 7, 9].map((i) => <View key={i} style={{ position: 'absolute', top: 0, bottom: 0, left: `${i * 10}%`, width: '10%', backgroundColor: '#26643A' }} />)}
-      {PATCHES.map(([x, y, w, h, o], i) => <View key={`w${i}`} style={{ position: 'absolute', left: `${x - w / 2}%`, top: `${y - h / 2}%`, width: `${w}%`, height: `${h}%`, borderRadius: 999, backgroundColor: WORN, opacity: o }} />)}
+      {PATCHES.map(([x, y, w, h, o], i) => <View key={`w${i}`} style={{ position: 'absolute', left: `${x - w / 2}%`, top: `${y - h / 2}%`, width: `${w}%`, height: `${h}%`, borderRadius: 999, backgroundColor: mud ? '#5A3E22' : WORN, opacity: Math.min(0.75, o * (1 + mud * 1.4)) }} />)}
+      {mud > 0.15 ? PUDDLES.map(([x, y, w, h], i) => <View key={`p${i}`} style={{ position: 'absolute', left: `${x}%`, top: `${y}%`, width: `${w}%`, height: `${h}%`, borderRadius: 999, backgroundColor: '#8FB4CC', borderWidth: 1, borderColor: '#5A3E22', opacity: mud * 0.4 }} />) : null}
       <View style={s.half} /><View style={s.circle} />
       {[false, true].flatMap((right) => [box(right, 16.5, 40.3), box(right, 5.5, 18.3)])}
       {[11, 94, 52.5].map((x) => <View key={x} style={{ position: 'absolute', left: `${x / 105 * 100}%`, top: '50%', width: 3, height: 3, marginLeft: -1.5, marginTop: -1.5, borderRadius: 2, backgroundColor: LINE }} />)}
@@ -170,7 +172,7 @@ export default function MatchPitch({ frame, mine, onPick, live, ordered, ms = 10
         <View style={camera.style}>
           <StadiumBowl ground={ground ?? STARTER} mood={mood}>
             <View style={s.pitch} onLayout={(e) => setArea(e.nativeEvent.layout)} accessibilityLabel="2D pitch with both teams and the ball">
-              <View style={[StyleSheet.absoluteFill, { overflow: 'hidden', borderWidth: 1, borderColor: LINE }]}><Lines /></View>
+              <View style={[StyleSheet.absoluteFill, { overflow: 'hidden', borderWidth: 1, borderColor: LINE }]}><Lines mud={weather === 'RAIN' ? Math.min(1, (state?.minute ?? 0) / 90) : 0} /></View>
               {area ? <><Goal area={area} shake={right ? 0 : goals} color={side('home')} /><Goal right area={area} shake={right ? goals : 0} color={side('away')} /></> : null}
               {area && frame ? <Mover x={frame.ball.x} y={frame.ball.y} area={area} ms={ms}><View pointerEvents="none" style={{ position: 'absolute', left: -4 - high * 0.3, top: 0, width: 8 + high * 0.6, height: 4 + high * 0.3, borderRadius: 6, backgroundColor: `rgba(0,0,0,${0.6 - high * 0.05})` }} /></Mover> : null}
               {area && frame ? <Officials frame={frame} area={area} ms={ms} off={off} checking={checking} acts={refereeNow(frame, events)} spot={foulSpot} away={celebrating} card={picture?.type === 'YELLOW_CARD' ? YELLOW : picture?.type === 'RED_CARD' ? C.red : null} /> : null}

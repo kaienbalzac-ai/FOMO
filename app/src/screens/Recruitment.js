@@ -317,15 +317,15 @@ export default function Recruitment({ position: wanted = null, section: opened =
   };
 
   // Throws on refusal, so the contract page stays open and shows why
-  const signContract = async ({ years, wageCr, feeCr }) => {
+  const signContract = async ({ years, wageCr, feeCr, clause }) => {
     const playerId = contract.id;
     waiting.current = false;
     if (contract.listingType !== 'FREE_AGENT') {
-      const offer = await api('/recruitment/offers', { body: { playerId, type: 'TRANSFER', feeCr, wageCr, years } });
+      const offer = await api('/recruitment/offers', { body: { playerId, type: 'TRANSFER', feeCr, wageCr, years, clause } });
       waiting.current = offer.status !== 'ACCEPTED';
       return offer;
     }
-    const agreement = await api('/recruitment/agreements', { body: { playerId, wageCr, years } });
+    const agreement = await api('/recruitment/agreements', { body: { playerId, wageCr, years, clause } });
     try {
       return await api(`/recruitment/agreements/${agreement.id}/complete`, { body: {} });
     } catch (error) {

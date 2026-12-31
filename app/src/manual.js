@@ -53,6 +53,11 @@ export const MANUAL = [
     'Agents bring players at a special price for one day.',
     'You can borrow up to three players until the season ends, or lend yours out to play.',
   ] },
+  { icon: '✍', title: 'Bonuses and special players', lines: [
+    'When you sign a player you can offer a bonus. He takes a lower wage, and you pay him when he scores, keeps a clean sheet, plays or wins a cup match.',
+    'Only the wage counts against your wage room. Bonuses are paid from your balance after league and cup matches. If you cannot pay, he is unhappy.',
+    'Every four hours three to five special players are in Auctions for one hour: wonderkids, and stars near the end of their career.',
+  ] },
   { icon: '🎽', title: 'Roles, jobs and the match buttons', lines: [
     'In Tactics, hold a player and drag him to another place. Tap him to choose his role, such as Poacher or Target Forward.',
     'More stars mean the role suits him better. Each role shows what it gives and what it costs.',
@@ -88,6 +93,13 @@ export const MANUAL = [
     'The referee adds one to six minutes for goals, changes, cards, VAR checks, injuries and time wasting, and he lets an attack finish. Wasting too much time brings a yellow card.',
     'There is no offside from a throw-in.',
     'A ball over the goal line is a corner if a defender touched it last, and a goal kick if an attacker did.',
+  ] },
+  { icon: '🎖', title: 'Ranked', lines: [
+    'Open Matches and tap RANKED, then FIND A MATCH. You meet a manager with about as many points (RP) as you.',
+    'Points move you through six tiers: Grassroots, Semi-Pro, Pro League, Continental, World Class and Legend.',
+    'It is about tactics: very strong players are held at the same level as everyone else’s best, and all are fully fit.',
+    'If nobody is there and you are below Pro League, a bot plays. It gives few points.',
+    'A season lasts four weeks. At the end you are paid CR and diamonds for your tier, and everyone starts again a little lower.',
   ] },
   { icon: '🏆', title: 'Daily Cup and World Cup', lines: [
     'There is a new cup every day for 16 clubs. Join for free before entry closes. The champion is known the same day.',

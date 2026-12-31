@@ -193,7 +193,7 @@ async function releasePlayer(pool, userId, playerId) {
     await db.query(
       'DELETE FROM club_player_partnerships WHERE club_id=$1 AND (player_a_id=$2 OR player_b_id=$2)',
       [club.id, playerId]);
-    await db.query('UPDATE players SET club_id=NULL, wage_cr=0 WHERE id=$1', [playerId]);
+    await db.query('UPDATE players SET club_id=NULL, wage_cr=0, clause_type=NULL, clause_cr=0 WHERE id=$1', [playerId]);
     await db.query(
       `INSERT INTO recruitment_market(player_id, listing_type, asking_fee_cr)
        VALUES ($1,'FREE_AGENT',0)

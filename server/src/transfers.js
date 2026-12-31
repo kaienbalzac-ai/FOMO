@@ -25,7 +25,7 @@ async function record(db, { player, from = null, to, feeCr, kind, costCr = null,
 async function moveTo(db, playerId, fromClub, toClub) {
   await db.query('DELETE FROM club_lineup_slots WHERE club_id=$1 AND player_id=$2', [fromClub, playerId]);
   await db.query('DELETE FROM club_player_partnerships WHERE club_id=$1 AND (player_a_id=$2 OR player_b_id=$2)', [fromClub, playerId]);
-  await db.query('UPDATE players SET club_id=$2 WHERE id=$1', [playerId, toClub]);
+  await db.query('UPDATE players SET club_id=$2, clause_type=NULL, clause_cr=0 WHERE id=$1', [playerId, toClub]);
 }
 
 const NOT_LIVE = `NOT EXISTS (SELECT 1 FROM fixtures f WHERE f.status='LIVE' AND (f.home_club_id=c.id OR f.away_club_id=c.id))`;

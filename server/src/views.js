@@ -210,7 +210,7 @@ async function playerProfile(db, userId, playerId, now) {
        JOIN player_match_stats played ON played.fixture_id=f.id AND played.player_id=lineup.player_id
        JOIN clubs h ON h.id=f.home_club_id JOIN clubs a ON a.id=f.away_club_id
       WHERE lineup.player_id=$1 AND lineup.club_id=$2 AND f.status='FINISHED' AND m.finished_at_utc IS NOT NULL
-        AND f.competition<>'FRIENDLY'
+        AND f.competition NOT IN ('FRIENDLY','RANKED')
       ORDER BY f.kickoff_utc DESC LIMIT 5`,
     [player.id, club.id]);
 
@@ -231,6 +231,7 @@ async function playerProfile(db, userId, playerId, now) {
       type: 'Full-Time',
       durationMonths: Number(player.contractMonths),
       wageCr: Number(player.wageCr),
+      clause: await clauseOf(db, player.id),
       status: 'Not For Sale',
       loanFrom: (await rows(db, 'SELECT c.name FROM player_loans l JOIN clubs c ON c.id=l.owner_club_id WHERE l.player_id=$1 AND l.ended_at_utc IS NULL', [player.id]))[0]?.name ?? null,
       bonusDiscountPct: await renewalDiscount(db, userId),
@@ -445,6 +446,11 @@ async function lineupView(db, userId, now) {
   };
 }
 
+const clauseOf = async (db, playerId) => {
+  const [p] = await rows(db, 'SELECT clause_type AS type, clause_cr AS cr FROM players WHERE id=$1 AND clause_type IS NOT NULL', [playerId]);
+  return p ? { type: p.type, cr: Number(p.cr) } : null;
+};
+
 async function tacticsMetadata(db, userId, now, requestedSlot = null) {
   const active = await tacticsView(db, userId, now, requestedSlot);
   const club = await myClub(db, userId);
@@ -643,7 +649,7 @@ async function resultsView(db, userId) {
        FROM fixtures f ${TIE_JOINS}
        JOIN clubs me ON me.id=$1
        LEFT JOIN match_rewards r ON r.fixture_id = f.id AND r.club_id = $1
-      WHERE (f.home_club_id=$1 OR f.away_club_id=$1) AND f.status='FINISHED' AND f.competition<>'FRIENDLY'
+      WHERE (f.home_club_id=$1 OR f.away_club_id=$1) AND f.status='FINISHED' AND f.competition NOT IN ('FRIENDLY','RANKED')
         AND (me.managed_since_utc IS NULL OR f.kickoff_utc >= me.managed_since_utc)
       ORDER BY f.kickoff_utc DESC, f.id DESC LIMIT 20`, [club.id]);
   return list.map((r) => {

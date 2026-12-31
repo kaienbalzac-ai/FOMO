@@ -22,6 +22,7 @@ const { reputationView } = require('../src/reputation');
 const { rivalsView } = require('../src/rivals');
 const talks = require('../src/talks');
 const cups = require('../src/cups');
+const ranked = require('../src/ranked');
 const { worldCupView } = require('../src/worldCup');
 const assistant = require('../src/assistant');
 const { buySkin, wardrobe, PASSES, chooseSkin } = require('../src/skins');
@@ -163,6 +164,9 @@ function createApp({ pool, now = () => new Date(), discordSecret = process.env.D
     if (path === 'GET /stadium') {
       return { status: 200, body: await stadium.getStadium(pool, me.userId, at) };
     }
+    if (path === 'GET /ranked') return { status: 200, body: await ranked.rankedView(pool, me.userId, at) };
+    if (path === 'POST /ranked/search') return { status: 200, body: await ranked.search(pool, me.userId, at) };
+    if (path === 'POST /ranked/cancel') return { status: 200, body: await ranked.cancel(pool, me.userId, at) };
     if (path === 'GET /cups') return { status: 200, body: await cups.cupsView(pool, me.userId, at) };
     if (path === 'POST /cups/join') return { status: 200, body: await cups.join(pool, me.userId, at) };
     if (path === 'POST /cups/leave') return { status: 200, body: await cups.join(pool, me.userId, at, false) };
