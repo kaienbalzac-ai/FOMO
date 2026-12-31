@@ -90,6 +90,8 @@ test('a raise and a contract change the wage; a second answer is refused', async
 
 test('silence hurts, and so does a broken promise', async () => {
   const two = await q('SELECT id FROM players WHERE club_id=$1 ORDER BY id DESC LIMIT 2', [a.clubId]);
+  // The same start every time: an earlier test may have left one of them so low that a few quiet days lift him again
+  await q('UPDATE players SET morale=65, morale_date=$2 WHERE id = ANY($1::uuid[])', [two.map((p) => p.id), clock.toISOString().slice(0, 10)]);
   await put('RAISE', two[0].id, { pct: 10, apps: 5, rating: 7, goals: 0 }, 1);
   const id = await put('BENCHED', two[1].id, { matches: 5 }, 24);
   await call('POST', `/talks/${id}`, { answer: 'PROMISE' });
