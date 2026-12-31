@@ -10,21 +10,24 @@ const at = (left, top, width, height, backgroundColor, extra) => ({ position: 'a
 // How the whole body lies or leans, and what the arms do (degrees from hanging down)
 const POSE = {
   SLIDE: { turn: 78, drop: 5, arms: [-70, 110], kick: true }, LUNGE: { turn: 24, drop: 1, arms: [-60, 60], kick: true }, STUMBLE: { turn: -30, drop: 2, arms: [120, -120] },
-  DOWN: { turn: -88, drop: 6, arms: [30, -30] }, DIVE: { turn: 64, drop: 0, arms: [165, 195] }, CHEER: { turn: 0, drop: 0, arms: [155, -155] }, CARD: { turn: 0, drop: 0, arms: [10, 178] }, EAR: { turn: 0, drop: 0, arms: [10, -140] },
+  DOWN: { turn: -88, drop: 6, arms: [30, -30] }, RISE: { turn: -38, drop: 5, arms: [60, -20], kick: true }, KNEES: { turn: -8, drop: 5, arms: [118, -118], folded: true },
+  JUMP: { turn: 0, drop: 0, arms: [168, -168] }, HEAD: { turn: 0, drop: 0.5, arms: [196, 164] }, SORRY: { turn: 0, drop: 0, arms: [62, -62] }, PROTEST: { turn: 8, drop: 0, arms: [95, -95] }, WAIT: { turn: 0, drop: 0, arms: [28, -28] },
+  WHISTLE: { turn: 0, drop: 0, arms: [12, 158] }, POINT: { turn: 0, drop: 0, arms: [10, -92] }, PLAY_ON: { turn: 0, drop: 0, arms: [96, -96] }, DIVE: { turn: 64, drop: 0, arms: [165, 195] }, CHEER: { turn: 0, drop: 0, arms: [155, -155] }, CARD: { turn: 0, drop: 0, arms: [10, 178] }, EAR: { turn: 0, drop: 0, arms: [10, -140] },
 };
 
 // A little footballer seen from above and in front: big head, shirt, arms, shorts and boots. He runs, leans, slides, falls and cheers.
-export default function Figure({ id, x, y, shirt, edge = INK, shorts, text, number, small, pose, tick = 0, card, faded }) {
+export default function Figure({ id, x, y, shirt, edge = INK, shorts, text, number, small, pose, tick = 0, card, faded, mood, whistle }) {
   const last = useRef({ x, y, run: 0, way: 1, dx: 0 });
   const m = last.current, dx = x - m.x, dy = y - m.y, step = Math.hypot(dx, dy);
   if (step > 0) last.current = { x, y, run: m.run + Math.min(step, 1.2), way: Math.abs(dx) > 0.04 ? Math.sign(dx) : m.way, dx: m.dx * 0.6 + dx * 0.4 };
   const now = last.current, running = step > 0.1 && step < 3, p = POSE[pose];
-  const beat = pose === 'CHEER' ? tick * 0.45 : now.run * 2.7, swing = running || pose === 'CHEER' ? Math.sin(beat) : 0;
-  const hop = pose === 'CHEER' ? Math.abs(swing) * 4 : Math.abs(swing) * 1.1;
+  // Arms and legs keep moving in the poses that are alive: cheering, jumping, arguing
+  const lively = { CHEER: 0.45, JUMP: 0.62, PROTEST: 0.5 }[pose], beat = lively ? tick * lively + (number ?? 0) : now.run * 2.7, swing = running || lively ? Math.sin(beat) : 0;
+  const hop = pose === 'JUMP' ? Math.abs(swing) * 7 : pose === 'CHEER' ? Math.abs(swing) * 4 : Math.abs(swing) * 1.1;
   const turn = p ? p.turn * now.way : running ? Math.max(-13, Math.min(13, now.dx * 14)) : 0;
   const face = faceOf(id), skin = SKIN[face.skin], hair = face.hair === 0 ? skin : HAIR[face.skin > 3 ? face.hairColor % 2 : face.hairColor];
-  const arm = (side) => (p ? p.arms[side < 0 ? 0 : 1] + (pose === 'CHEER' ? swing * 14 : 0) : side * 12 + swing * 34);
-  const leg = (side) => (p?.kick ? (side > 0 ? 38 : -14) * now.way : swing * side * 32);
+  const arm = (side) => (p ? p.arms[side < 0 ? 0 : 1] + (lively ? swing * 14 : 0) : side * 12 + swing * 34);
+  const leg = (side) => (p?.folded ? 96 * now.way : p?.kick ? (side > 0 ? 38 : -14) * now.way : swing * side * 32);
   return (
     <View pointerEvents="none" style={{ transform: [{ scale: small ? 0.72 : 0.88 }], opacity: faded ? 0.5 : 1 }}>
       <View style={at(-8, 3.5, 17, 5.5, 'rgba(0,0,0,0.42)', { borderRadius: 6 })} />
@@ -49,7 +52,12 @@ export default function Figure({ id, x, y, shirt, edge = INK, shorts, text, numb
           <View style={at(-1, -1, 11, face.hair > 3 ? 5.2 : 4, hair, { borderBottomLeftRadius: now.way > 0 ? 1 : 4, borderBottomRightRadius: now.way > 0 ? 4 : 1 })} />
           <View style={at(now.way > 0 ? 4.4 : 1.6, 5.2, 1.3, 1.6, INK, { borderRadius: 1 })} />
           <View style={at(now.way > 0 ? 7 : 4.2, 5.2, 1.3, 1.6, INK, { borderRadius: 1 })} />
+          {mood === 'HAPPY' ? <View style={at(now.way > 0 ? 4.6 : 1.8, 7.2, 3.8, 2.2, '#FFFFFF', { borderWidth: 0.7, borderColor: INK, borderBottomLeftRadius: 2.2, borderBottomRightRadius: 2.2 })} /> : null}
+          {mood === 'SAD' ? <View style={at(now.way > 0 ? 5 : 2.2, 7.7, 2.8, 1.6, 'transparent', { borderTopWidth: 0.9, borderColor: INK, borderTopLeftRadius: 2, borderTopRightRadius: 2 })} /> : null}
+          {mood === 'PAIN' ? <View style={at(now.way > 0 ? 5.2 : 2.4, 7.1, 2.4, 2.4, '#5B1A1A', { borderWidth: 0.7, borderColor: INK, borderRadius: 1.4 })} /> : null}
+          {mood === 'ANGRY' ? <><View style={at(now.way > 0 ? 4 : 1.2, 4.4, 2, 0.9, INK, { transform: [{ rotate: '24deg' }] })} /><View style={at(now.way > 0 ? 6.8 : 4, 4.4, 2, 0.9, INK, { transform: [{ rotate: '-24deg' }] })} /><View style={at(now.way > 0 ? 5 : 2.2, 7.4, 2.8, 1.7, '#5B1A1A', { borderWidth: 0.7, borderColor: INK, borderRadius: 0.8 })} /></> : null}
         </View>
+        {whistle ? <>{[0, 1, 2].map((i) => <View key={i} style={at(17 + i * 2.6, 3 - i * 2.2, 3.4, 1.1, '#FFFFFF', { transform: [{ rotate: `${-34 + i * 30}deg` }] })} />)}<View style={at(12.6, 6.8, 4, 2.6, '#FACC15', { borderRadius: 1.2, borderWidth: 0.6, borderColor: INK })} /></> : null}
       </View>
     </View>
   );

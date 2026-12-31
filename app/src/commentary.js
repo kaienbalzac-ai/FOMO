@@ -27,6 +27,7 @@ const LINES = {
   SAVE: (x) => [`Good save by ${x.who}!`, `${x.who} keeps it out for ${x.club}.`, `${x.who} gets down well and stops the shot.`],
   MISS: (x) => [`${x.who} shoots, but it goes wide.`, `A chance for ${x.who}, and he misses the target.`, `${x.who} tries his luck. Off target.`],
   OFFSIDE: (x) => [`Offside! ${x.who} was ${x.metres < 1 ? 'just ' : ''}behind the last defender.`, `The flag is up. ${x.who} went too early.`, `${x.who} is caught offside.`],
+  GOAL_KICK: (x) => [`Behind for a goal kick to ${x.club}.`, `It goes over the line. Goal kick.`],
   THROW_IN: (x) => [`Out of play. Throw-in to ${x.club}.`],
   BLOCK: (x) => [`${x.who} throws himself in front of the shot!`, `Blocked by ${x.who}!`],
   REBOUND: () => ['The goalkeeper cannot hold it! The ball is loose in the box.'],

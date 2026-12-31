@@ -6,8 +6,8 @@ import { loadChoice, saveChoice } from '../storage';
 import { isStruggling } from '../matchReport';
 import { C } from '../theme';
 import { T } from '../ui';
-import { hurtOnes, noteNow, pictureNow, poses, silentCheck, wordNow } from '../matchArt';
-import { varNow } from '../liveState';
+import { focusOf, hurtOnes, lookOf, medicsNow, noteNow, refereeNow, pictureNow, poses, silentCheck, wordNow } from '../matchArt';
+import { shownAt, varNow } from '../liveState';
 import Figure from './MatchFigure';
 import { Picture } from './MatchArt';
 import StadiumBowl from './StadiumBowl';
@@ -69,14 +69,14 @@ function Lines() {
   );
 }
 
-function Officials({ frame, area, ms, off, card, checking }) {
+function Officials({ frame, area, ms, off, card, checking, acts, spot, away }) {
   const at = useRef(null);
-  if (at.current?.tick !== frame.tick) at.current = moveOfficials(at.current, frame);
+  if (at.current?.tick !== frame.tick) at.current = moveOfficials(at.current, frame, { spot, away });
   const flag = (up) => (up ? <><View style={{ position: 'absolute', left: 4, top: -24, width: 1.5, height: 16, backgroundColor: '#FFFFFF' }} /><View style={{ position: 'absolute', left: 5, top: -25, width: 11, height: 8, backgroundColor: '#F97316' }} /></>
     : <View style={{ position: 'absolute', left: 5, top: -11, width: 6, height: 5, backgroundColor: '#FACC15' }} />);
   return ['referee', 'near', 'far'].map((who) => (
     <Mover key={who} x={at.current[who].x} y={at.current[who].y} area={area} ms={ms}>
-      <Figure id={who} x={at.current[who].x} y={at.current[who].y} shirt="#38BDF8" shorts="#111118" small tick={frame.tick} pose={who === 'referee' ? (card ? 'CARD' : checking ? 'EAR' : null) : null} card={who === 'referee' ? card : null} />{who === 'referee' ? null : flag(off && who === (off.side === 'home' ? 'far' : 'near'))}
+      <Figure id={who} x={at.current[who].x} y={at.current[who].y} shirt="#38BDF8" shorts="#111118" small tick={frame.tick} pose={who === 'referee' ? (card ? 'CARD' : checking ? 'EAR' : acts?.pose) : null} whistle={who === 'referee' && !card && !!acts?.whistle} mood={who === 'referee' && card ? 'ANGRY' : null} card={who === 'referee' ? card : null} />{who === 'referee' ? null : flag(off && who === (off.side === 'home' ? 'far' : 'near'))}
     </Mover>
   ));
 }
@@ -116,17 +116,17 @@ function Word({ word, x, y, area }) {
 
 const CAMERA_KEY = 'fomo.camera';
 // Moves in when the ball is near a goal and follows it, the way a match looks on television
-function useCamera(frame, area) {
+function useCamera(frame, area, target) {
   const [on, setOn] = useState(true);
   const at = useRef({ x: 0, y: 0, zoom: 1, tick: -1 });
   useEffect(() => { loadChoice(CAMERA_KEY).then((x) => { if (x === 'wide') setOn(false); }); }, []);
-  const near = on && frame && frame.phase !== 'PRE_MATCH' ? (Math.abs(frame.ball.x - 52.5) > 30 ? 2 : 1.7) : 1;
+  const near = on && frame && frame.phase !== 'PRE_MATCH' ? (target.close ? 2.2 : Math.abs(target.x - 52.5) > 30 ? 2 : 1.7) : 1;
   if (frame && area && at.current.tick !== frame.tick) {
     const zoom = near, c = at.current;
     // How far the picture may slide without showing what is outside it
     const room = (size) => size * (zoom - 1) / 2;
     const slide = (part, size) => Math.min(room(size), Math.max(-room(size), -(part - 0.5) * size * zoom));
-    const to = { x: slide(frame.ball.x / 105, area.width), y: slide(frame.ball.y / 68, area.height) };
+    const to = { x: slide(target.x / 105, area.width), y: slide(target.y / 68, area.height) };
     at.current = { tick: frame.tick, x: c.x + (to.x - c.x) * 0.14, y: c.y + (to.y - c.y) * 0.14, zoom: c.zoom + (zoom - c.zoom) * 0.1 };
   }
   const { x, y, zoom } = at.current;
@@ -139,11 +139,13 @@ function useCamera(frame, area) {
 export default function MatchPitch({ frame, mine, onPick, live, ordered, ms = 100, star = null, ground = STARTER, mood = 0, numbers = null, goals = 0, events = null, weather = 'CLEAR', people = null, state = null, logos = null, children }) {
   const [area, setArea] = useState(null);
   const [view, setView] = useState(null); // the whole picture, stands included
-  const camera = useCamera(frame, area);
+  const camera = useCamera(frame, area, frame ? focusOf(frame, events) : null);
   const own = (p) => p.side === mine;
   const off = offsideNow(events, frame);
   const stand = poses(frame, events), picture = state ? pictureNow(state) : null, quiet = state ? silentCheck(state) : null, checking = state ? varNow(state) : null;
   const note = state ? noteNow(state) : null, hurt = hurtOnes(events);
+  const foul = events?.findLast((e) => e.type === 'FOUL'), foulSpot = foul && frame && frame.tick >= shownAt(events, foul) && frame.tick - shownAt(events, foul) < 60 ? frame.ball : null;
+  const celebrating = frame ? focusOf(frame, events).close : false;
   const word = useRef(null), trail = useRef([]);
   const saying = wordNow(frame, word.current);
   if (saying) word.current = saying;
@@ -171,22 +173,23 @@ export default function MatchPitch({ frame, mine, onPick, live, ordered, ms = 10
               <View style={[StyleSheet.absoluteFill, { overflow: 'hidden', borderWidth: 1, borderColor: LINE }]}><Lines /></View>
               {area ? <><Goal area={area} shake={right ? 0 : goals} color={side('home')} /><Goal right area={area} shake={right ? goals : 0} color={side('away')} /></> : null}
               {area && frame ? <Mover x={frame.ball.x} y={frame.ball.y} area={area} ms={ms}><View pointerEvents="none" style={{ position: 'absolute', left: -4 - high * 0.3, top: 0, width: 8 + high * 0.6, height: 4 + high * 0.3, borderRadius: 6, backgroundColor: `rgba(0,0,0,${0.6 - high * 0.05})` }} /></Mover> : null}
-              {area && frame ? <Officials frame={frame} area={area} ms={ms} off={off} checking={checking} card={picture?.type === 'YELLOW_CARD' ? YELLOW : picture?.type === 'RED_CARD' ? C.red : null} /> : null}
+              {area && frame ? <Officials frame={frame} area={area} ms={ms} off={off} checking={checking} acts={refereeNow(frame, events)} spot={foulSpot} away={celebrating} card={picture?.type === 'YELLOW_CARD' ? YELLOW : picture?.type === 'RED_CARD' ? C.red : null} /> : null}
               {area && off ? <View pointerEvents="none" style={{ position: 'absolute', top: 0, bottom: 0, left: off.line / 105 * area.width - 1, width: 2, backgroundColor: '#F97316' }} /> : null}
 {area && pace > 9 ? past.slice(0, -1).map((p, i) => <View key={p.tick} pointerEvents="none" style={{ position: 'absolute', left: p.x / 105 * area.width - 2.5, top: (p.y / 68 - p.z * LIFT / 68) * area.height - 3, width: 3 + i * 0.7, height: 3 + i * 0.7, borderRadius: 4, backgroundColor: '#E5E7EB', opacity: 0.08 + i * 0.07 }} />) : null}
               {area && frame ? [...frame.players].sort((a, b) => own(a) - own(b)).map((p) => (
-                <Mover key={p.id} x={p.x} y={p.y} z={Math.round(p.y) + (['SLIDE', 'DIVE', 'DOWN'].includes(stand.get(p.id)) ? 80 : 0)} area={area} ms={ms}>
+                <Mover key={p.id} x={p.x} y={p.y} z={Math.round(p.y) + (['SLIDE', 'DIVE', 'DOWN', 'RISE', 'KNEES'].includes(stand.get(p.id)) ? 80 : 0)} area={area} ms={ms}>
                   {p.id === star ? <View style={[disc(28), { top: -17, borderWidth: 2, borderColor: YELLOW }]} /> : null}
-                  <Figure id={p.id} x={p.x} y={p.y} tick={frame.tick} pose={stand.get(p.id)} number={numbers?.get(p.id)} {...kit(p)} edge={own(p) && ordered?.(p.id) ? C.white : undefined} />
+                  <Figure id={p.id} x={p.x} y={p.y} tick={frame.tick} pose={stand.get(p.id)} mood={lookOf(stand.get(p.id))} number={numbers?.get(p.id)} {...kit(p)} edge={own(p) && ordered?.(p.id) ? C.white : undefined} />
                   {own(p) && hurt.has(p.id) ? <View pointerEvents="none" style={{ position: 'absolute', left: -13, top: -23, width: 9, height: 9, borderRadius: 2, backgroundColor: C.white, borderWidth: 1, borderColor: '#0A0A0A' }}><View style={{ position: 'absolute', left: 2.5, top: 0.5, width: 2, height: 6, backgroundColor: C.red }} /><View style={{ position: 'absolute', left: 0.5, top: 2.5, width: 6, height: 2, backgroundColor: C.red }} /></View> : null}
                   {own(p) && isStruggling(live?.get(p.id)?.rating) ? <View pointerEvents="none" style={{ position: 'absolute', left: 6, top: -22, width: 6, height: 6, borderRadius: 3, backgroundColor: YELLOW, borderWidth: 1, borderColor: '#0A0A0A' }} /> : null}
-                  {own(p) && camera.near && people?.get(p.id) ? <View pointerEvents="none" style={{ position: 'absolute', left: -30, width: 60, top: 11 }}><T style={s.name} numberOfLines={1}>{people.get(p.id).name}</T></View> : null}
+                  {own(p) && camera.near && !celebrating && people?.get(p.id) ? <View pointerEvents="none" style={{ position: 'absolute', left: -30, width: 60, top: 11 }}><T style={s.name} numberOfLines={1}>{people.get(p.id).name}</T></View> : null}
                   {own(p) && energy(p) !== null ? (
                     <View pointerEvents="none" style={s.energy}><View style={{ height: 3, width: `${energy(p)}%`, backgroundColor: energy(p) < 35 ? C.redSoft : C.white }} /></View>
                   ) : null}
                   {own(p) && onPick ? <Pressable accessibilityRole="button" accessibilityLabel="Give this player an order or replace him" onPress={() => onPick(p.id)} style={[disc(34), { top: -24 }]} /> : null}
                 </Mover>
               )) : null}
+              {area && frame ? medicsNow(frame, events)?.map((m) => <Mover key={m.id} x={m.x} y={m.y} z={Math.round(m.y) + 90} area={area} ms={ms}><Figure id={m.id} x={m.x} y={m.y} shirt="#F8FAFC" shorts="#DC2626" number="+" text="#DC2626" tick={frame.tick} /></Mover>) : null}
               {area && frame ? (
                 <Mover x={frame.ball.x} y={frame.ball.y} up={frame.ball.z} z={200} area={area} ms={ms}>
                   <View pointerEvents="none" style={[disc(7.5 + high * 0.8), { marginTop: -2, backgroundColor: C.white, borderWidth: 1, borderColor: '#0B0B10', overflow: 'hidden', transform: [{ rotate: `${Math.round((frame.ball.x + frame.ball.y) * 70)}deg` }] }]}>

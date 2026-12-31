@@ -30,7 +30,13 @@ function looseTouch({ control, length, pressure, weather = 0, tired = 0, chemist
 
 const wallSize = (range) => clamp(Math.round(5 - (range - 18) / 5), 2, 5);
 
-// Minutes the referee adds at the end, from what stopped the match
-const addedMinutes = (seconds) => clamp(1 + Math.round(seconds / 5), 1, 3);
+// Minutes the referee adds at the end, from the time every stop would take in a real match
+const addedMinutes = (seconds) => clamp(Math.round(seconds / 60), ...config.match.stoppage.minutes);
 
-module.exports = { toLane, inTheWay, looseTouch, wallSize, addedMinutes };
+// Ticks a man needs before he is up and running again. Quick, strong and fresh players are up first.
+function downTicks([least, most], player, fatigue = 0) {
+  const nimble = clamp((((player.attrs?.pace ?? player.ovr ?? 60) + (player.attrs?.strength ?? player.ovr ?? 60)) / 2 - 35) / 60, 0, 1);
+  return Math.round((least + (most - least) * (1 - nimble)) * (1 + 0.25 * fatigue) * config.match.tickHz);
+}
+
+module.exports = { toLane, inTheWay, looseTouch, wallSize, addedMinutes, downTicks };

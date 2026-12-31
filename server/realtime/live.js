@@ -48,7 +48,7 @@ function createLive({ pool, lobbySeconds = config.live.lobbySeconds, introSecond
 
   const visibleTo = (event, side) => !PRIVATE.has(event.type) || event.side === side;
 
-  // Releases events and positions. Nothing is released during a VAR check, so the verdict is not spoiled.
+  // Releases events and positions. No event is released during a VAR check, so the verdict is not spoiled.
   function publish(m) {
     const snap = m.engine.snapshot();
     const reviewing = snap.phase === 'VAR_CHECK';
@@ -69,10 +69,11 @@ function createLive({ pool, lobbySeconds = config.live.lobbySeconds, introSecond
       for (const [conn, side] of m.viewers) if (visibleTo(e, side)) conn.send({ type: 'EVENT', fixtureId: String(m.fixture.id), event: e });
       if (RESHAPED.has(e.type)) for (const [conn, side] of m.viewers) if (side === e.side) conn.send({ type: 'SHAPE', fixtureId: String(m.fixture.id), shape: m.engine.shape(side) });
     }
-    if (!reviewing) {
+    // During a check they walk about and wait. That says nothing about the verdict, but a new moment would.
+    {
       m.frame = {
         tick: snap.tick, ball: { x: round(snap.ball.x), y: round(snap.ball.y), z: round(snap.ball.z) },
-        players: snap.players.map((p) => ({ id: p.id, side: p.side, x: round(p.x), y: round(p.y) })), moment: snap.moment,
+        players: snap.players.map((p) => ({ id: p.id, side: p.side, x: round(p.x), y: round(p.y) })), moment: reviewing ? m.frame?.moment ?? null : snap.moment,
       };
     }
     // Held during a VAR check too: its goals and ratings would give the verdict away

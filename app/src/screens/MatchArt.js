@@ -109,7 +109,7 @@ function CardPicture({ e, state, logos, width, height, color }) {
 }
 
 // The net drops over the picture and shakes, and the letters jump in one after the other
-export function GoalPicture({ e, state, width, height, color, ms = 3000 }) {
+export function GoalPicture({ e, state, width, height, color, ms = 2150 }) {
   const run = useRun(ms, e.seq), own = color(e.side), who = state.lineups[e.side].find((p) => p.id === e.playerId);
   const size = 26, wide = Math.ceil(width / size) + 1, tall = 6;
   return (
@@ -128,7 +128,7 @@ export function GoalPicture({ e, state, width, height, color, ms = 3000 }) {
           ))}
         </View>
         <Animated.View style={{ marginTop: 8, opacity: move(run, [0, 0.26, 0.32, 0.86, 0.92, 1], [0, 0, 1, 1, 0, 0]), flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: INK, borderRadius: 10, borderWidth: 2, borderColor: own, paddingVertical: 4, paddingHorizontal: 10 }}>
-          <Face id={e.playerId} size={34} /><View><T style={{ fontWeight: '900', fontSize: 14 }}>{who?.name}</T><T style={{ fontSize: 11, color: C.muted }}>{state.clubs[e.side]} · {e.minute}'</T></View>
+          <Face id={e.playerId} size={34} /><View><T style={{ fontWeight: '900', fontSize: 14 }}>{who?.name}</T><T style={{ fontSize: 11, color: C.muted }}>{state.clubs[e.side]} · {e.minute}'</T>{e.detail?.late ? <T style={{ fontSize: 12, fontWeight: '900', color: own }}>{e.detail.late === 'WINNER' ? 'LAST-MINUTE WINNER!' : 'LAST-MINUTE EQUALISER!'}</T> : null}</View>
         </Animated.View>
       </View>
       {Array.from({ length: 18 }, (_, i) => { const a = i / 18 * Math.PI * 2, far = 70 + scatter(i, 9) * 90; return <Animated.View key={i} style={{ position: 'absolute', left: width / 2, top: height * 0.38, width: 6, height: 10, borderRadius: 1, backgroundColor: PAPER[i % PAPER.length], opacity: move(run, [0, 0.16, 0.18, 0.5, 0.6, 1], [0, 0, 1, 1, 0, 0]), transform: [{ translateX: move(run, [0, 0.16, 0.55, 1], [0, 0, Math.cos(a) * far, Math.cos(a) * far]) }, { translateY: move(run, [0, 0.16, 0.35, 0.6, 1], [0, 0, Math.sin(a) * far * 0.6, Math.sin(a) * far * 0.6 + 60, Math.sin(a) * far * 0.6 + 60]) }, { rotate: `${i * 47}deg` }] }} />; })}
@@ -217,7 +217,28 @@ function HurtPicture({ e, state, width, height }) {
   );
 }
 
-const PICTURES = { INJURY: HurtPicture, ADDED_TIME: TimePicture, GOAL: GoalPicture, YELLOW_CARD: CardPicture, RED_CARD: CardPicture, PENALTY_AWARDED: PenaltyPicture, OFFSIDE: FlagPicture, SUBSTITUTION: BoardPicture };
+// The referee close up: cheeks full, brows down, and the whistle goes
+function WhistlePicture({ e, width, height }) {
+  const run = useRun(1500, e.seq), blow = move(run, [0, 0.16, 0.24, 0.32, 0.4, 0.5, 1], [1, 1, 1.12, 1, 1.12, 1, 1]);
+  return (
+    <Animated.View style={{ position: 'absolute', left: 10, top: height - 104, transform: [{ translateX: move(run, [0, 0.12, 0.86, 1], [-130, 0, 0, -130]) }] }}>
+      <View style={{ width: 92, height: 92, borderRadius: 18, borderWidth: 3, borderColor: '#FACC15', backgroundColor: '#0E3A2A', overflow: 'hidden' }}>
+        <View style={at(12, 66, 62, 40, '#38BDF8', { borderRadius: 14, borderWidth: 2, borderColor: INK })} />
+        <View style={at(20, 14, 46, 54, '#CE9466', { borderRadius: 21, borderWidth: 2, borderColor: INK, overflow: 'hidden' })}>
+          <View style={at(-2, -2, 50, 14, '#17120F')} />
+          {[[7, 16], [24, -16]].map(([l, turn]) => <View key={l} style={at(l, 17, 13, 3.4, '#17120F', { transform: [{ rotate: `${turn}deg` }] })} />)}
+          {[11, 27].map((l) => <View key={l} style={at(l, 23, 5, 6, INK, { borderRadius: 3 })} />)}
+        </View>
+        {[17, 49].map((l) => <Animated.View key={l} style={at(l, 43, 20, 18, '#DDA07A', { borderRadius: 10, borderWidth: 1.5, borderColor: INK, transform: [{ scale: blow }] })} />)}
+        <View style={at(38, 47, 30, 11, '#FACC15', { borderRadius: 5, borderWidth: 2, borderColor: INK })} />
+        {[0, 1, 2].map((i) => <Animated.View key={i} style={at(70 + i * 3, 36 + i * 11, 13, 3, '#FFFFFF', { opacity: move(run, [0, 0.16, 0.2, 0.52, 0.6, 1], [0, 0, 1, 1, 0, 0]), transform: [{ rotate: `${-28 + i * 28}deg` }] })} />)}
+      </View>
+      <View style={{ alignSelf: 'center', marginTop: -14, backgroundColor: INK, borderRadius: 6, borderWidth: 1.5, borderColor: '#FACC15', paddingHorizontal: 9 }}><T style={{ fontSize: 13, fontWeight: '900', color: '#FACC15' }}>FOUL!</T></View>
+    </Animated.View>
+  );
+}
+
+const PICTURES = { FOUL: WhistlePicture, INJURY: HurtPicture, ADDED_TIME: TimePicture, GOAL: GoalPicture, YELLOW_CARD: CardPicture, RED_CARD: CardPicture, PENALTY_AWARDED: PenaltyPicture, OFFSIDE: FlagPicture, SUBSTITUTION: BoardPicture };
 export function Picture({ e, ...rest }) {
   const Shape = PICTURES[e.type];
   return <View pointerEvents="none" style={[StyleSheet.absoluteFill, { overflow: 'hidden' }]} accessibilityLiveRegion="assertive"><Shape e={e} {...rest} /></View>;

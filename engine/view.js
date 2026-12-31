@@ -7,7 +7,8 @@ const P = require('./physics');
 const { DT, GOAL } = P;
 const GRAVITY = 9.81;
 const NET_DEPTH = 2; // metres behind the line
-const CELEBRATE = 45; // ticks the scorers run to the corner before walking back
+const CELEBRATE = 78, LATE = 138; // ticks the scorers celebrate before walking back
+const GROUND = 40, SLIDE = 15; // ticks a fouled man stays down, and the man who slid in
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 
 // Moves `o` towards a point like a spring: it speeds up, slows down and never jumps
@@ -40,6 +41,8 @@ function passAt(f, length) {
 function createView({ S, teams, events, takerOf, keeperOf, goalX }) {
   const people = new Map(); // player id -> { x, y, vx, vy }
   const ball = { x: S.ball.x, y: S.ball.y, z: 0, vx: 0, vy: 0, vz: 0 };
+  const rooted = new Map(); // player id -> tick until which he stays where he fell
+  let shown = [], wait = null, crowd = null; // who is on the pitch, where they stand during a check, and who runs to the referee
   let seen = 0, pass = null, loose = null, party = null, touch = 0, shot = null, dead = null, taker = null;
 
   function readEvents() {
@@ -47,7 +50,19 @@ function createView({ S, teams, events, takerOf, keeperOf, goalX }) {
       const e = events[seen];
       if (e.type === 'GOAL' || e.type === 'SHOOTOUT_GOAL') {
         loose = { kind: 'NET', side: e.side };
-        party = { side: e.side, id: e.playerId, until: S.tick + CELEBRATE, y: ball.y < 34 ? 6 : 62 };
+        party = { side: e.side, id: e.playerId, late: !!e.detail?.late, until: S.tick + (e.detail?.late ? LATE : CELEBRATE), y: ball.y < 34 ? 6 : 62 };
+      }
+      if (e.type === 'GOAL_DISALLOWED') party = null;
+      if (e.type === 'FOUL') {
+        rooted.set(e.detail.victimId, S.tick + (e.detail.down ?? GROUND));
+        rooted.set(e.playerId, S.tick + SLIDE);
+      }
+      if (e.type === 'INJURY') rooted.set(e.playerId, S.tick + 90);
+      // The two nearest team-mates go to the referee and complain
+      if (/_CARD$|^PENALTY_AWARDED$/.test(e.type) && S.dead) {
+        const side = e.type === 'PENALTY_AWARDED' ? (e.side === 'home' ? 'away' : 'home') : e.side, { spot } = S.dead;
+        const far = (p) => { const v = people.get(p.id); return v ? Math.hypot(v.x - spot.x, v.y - spot.y) : 99; };
+        crowd = { until: S.tick + 58, ids: teams[side].pitch.filter((p) => p.position !== 'GK' && p.id !== e.playerId).sort((a, b) => far(a) - far(b)).slice(0, 2).map((p) => p.id), x: ball.x, y: ball.y };
       }
       if (e.type === 'MISS' || e.type === 'SHOOTOUT_MISS') loose ??= { kind: 'OUT', side: e.side };
       if (e.type === 'SAVE') loose = { kind: 'HELD', side: e.side };
@@ -58,7 +73,23 @@ function createView({ S, teams, events, takerOf, keeperOf, goalX }) {
     }
   }
 
+  // A check: nobody knows yet. They stop, walk a few steps towards their own men and wait for the referee.
+  function standBy() {
+    if (!wait) {
+      wait = new Map();
+      const middle = {};
+      for (const side of ['home', 'away']) {
+        const mine = shown.filter((p) => p.side === side).map((p) => people.get(p.id));
+        middle[side] = { x: mine.reduce((n, v) => n + v.x, 0) / (mine.length || 1), y: mine.reduce((n, v) => n + v.y, 0) / (mine.length || 1) };
+      }
+      shown.forEach((p, i) => { const v = people.get(p.id), m = middle[p.side]; wait.set(p.id, p.keeper ? { x: v.x, y: v.y } : { x: v.x + (m.x - v.x) * 0.3 + (i % 3) - 1, y: v.y + (m.y - v.y) * 0.3 + (i % 5) * 0.8 - 1.6 }); });
+    }
+    for (const p of shown) { const v = people.get(p.id), to = wait.get(p.id); follow(v, to.x, to.y, 6, 5, 2.2); }
+  }
+
   function movePlayers() {
+    wait = null;
+    shown = ['home', 'away'].flatMap((side) => teams[side].pitch.map((p) => ({ id: p.id, side, keeper: p.position === 'GK' })));
     for (const side of ['home', 'away']) for (const p of teams[side].pitch) {
       let v = people.get(p.id);
       if (!v) {
@@ -67,13 +98,22 @@ function createView({ S, teams, events, takerOf, keeperOf, goalX }) {
         v = { x: off ? 52.5 : p.x, y: off ? 68 : p.y, vx: 0, vy: 0 };
         people.set(p.id, v);
       }
-      let x = p.x, y = p.y;
-      if (party && S.tick < party.until && p.side === party.side && p.position !== 'GK') {
+      let x = p.x, y = p.y, top = null;
+      if (S.tick < Math.max(rooted.get(p.id) ?? 0, p.downUntil ?? 0)) { x = v.x + v.vx * 0.12; y = v.y + v.vy * 0.12; top = 3; } // he slides to a stop and lies there
+      else if (party?.late && S.tick < party.until && p.side === party.side) {
+        // The last minute: the scorer runs to the crowd, and every one of them, the goalkeeper too, runs to him
+        const gx = goalX(party.side), back = gx === 105 ? -1 : 1, i = teams[side].pitch.indexOf(p), edge = party.y < 34 ? 2.5 : 65.5;
+        const at = { x: gx + back * 14, y: edge };
+        if (p.id === party.id) ({ x, y } = at);
+        else { const turn = i * 2.4, r = 1.3 + (i % 3) * 0.9; x = at.x + Math.cos(turn) * r * 1.3; y = clamp(at.y + Math.sin(turn) * r, 0.5, 67.5); }
+        top = p.id === party.id ? 8.6 : 11.5;
+      } else if (party && S.tick < party.until && p.side === party.side && p.position !== 'GK') {
         // The scorer heads for the corner flag, and the others follow him
         const gx = goalX(party.side), back = gx === 105 ? -1 : 1, i = teams[side].pitch.indexOf(p);
         if (p.id === party.id) { x = gx + back * 5; y = party.y; }
         else if (Math.abs(v.x - gx) < 60) { x = gx + back * (8 + (i % 4) * 2.2); y = party.y + (party.y < 34 ? 1 : -1) * ((i % 3) * 2.4); }
-      } else if (S.dead && p === taker) { x = S.dead.spot.x; y = S.dead.spot.y; }
+      } else if (crowd && S.tick < crowd.until && crowd.ids.includes(p.id)) { x = crowd.x + (crowd.ids[0] === p.id ? 3 : -3); y = crowd.y + (crowd.y > 34 ? -4.5 : 4.5); }
+      else if (S.dead && p === taker) { x = S.dead.spot.x; y = S.dead.spot.y; }
       else if (S.shot && p === S.shot.keeper) { // off his line and across the goal with the ball
         const gx = goalX(S.shot.side);
         x = gx + (gx === 105 ? -0.8 : 0.8);
@@ -82,7 +122,9 @@ function createView({ S, teams, events, takerOf, keeperOf, goalX }) {
       const far = Math.hypot(x - v.x, y - v.y);
       // Quick men reach a higher speed and turn more sharply; tired legs lose a little of both. Slower ones take a wider arc.
       const legs = clamp(((p.attrs?.pace ?? p.ovr ?? 60) - 30) / 65, 0, 1) - (p.fatigue ?? 0) * 0.35, grip = 40 + legs * 34;
-      follow(v, x, y, grip, 2 * Math.sqrt(grip), far > 12 ? 15 : 9.4 + legs * 2.6);
+      // Nobody sprints while the match is stopped, unless he still has a long way to go
+      const walk = S.pause > 12 && far < 14 ? 4.6 : null;
+      follow(v, x, y, grip, 2 * Math.sqrt(grip), top ?? walk ?? (far > 12 ? 15 : 9.4 + legs * 2.6));
     }
   }
 
@@ -174,6 +216,7 @@ function createView({ S, teams, events, takerOf, keeperOf, goalX }) {
       if (S.phase === 'VAR_CHECK') { // everyone waits for the referee, but a ball on its way into the net still gets there
         if (events.slice(seen).some((e) => e.type === 'GOAL')) loose = { kind: 'NET', side: events.findLast((e) => e.type === 'GOAL').side };
         if (loose?.kind === 'NET') run();
+        standBy();
         return;
       }
       readEvents();
@@ -182,6 +225,7 @@ function createView({ S, teams, events, takerOf, keeperOf, goalX }) {
       moveBall();
     },
     ball: () => ({ x: ball.x, y: ball.y, z: ball.z }),
+    players: () => shown.map(({ id, side }) => { const v = people.get(id); return { id, side, x: v.x, y: v.y }; }),
     player: (p) => { const v = people.get(p.id); return v ? { x: v.x, y: v.y } : { x: p.x, y: p.y }; },
   };
 }

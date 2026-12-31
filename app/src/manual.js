@@ -9,7 +9,7 @@ export const MANUAL = [
   { icon: '⚽', title: 'Match day', lines: [
     'League matches start by themselves at a fixed time every day. Your team plays even when you are away.',
     'Both teams walk out first, five seconds each, with their club songs. Use that time to check your plan.',
-    'A match lasts about five and a half minutes.',
+    'A match lasts about six and a half minutes. The clock waits for fouls, cards, corners and goals.',
     'Bots change their plan too. They attack when they are behind and protect a lead late on.',
     'QUICK MATCH finds a bot at once. Check your plan, tap NEXT and the match starts.',
     'Tap TEAM · FORMATION in a match to change your shape, swap two players or bring one on. At half time you do it in the dressing room.',
@@ -75,6 +75,7 @@ export const MANUAL = [
     'Low crosses and passes back to the edge of the box suit quick teams. High crosses need a strong header of the ball.',
     'Defenders close to the ball block shots. A blocked or spilled shot can fall to anyone.',
     'Pressing wins the ball high up but burns energy. Below 40% energy a player is slower and less sure. Fresh substitutes are quicker for a while.',
+    'A man who slides in and misses lies on the grass for a second or two. Dribblers profit.',
     'Changing your formation unsettles the team for a few seconds.',
     'A bigger and fuller stadium helps your team a little at home, above all late in the match.',
   ] },
@@ -84,8 +85,9 @@ export const MANUAL = [
     'A red and white cross means a player has a knock. He can play on, but he is slower.',
     'A badly hurt player must come off. You have five seconds to choose who comes on, or your best substitute goes on by himself.',
     'He misses the next one to three days of league and cup matches. Friendlies, Daily Cups and the World Cup never cost you a player.',
-    'The referee adds one to three minutes for goals, changes, injuries and time wasting. Wasting too much time brings a yellow card.',
+    'The referee adds one to six minutes for goals, changes, cards, VAR checks, injuries and time wasting, and he lets an attack finish. Wasting too much time brings a yellow card.',
     'There is no offside from a throw-in.',
+    'A ball over the goal line is a corner if a defender touched it last, and a goal kick if an attacker did.',
   ] },
   { icon: '🏆', title: 'Daily Cup and World Cup', lines: [
     'There is a new cup every day for 16 clubs. Join for free before entry closes. The champion is known the same day.',

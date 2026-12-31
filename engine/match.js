@@ -5,7 +5,7 @@ const { stream } = require('./rng');
 const P = require('./physics');
 const { moraleModifier } = require('./morale');
 const { createView } = require('./view');
-const { inTheWay, looseTouch, wallSize, addedMinutes } = require('./duels');
+const { inTheWay, looseTouch, wallSize, addedMinutes, downTicks } = require('./duels');
 const { WEATHER } = require('../shared/weather');
 const { SHAPE } = require('./lineup');
 const { defaultInstructions, familiarity, roleSuitability, defaultRole, formation, cellsOf, isBackCell, cellById, gridFormationId, minimumDefenders, roleEffect, NO_WORK, roles, playerInstructions, definitions: tacticRules } = require('../shared/tactics');
@@ -28,7 +28,7 @@ const other = (s) => (s === 'home' ? 'away' : 'home');
 const dir = (s) => (s === 'home' ? 1 : -1);
 const goalX = (s) => (s === 'home' ? 105 : 0); // goal that side s attacks
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
-const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+const dist = (a, b) => { const x = a.x - b.x, y = a.y - b.y; return Math.sqrt(x * x + y * y); }; // asked thousands of times a second
 const round = (v) => Math.round(v * 10) / 10 + 0; // + 0 turns -0 into 0: the database cannot keep -0
 const cm = (v) => Math.round(v * 100) / 100 + 0;
 const toPitch = (side, x, y) => (side === 'home' ? { x, y } : { x: 105 - x, y: 68 - y });
@@ -44,7 +44,7 @@ function createMatch(setup, { view: wanted = false } = {}) {
     PRE_MATCH: secs(CFG.preMatchSeconds),
     FIRST_HALF: (CFG.halfSeconds + CFG.addedSeconds) * HZ,
     HALF_TIME: secs(CFG.halfTimeSeconds),
-    SECOND_HALF: CFG.halfSeconds * HZ + secs([0, CFG.maxStoppageSeconds]),
+    SECOND_HALF: (CFG.halfSeconds + CFG.addedSeconds) * HZ,
     ET_BREAK: ET.breakSeconds * HZ,
     ET_FIRST: ET.halfSeconds * HZ,
     ET_SECOND: ET.halfSeconds * HZ,
@@ -89,7 +89,7 @@ function createMatch(setup, { view: wanted = false } = {}) {
         ...toPitch(side, Math.min(sx, 50), sy), yellow: false, focus: 0,
         // Tired legs from earlier matches: part of the missing energy is there from kick-off
         fatigue: clamp((100 - (p.energy ?? 100)) / 100 * CFG.startFatigueShare, 0, 1), tackleReady: 0,
-        beaten: 0, knock: false, freshUntil: 0, foulCount: 0, order: null,
+        downUntil: 0, knock: false, freshUntil: 0, foulCount: 0, order: null,
       };
     };
     const instructions = t.tactics?.instructions ?? defaultInstructions();
@@ -128,7 +128,7 @@ function createMatch(setup, { view: wanted = false } = {}) {
     score: { home: 0, away: 0 }, ball: { x: 52.5, y: 34, z: 0 },
     owner: null, pass: null, shot: null, dead: null, decideAt: 0, lastPass: null, counter: null,
     stats: { home: blank(), away: blank() }, pens: null, minuteMark: 0,
-    stops: 0, advantage: null, toBook: [], lostAt: { home: -999, away: -999 }, hurt: null, wings: { home: { LEFT: 0, RIGHT: 0 }, away: { LEFT: 0, RIGHT: 0 } },
+    stops: 0, advantage: null, toBook: [], lostAt: { home: -999, away: -999 }, hurt: null, waited: 0, wings: { home: { LEFT: 0, RIGHT: 0 }, away: { LEFT: 0, RIGHT: 0 } },
   };
   function blank() { return { shots: 0, onTarget: 0, fouls: 0, yellows: 0, reds: 0, freeKickShots: 0, freeKickGoals: 0, offsides: 0, possessionTicks: 0 }; }
 
@@ -327,9 +327,10 @@ function createMatch(setup, { view: wanted = false } = {}) {
   const captainOf = (team) => team.captainPriority
     .map((id) => team.pitch.find((player) => player.id === id))
     .find(Boolean)
-    ?? [...team.pitch].sort((a, b) => (
-      (b.attrs.leadership ?? b.ovr) - (a.attrs.leadership ?? a.ovr) || String(a.id).localeCompare(String(b.id))
-    ))[0];
+    ?? team.pitch.reduce((best, p) => {
+      const more = best ? (p.attrs.leadership ?? p.ovr) - (best.attrs.leadership ?? best.ovr) : 1;
+      return more > 0 || (more === 0 && String(p.id).localeCompare(String(best.id)) < 0) ? p : best;
+    }, null);
   const mods = (side) => {
     const t = teams[side], s = TUNE.strategies[t.strategy], w = t.tweak ? TUNE.tweaks[t.tweak.name] : null;
     const mentality = TUNE.mentalities[t.mentality];
@@ -431,6 +432,11 @@ function createMatch(setup, { view: wanted = false } = {}) {
   const nearest = (side, point, not) =>
     teams[side].pitch.filter((p) => p !== not).reduce((best, p) => (!best || dist(p, point) < dist(best, point) ? p : best), null);
 
+  // Men short of a back four, the holding midfielder counted as one
+  const thin = (side) => Math.max(0, 4 - teams[side].pitch.filter((p) => ['CB', 'FB', 'DM'].includes(p.slotPositionOop)).length);
+  const up = (p) => S.tick >= p.downUntil; // on his feet
+  const nearestUp = (side, point) => teams[side].pitch.filter(up).reduce((best, p) => (!best || dist(p, point) < dist(best, point) ? p : best), null);
+
   function giveBall(player, delay = 12) {
     S.owner = player; S.pass = null; S.shot = null; S.dead = null;
     Object.assign(S.ball, { x: player.x, y: player.y, z: 0 });
@@ -442,8 +448,12 @@ function createMatch(setup, { view: wanted = false } = {}) {
   const upfieldOf = (side, x) => (side === 'home' ? x : 105 - x);
   // The last defender but one (the keeper counts), and the line a man must not be past when the ball is played
   function offsideLine(side, ballX = S.ball.x) {
-    const last = teams[other(side)].pitch.map((p) => ({ p, x: upfieldOf(side, p.x) })).sort((a, b) => b.x - a.x)[1];
-    return { x: Math.max(52.5, upfieldOf(side, ballX), last?.x ?? 0), defender: last?.p ?? null };
+    let deepest = null, last = null, far = -Infinity, x = -Infinity; // the last man, and the one before him
+    for (const p of teams[other(side)].pitch) {
+      const at = upfieldOf(side, p.x);
+      if (at > far) { last = deepest; x = far; deepest = p; far = at; } else if (at > x) { last = p; x = at; }
+    }
+    return { x: Math.max(52.5, upfieldOf(side, ballX), last ? x : 0), defender: last };
   }
   // Attackers wait on the line; a man who reads the game well times it better, and a trap makes it harder
   const holdBack = new Map();
@@ -483,6 +493,9 @@ function createMatch(setup, { view: wanted = false } = {}) {
   }
   const counterPower = (side) => (S.counter?.side === side && S.tick < S.counter.until && possessionSide() === side ? S.counter.power : 0);
 
+  // The clock waits while the ball is fetched, a man gets up or the referee writes a name down
+  function stopClock(why) { S.pause = CFG.stopTicks[why] ?? 0; }
+
   function setPiece(kind, side, spot, delay = 30) {
     S.missed = S.tight = null;
     S.counter = null;
@@ -492,11 +505,13 @@ function createMatch(setup, { view: wanted = false } = {}) {
     let slow = 0;
     if (['THROW_IN', 'GOAL_KICK', 'FREE_KICK'].includes(kind) && playing() && mods(side).timeWasting) {
       slow = PLAY.waste.ticks;
+      S.stops += CFG.stoppage.waste;
       const t = teams[side];
       t.delays = (t.delays ?? 0) + 1;
       if (t.delays === PLAY.waste.warnings) S.toBook.push([kind === 'GOAL_KICK' ? keeperOf(side) : nearest(side, spot), 'TIME_WASTING']);
     }
     S.dead = { kind, side, spot, at: S.tick + delay + slow };
+    if (playing() || S.phase === 'VAR_CHECK') stopClock(kind);
   }
   const kickOff = (side) => {
     for (const s of SIDES) for (const p of teams[s].pitch) {
@@ -535,6 +550,7 @@ function createMatch(setup, { view: wanted = false } = {}) {
   }
   function check(kind, overturned, why) {
     S.reviews += 1;
+    S.stops += CFG.stoppage.var;
     S.resume = S.phase; S.phase = 'VAR_CHECK';
     // the tick that raised the check counts as part of it
     S.varTicks = Math.round(rng.range(...config.var.durationSeconds) * HZ) - 1;
@@ -623,6 +639,15 @@ function createMatch(setup, { view: wanted = false } = {}) {
     return undefined;
   }
 
+  // Over the goal line off an attacker: the defenders start again with a goal kick
+  function behind(side) {
+    if (S.phase === 'PENALTIES') return undefined;
+    emit('GOAL_KICK', side, keeperOf(side));
+    setPiece('GOAL_KICK', side, toPitch(side, 6, S.ball.y < 34 ? 27 : 41));
+    stopClock('BEHIND');
+    return true;
+  }
+
   function flyShot() {
     const sh = S.shot, b = S.ball, px = b.x, py = b.y, pz = b.z, gx = goalX(sh.side);
     P.stepBall(b);
@@ -644,7 +669,7 @@ function createMatch(setup, { view: wanted = false } = {}) {
     const defending = other(sh.side);
     const inShootout = S.phase === 'PENALTIES';
     const restart = () => (inShootout ? shootoutKick(sh.side, false) : setPiece('GOAL_KICK', defending, toPitch(defending, 6, 34)));
-    if (b.t >= 4 || !P.onTarget(hit)) { if (sh.log?.quality > 0.2 && sh.kind === 'OPEN') tally(sh.shooter, 'bigMisses'); emit('MISS', sh.side, sh.shooter); return restart(); }
+    if (b.t >= 4 || !P.onTarget(hit)) { if (sh.log?.quality > 0.2 && sh.kind === 'OPEN') tally(sh.shooter, 'bigMisses'); emit('MISS', sh.side, sh.shooter); return behind(defending) ?? restart(); }
     if (!inShootout) { S.stats[sh.side].onTarget += 1; tally(sh.shooter, 'onTarget'); }
 
     // Harder to save: corners, pace and movement. Keeper skill and tweaks matter.
@@ -679,8 +704,10 @@ function createMatch(setup, { view: wanted = false } = {}) {
       return restart();
     }
     if (inShootout) return shootoutKick(sh.side, true);
-    S.stops += 2;
-    emit('GOAL', sh.side, sh.shooter, { kind: sh.kind, style: sh.style, ...(sh.header && { header: true }), ...(sh.turned && { deflected: true }) });
+    S.stops += CFG.stoppage.goal;
+    // A goal at the very end that wins it or saves it is celebrated by the whole team
+    const lead = S.score[sh.side] - S.score[defending], late = minute() >= 85 ? { 0: 'WINNER', [-1]: 'EQUALISER' }[lead] : undefined;
+    emit('GOAL', sh.side, sh.shooter, { kind: sh.kind, style: sh.style, ...(late && { late }), ...(sh.header && { header: true }), ...(sh.turned && { deflected: true }) });
     S.score[sh.side] += 1;
     if (sh.kind === 'FREE_KICK') S.stats[sh.side].freeKickGoals += 1;
     if (reviewGoal(sh.side, sh.kind)) {
@@ -698,7 +725,7 @@ function createMatch(setup, { view: wanted = false } = {}) {
       if (maker) { tally(maker, 'assists'); emit('ASSIST', sh.side, maker, { goalBy: sh.shooter.id }); }
     }
     kickOff(defending);
-    S.pause = CFG.goalPauseSeconds * HZ; // the clock waits while they celebrate and walk back
+    S.pause = (late ? CFG.lateGoalPauseSeconds : CFG.goalPauseSeconds) * HZ; // the clock waits while they celebrate and walk back
     return undefined;
   }
 
@@ -745,7 +772,7 @@ function createMatch(setup, { view: wanted = false } = {}) {
     t.pitch = t.pitch.filter((p) => p !== player);
     S.stats[player.side].reds += 1;
     tally(player, 'reds');
-    S.stops += 2;
+    S.stops += CFG.stoppage.card;
     for (const p of t.pitch) shift(p, FOCUS.events.teamRed);
     emit('RED_CARD', player.side, player, { reason });
   }
@@ -753,6 +780,7 @@ function createMatch(setup, { view: wanted = false } = {}) {
   function book(player, reason) {
     if (player.yellow) return review('secondYellow') ? undefined : sendOff(player, 'SECOND_YELLOW');
     player.yellow = true;
+    S.stops += CFG.stoppage.card;
     S.stats[player.side].yellows += 1;
     tally(player, 'yellows');
     return emit('YELLOW_CARD', player.side, player, { reason });
@@ -787,6 +815,15 @@ function createMatch(setup, { view: wanted = false } = {}) {
     tackler.foulCount = (tackler.foulCount ?? 0) + 1;
     if (unseen) check('penalty', true, { reason: 'FOUL_MISSED', way: 'MONITOR', given: true });
     emit('FOUL', tackler.side, tackler, { victimId: victim.id });
+    S.stops += CFG.stoppage.foul;
+    const told = events.at(-1), lead = S.score[side] - S.score[tackler.side];
+    // How long he stays down: a push is nothing, a hard tackle hurts, and a side protecting a lead is in no hurry
+    const lies = (hard) => {
+      const slow = lead > 0 && (mods(side).timeWasting || (lead === 1 && minute() >= 82)) ? CFG.down.wasting : 1;
+      told.detail.down = Math.round(downTicks(hard ? CFG.down.hard : CFG.down.light, victim, victim.fatigue) * slow);
+      S.pause = Math.max(S.pause, told.detail.down + 12);
+    };
+    const hard = rng.chance(0.15), carded = () => hard || events.some((e) => e.seq > told.seq && /_CARD$/.test(e.type));
     // The last man, in front of goal: sent off, or only booked if he tried for the ball in the box and gave a penalty
     const up = (p) => (side === 'home' ? p.x : 105 - p.x), clear = 105 - up(victim) < 28 && Math.abs(victim.y - 34) < 14
       && !teams[tackler.side].pitch.some((p) => p !== tackler && p.position !== 'GK' && up(p) > up(victim) - 0.5);
@@ -808,7 +845,8 @@ function createMatch(setup, { view: wanted = false } = {}) {
         return setPiece('GOAL_KICK', tackler.side, toPitch(tackler.side, 6, 34));
       }
       announceTaker(side, penaltyTaker(side));
-      return setPiece('PENALTY', side, { x: goalX(side) - 11 * dir(side), y: 34 }, PENALTY_WAIT);
+      setPiece('PENALTY', side, { x: goalX(side) - 11 * dir(side), y: 34 }, PENALTY_WAIT);
+      return lies(carded());
     }
     if (wrongSpot && canCheck()) {
       emit('PENALTY_AWARDED', side, victim);
@@ -816,6 +854,8 @@ function createMatch(setup, { view: wanted = false } = {}) {
       emit('PENALTY_OVERTURNED', side, victim);
     }
     setPiece('FREE_KICK', side, spot);
+    lies(carded());
+    if (carded() && !hard) S.pause = Math.max(S.pause, CFG.stopTicks.CARD);
     return hurt(victim, PLAY.knock.foul);
   }
 
@@ -824,7 +864,7 @@ function createMatch(setup, { view: wanted = false } = {}) {
     if (p.position === 'GK' || p.knock || S.hurt || !rng.chance(chance * (p.fatigue > 0.6 ? PLAY.knock.tired : 1))) return;
     if (!rng.chance(PLAY.knock.bad)) { p.knock = true; emit('KNOCK', p.side, p); return; }
     p.knock = true;
-    S.stops += 5;
+    S.stops += CFG.stoppage.injury;
     emit('INJURY', p.side, p);
     if (!S.dead) setPiece('DROP_BALL', p.side, { x: clamp(p.x, 3, 102), y: clamp(p.y, 3, 65) });
     S.dead.at = Math.max(S.dead.at, S.tick + PLAY.knock.waitSeconds * HZ);
@@ -1052,7 +1092,7 @@ function createMatch(setup, { view: wanted = false } = {}) {
     let roll = rng() * options.reduce((a, o) => a + o.w, 0);
     const to = (options.find((o) => (roll -= o.w) <= 0) ?? options[0]).p;
     const length = dist(from, to);
-    const marker = nearest(other(side), to);
+    const marker = nearestUp(other(side), to) ?? nearest(other(side), to);
     const attack = skill(from, 'passing', 'creativity') * m.attack;
     const defend = skill(marker, 'positioning', 'tackling') * mods(marker.side).defence;
     const beatsTrap = traits.has('BEATS_OFFSIDE_TRAP') || to.traits.includes('BEATS_OFFSIDE_TRAP');
@@ -1066,14 +1106,16 @@ function createMatch(setup, { view: wanted = false } = {}) {
     const errorReduction = Math.min(0.02, chemistry * 0.0002);
     const traitErrorReduction = traits.has('DICTATES_TEMPO') ? 0.015 : 0;
     // Bodies between the two, more or fewer men in midfield, a turn to play it backwards, and a team still finding its new shape
-    const high = length >= 24, blockers = thrown ? [] : inTheWay(foes.filter((f) => f !== marker && f.position !== 'GK'), from, to, high);
+    const high = length >= 24, blockers = thrown ? [] : inTheWay(foes.filter((f) => f !== marker && f.position !== 'GK' && up(f)), from, to, high);
     const middle = (s) => teams[s].pitch.filter((p) => ['DM', 'CM', 'AM'].includes(p.slotPositionIp)).length;
     const more = Math.abs(upfieldOf(side, from.x) - 52.5) < 18 ? clamp(middle(side) - middle(other(side)), -3, 3) * PLAY.midfield : 0;
+    // Few men at the back leave room everywhere behind them
+    const gaps = upfieldOf(side, from.x) > 40 ? thin(other(side)) * PLAY.thin.pass : 0;
     const back = (to.x - from.x) * dir(side) < -4 ? -0.012 : 0, lost = S.tick < (teams[side].unsettledUntil ?? 0) ? PLAY.unsettled.passing * teams[side].changes : 0;
     // A high ball into the box is won or lost in the air
     const aerial = high && !thrown && wideOrigin && upfieldOf(side, to.x) > 84 && Math.abs(to.y - 34) < 14 && dist(marker, to) < 3;
     const inAir = aerial ? clamp(PLAY.cross.aerial + weather.air + (skill(to, 'aerial', 'strength') - skill(marker, 'aerial', 'strength')) / PLAY.cross.gap + (skill(from, 'crossing') - 60) / 300, 0.2, 0.8) : 1;
-    const success = Math.min(inAir, clamp(0.84 + TUNE.passBase + weather.passing + (high ? weather.air : 0) - Math.min(2, blockers.length) * PLAY.lane.loss * (1 - Math.min(1, counterPower(side))) + more + back - lost + (thrown ? 0.08 : 0) + (attack - defend) / 120 - length / 220
+    const success = Math.min(inAir, clamp(0.84 + TUNE.passBase + weather.passing + (high ? weather.air : 0) - Math.min(2, blockers.length) * PLAY.lane.loss * (1 - Math.min(1, counterPower(side))) + more + gaps + back - lost + (thrown ? 0.08 : 0) + (attack - defend) / 120 - length / 220
       + Math.min(dist(marker, to), 8) / 60 - trap - executionError + errorReduction + traitErrorReduction + orderOf(from).passing
       + (from.individualInstructions.includes('PASS_SHORTER') ? 0.035 * m.adherence : 0)
       - crowd * crowd * TUNE.crowding.loss, 0.35, 0.97));
@@ -1088,6 +1130,9 @@ function createMatch(setup, { view: wanted = false } = {}) {
       const wide = Math.abs(to.y - 34) > 17;
       if (blockers.length && rng.chance(PLAY.lane.steal)) end = blockers[0].f;
       else if (wide && rng.chance(PLAY.lane.out)) { out = { x: clamp(to.x + rng.range(-3, 3), 2, 103), y: to.y < 34 ? 0 : 68 }; end = { ...out, id: null, side: other(side) }; }
+      // Too long, or put behind by a defender
+      else if (upfieldOf(side, to.x) > 84 && rng.chance(PLAY.lane.over)) { out = { x: goalX(side), y: to.y < 34 ? rng.range(8, 28) : rng.range(40, 60), over: true }; end = { ...out, id: null, side: other(side) }; }
+      else if (upfieldOf(side, to.x) > 80 && rng.chance(PLAY.lane.corner)) { out = { x: goalX(side), y: to.y < 34 ? 0 : 68, corner: true }; end = { x: goalX(side), y: to.y < 34 ? rng.range(6, 26) : rng.range(42, 62), id: null, side }; }
     }
     // The keeper reads a ball into the space behind his defence, and gets there first if he can
     if (good && behind) {
@@ -1107,6 +1152,8 @@ function createMatch(setup, { view: wanted = false } = {}) {
     recordPass(ps.fromPlayerId, ps.targetPlayerId, false);
     recordLoss(ps.fromPlayerId, ps.side, ps.from.x, ps.from.y, 'OUT');
     S.lastPass = null;
+    if (ps.out.over) return behind(ps.to.side);
+    if (ps.out.corner) { emit('CORNER_AWARDED', ps.side, null); return setPiece('CORNER', ps.side, ps.out); }
     emit('THROW_IN', ps.to.side, null);
     return setPiece('THROW_IN', ps.to.side, ps.out, 24);
   }
@@ -1157,11 +1204,10 @@ function createMatch(setup, { view: wanted = false } = {}) {
       p.y = clamp(p.y + (34 - p.y) * 0.004, 1, 67);
     }
     Object.assign(S.ball, { x: p.x, y: p.y, z: 0 });
-    const closing = lengths[S.phase] - S.phaseTick <= 4 * HZ; // no shots or tackles at the whistle
 
-    const foe = nearest(other(side), p);
+    const foe = nearestUp(other(side), p) ?? nearest(other(side), p);
     const marker = foe.position === 'GK' ? null : foe;
-    if (!closing && marker && dist(marker, p) < 2.5 * mods(marker.side).press * orderOf(marker).tackleRange * (marker.individualInstructions.includes('CLOSE_DOWN_MORE') ? 1.12 : 1) && S.tick >= marker.tackleReady) {
+    if (marker && dist(marker, p) < 2.5 * Math.sqrt(mods(marker.side).press) * orderOf(marker).tackleRange * (marker.individualInstructions.includes('CLOSE_DOWN_MORE') ? 1.12 : 1) && S.tick >= marker.tackleReady) {
       marker.tackleReady = S.tick + 25;
       const careful = Math.abs(goalX(side) - p.x) < 16.5 && Math.abs(p.y - 34) < 20.16 ? TUNE.boxFoulFactor : 1;
       const defensive = mods(marker.side);
@@ -1173,7 +1219,7 @@ function createMatch(setup, { view: wanted = false } = {}) {
       const def = skill(marker, 'tackling', 'strength') * defensive.defence * defensive.tackling * (giantKiller(marker.side) ? 1.15 : 1) * orderOf(marker).tackle * bite.tackle;
       // Pressed from behind, a strong man who reads the game shields it
       const shielded = dir(side) * (p.x - marker.x) > 0.6;
-      const att = (shielded ? skill(p, 'dribbling', 'technique', 'strength', 'decisions') : skill(p, 'dribbling', 'technique')) * m.attack * orderOf(p).dribble * workOf(p, 'ip').dribble;
+      const att = (shielded ? skill(p, 'dribbling', 'technique', 'strength', 'decisions') : skill(p, 'dribbling', 'technique')) * m.attack * orderOf(p).dribble * workOf(p, 'ip').dribble * (1 + thin(marker.side) * PLAY.thin.dribble);
       if (rng.chance(0.75 * def / (def + att))) {
         recordLoss(p.id, side, p.x, p.y, 'TACKLED');
         tally(marker, 'tackles');
@@ -1183,8 +1229,10 @@ function createMatch(setup, { view: wanted = false } = {}) {
         if (S.dead) return undefined;
         return winBall(marker);
       }
-      marker.beaten = S.tick + 11; // wrong-footed for a moment
-      S.moment = { type: 'SKILL', tick: S.tick, playerId: p.id, otherId: marker.id };
+      // He missed. After a slide he is on the grass, and until he is up he is out of the match.
+      const slide = shielded || rng.chance(0.3), down = downTicks(slide ? CFG.down.slide : CFG.down.standing, marker, marker.fatigue);
+      marker.downUntil = S.tick + down;
+      S.moment = { type: 'SKILL', tick: S.tick, playerId: p.id, otherId: marker.id, slide, down };
     }
 
     if (S.tick < S.decideAt) return undefined;
@@ -1200,7 +1248,7 @@ function createMatch(setup, { view: wanted = false } = {}) {
     // Goals come from the whole team: a striker looks for a better-placed friend, but not when he is up there alone
     const support = teams[side].pitch.filter((q) => q !== p && q.position !== 'GK' && Math.hypot(gx - q.x, q.y - 34) < 30).length;
     const share = (p.slotPositionIp ?? p.position) === 'ST' && support < TUNE.strikerSupport ? 1 : TUNE.shotByPosition[p.slotPositionIp ?? p.position] ?? 1;
-    if (!closing && p.position !== 'GK' && range < shotRange
+    if (p.position !== 'GK' && range < shotRange
       && rng.chance(TUNE.shotRate * share * m.attack * shotBias * (1 + 0.12 * eager) * orderOf(p).shot * workOf(p, 'ip').shot * (1 - range / 36))) return shoot(p, 'OPEN');
     const passChance = (range < 20 ? 0.45 : 0.7) + (traits.has('DICTATES_TEMPO') ? 0.04 : 0);
     if (rng.chance(passChance * (dribbleMore ? 1 - 0.35 * m.adherence : 1))) passBall(p);
@@ -1224,10 +1272,10 @@ function createMatch(setup, { view: wanted = false } = {}) {
       const ballX = side === 'home' ? S.ball.x : 105 - S.ball.x;
       const ballY = side === 'home' ? S.ball.y : 68 - S.ball.y;
       // One man goes to the ball. A pressing side sends a second just after losing it; tired legs cannot keep that up.
-      const outfield = teams[side].pitch.filter((p) => p.position !== 'GK'), oop = team.instructions.outOfPossession;
+      const outfield = teams[side].pitch.filter((p) => p.position !== 'GK'), ready = outfield.filter(up), oop = team.instructions.outOfPossession;
       const tired = outfield.reduce((sum, p) => sum + p.fatigue, 0) / (outfield.length || 1);
       const hunting = tired < 0.6 && (m.press > PLAY.press.second || oop.lineEngagement === 'ALL_OVER') && S.tick - S.lostAt[side] < PLAY.press.winBackSeconds * HZ ? 2 : 1;
-      const chasers = attacking || executionFailed ? [] : closest(outfield, hunting);
+      const chasers = attacking || executionFailed ? [] : closest(ready, hunting);
       const chaser = chasers[0] ?? null;
       const backs = outfield.filter((p) => ['CB', 'FB'].includes(p.slotPositionOop)), backLine = backs.reduce((sum, p) => sum + p.baseOop.x, 0) / (backs.length || 1);
       const unsettled = S.tick < (team.unsettledUntil ?? 0);
@@ -1307,7 +1355,7 @@ function createMatch(setup, { view: wanted = false } = {}) {
         const workRate = 0.75 + ((p.attrs.stamina ?? p.ovr) + (p.attrs.teamwork ?? p.ovr)) / 800;
         const press = chasers.includes(p) ? m.press * workRate * team.workRateMultiplier * captainBoost : 1;
         const step = Math.min(d, (3 + (p.attrs.pace ?? p.ovr) / 20) * (1 - 0.2 * p.fatigue - 0.3 * Math.max(0, p.fatigue - 0.6))
-          * (p.knock ? PLAY.knock.speed : 1) * (S.tick < p.freshUntil ? PLAY.fresh.speed : 1) * (S.tick < p.beaten ? 0.35 : 1) * (unsettled ? 0.88 : 1)
+          * (p.knock ? PLAY.knock.speed : 1) * (S.tick < p.freshUntil ? PLAY.fresh.speed : 1) * (up(p) ? 1 : 0) * (unsettled ? 0.88 : 1)
           * press * (through ? TUNE.behind.sprint : 1) * (executionFailed ? 0.6 : 1) * P.DT);
         if (d > 0.01) { p.x += (to.x - p.x) / d * step; p.y += (to.y - p.y) / d * step; }
       }
@@ -1510,7 +1558,7 @@ function createMatch(setup, { view: wanted = false } = {}) {
     }
     t.bench.splice(j, 1);
     t.subsUsed += 1;
-    S.stops += 1.5;
+    S.stops += CFG.stoppage.sub;
     on.freshUntil = S.tick + PLAY.fresh.seconds * HZ;
     if (S.owner === out) S.owner = on;
     if (S.pass?.to === out) {
@@ -1562,6 +1610,15 @@ function createMatch(setup, { view: wanted = false } = {}) {
     return finish();
   }
 
+  // He never blows in the middle of an attack: a shot, a penalty or a corner is finished first
+  function attackOn(over) {
+    if (S.phase === 'PRE_MATCH' || S.phase === 'HALF_TIME' || S.phase === 'ET_BREAK') return false;
+    if (S.shot || S.dead?.kind === 'PENALTY') return true;
+    if (over > CFG.stoppage.waitSeconds * HZ) return false;
+    const side = possessionSide();
+    return S.dead ? S.dead.kind === 'CORNER' : !!side && upfieldOf(side, S.ball.x) > 75;
+  }
+
   function step() {
     if (S.phase === 'FULL_TIME') return false;
     rng = stream(seed, matchId, S.tick);
@@ -1569,13 +1626,22 @@ function createMatch(setup, { view: wanted = false } = {}) {
     takeOnPlans();
     if (S.tick === TOSS_TICK && S.phase === 'PRE_MATCH') emit('COIN_TOSS', toss.side, null, { face: toss.face, choice: toss.choice });
 
-    if (S.advantage && S.tick >= S.advantage.until) S.advantage = null;
+    if (S.advantage && playing()) {
+      const { side, spot, until } = S.advantage, up = upfieldOf(side, S.ball.x);
+      if (up > 88) S.advantage = null; // into the box: it was worth it
+      else if (S.tick >= until) {
+        S.advantage = null;
+        // Nothing came of it: back to where he was brought down
+        if (possessionSide() === side && !S.dead && !S.shot && up < upfieldOf(side, spot.x) + 2) { emit('ADVANTAGE_OVER', side, null); setPiece('FREE_KICK', side, spot); }
+      }
+    }
 
     if (S.phase === 'VAR_CHECK') {
       if (--S.varTicks <= 0) { S.phase = S.resume; S.resume = null; }
     } else if (S.pause > 0) {
       S.pause -= 1;
-      S.dead.at = S.tick + 20;
+      S.waited += 1;
+      S.dead.at = Math.max(S.dead.at, S.tick + 20);
     } else {
       if (S.phase === 'PENALTIES') {
         if (S.dead) { if (S.tick >= S.dead.at) takeSetPiece(); }
@@ -1618,11 +1684,12 @@ function createMatch(setup, { view: wanted = false } = {}) {
       if (S.phase !== 'VAR_CHECK' && S.phase in lengths) {
         S.phaseTick += 1;
         if ((S.phase === 'FIRST_HALF' || S.phase === 'SECOND_HALF') && S.phaseTick === CFG.halfSeconds * HZ) {
-          const minutes = S.phase === 'FIRST_HALF' ? 1 : addedMinutes(S.stops);
+          const minutes = addedMinutes(S.stops);
+          S.stops = 0;
           lengths[S.phase] = (CFG.halfSeconds + minutes * CFG.addedSeconds) * HZ;
           emit('ADDED_TIME', null, null, { minutes });
         }
-        if (S.phaseTick >= lengths[S.phase]) nextPhase();
+        if (S.phaseTick >= lengths[S.phase] && !attackOn(S.phaseTick - lengths[S.phase])) nextPhase();
       }
     }
     S.tick += 1;
@@ -1651,7 +1718,7 @@ function createMatch(setup, { view: wanted = false } = {}) {
       moment: S.moment ?? null, // the last thing worth a word over the pitch; it changes nothing
       tick: S.tick, phase: S.phase, minute: minute(), score: { ...S.score },
       ball: view ? view.ball() : { x: S.ball.x, y: S.ball.y, z: S.ball.z },
-      players: SIDES.flatMap((s) => teams[s].pitch.map((p) => ({ id: p.id, side: s, ...(view ? view.player(p) : { x: p.x, y: p.y }) }))),
+      players: view?.players() ?? SIDES.flatMap((s) => teams[s].pitch.map((p) => ({ id: p.id, side: s, x: p.x, y: p.y }))),
     }),
     // All the assistant may know: what a manager can see on the screen
     situation(side) {
@@ -1672,7 +1739,7 @@ function createMatch(setup, { view: wanted = false } = {}) {
     dataHub,
     result: () => ({
       engineVersion: CFG.engineVersion, ticks: S.tick, seconds: S.tick / HZ, phase: S.phase,
-      score: { ...S.score }, reviews: S.reviews, stats: S.stats, dataHub: dataHub(), events, inputs,
+      score: { ...S.score }, waited: S.waited, reviews: S.reviews, stats: S.stats, dataHub: dataHub(), events, inputs,
       penalties: S.pens && { home: S.pens.home, away: S.pens.away },
       winner: S.score.home > S.score.away ? 'home' : S.score.away > S.score.home ? 'away' : S.pens?.winner ?? null,
     }),

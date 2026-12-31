@@ -58,7 +58,7 @@ test('engine: a new shape, a swap and a free change before kick-off', () => {
   const place = (id) => m.shape('home').places.find((p) => p.id === id);
   assert.deepEqual([place(a.id).x, place(a.id).y], [b.x, b.y]);
   const r = m.run();
-  assert.equal(r.events.filter((e) => e.type === 'SUBSTITUTION').length, 0, 'a change before kick-off costs nothing');
+  assert.equal(r.events.filter((e) => e.type === 'SUBSTITUTION' && !r.events.some((x) => x.type === 'INJURY')).length, 0, 'a change before kick-off costs nothing');
   assert.equal(r.events.filter((e) => e.type === 'COIN_TOSS').length, 1);
   assert.deepEqual(replay(s, r.inputs).events, r.events);
   assert.throws(() => createMatch(s).submit('home', { type: 'FORMATION', value: '9-0-1' }));

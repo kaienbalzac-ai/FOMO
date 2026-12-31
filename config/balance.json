@@ -1459,8 +1459,12 @@
   "match": {
     "tickHz": 20,
     "halfSeconds": 135,
-    "goalPauseSeconds": 3,
-    "maxStoppageSeconds": 12,
+    "goalPauseSeconds": 5,
+    "lateGoalPauseSeconds": 9,
+    "stopTicks": { "FREE_KICK": 40, "CARD": 84, "CORNER": 30, "BEHIND": 26, "INDIRECT": 30, "THROW_IN": 8 },
+    "maxStoppageSeconds": 48,
+    "stoppage": { "goal": 38, "sub": 25, "var": 65, "injury": 85, "card": 25, "foul": 9, "waste": 25, "minutes": [1, 6], "waitSeconds": 6 },
+    "down": { "standing": [0.4, 0.7], "slide": [1.2, 2.2], "light": [1, 2.2], "hard": [4, 6], "wasting": 1.5 },
     "addedSeconds": 3,
     "maxSubs": 5,
     "magnusKm": [
@@ -1470,7 +1474,7 @@
     "knuckleballMaxRpm": 15,
     "lengthSeconds": [
       308,
-      346
+      382
     ],
     "preMatchSeconds": [
       18,
@@ -1507,17 +1511,18 @@
         "KEEP_SIMPLE": { "tackleRange": 1, "tackle": 1, "foul": 1, "fatigue": 0.95, "shot": 0.7, "dribble": 0.95, "forward": -0.15, "passing": 0.05 }
       }
     },
-    "engineVersion": "0.19.0",
+    "engineVersion": "0.20.0",
     "play": {
-      "lane": { "reach": 1.5, "loss": 0.035, "steal": 0.5, "out": 0.75 },
+      "lane": { "reach": 1.5, "loss": 0.035, "steal": 0.5, "out": 0.75, "over": 0.25, "corner": 0.75 },
       "touch": { "base": 0.02, "long": 0.05, "pressed": 0.05, "tired": 0.08, "skill": 900, "lost": 0.55 },
-      "midfield": 0.01,
+      "midfield": 0.016,
+      "thin": { "pass": 0.022, "dribble": 0.09 },
       "cross": { "aerial": 0.55, "gap": 170, "cutBack": 1.9, "firstTime": 0.55 },
       "block": { "reach": 1.6, "height": 2, "chance": 0.4, "corner": 0.4, "deflect": 0.12 },
       "spill": { "base": 0.12, "attacker": 0.45 },
       "sweep": { "margin": 0.85, "chance": 0.35, "oneOnOne": 0.05 },
       "claim": 0.14,
-      "advantage": { "from": 60, "chance": 0.4, "seconds": 2.5 },
+      "advantage": { "from": 60, "chance": 0.4, "seconds": 3.2 },
       "knock": { "foul": 0.012, "tackle": 0.0012, "tired": 2.5, "bad": 0.35, "skill": 0.92, "speed": 0.82, "waitSeconds": 5, "missMatches": [1, 3] },
       "fresh": { "seconds": 45, "skill": 1.03, "speed": 1.06 },
       "unsettled": { "seconds": 9, "error": 0.06, "passing": 0.02 },
@@ -1639,7 +1644,7 @@
       "strikerSupport": 3,
       "behind": { "near": 6, "space": 80, "slow": 2.4, "sprint": 1.35 },
       "offside": { "wait": 0.5, "early": 2.8, "trap": 1.35, "close": 1, "unsure": 0.95, "seen": 0.4, "missClose": 0.5, "missNear": 0.2, "missClear": 0.01 },
-      "cornerRate": 0.3,
+      "cornerRate": 0.42,
       "cornerHeaderChance": 0.35,
       "foulRate": 0.2,
       "saveBase": 0.69,

@@ -12,7 +12,7 @@ const dm = (v) => Math.round(v * 10); // whole decimetres
 function buildReplay(setup, inputs) {
   const match = createMatch(setup, { view: true });
   const frames = [], events = [], casts = [], moments = [];
-  let i = 0, tick = 0, more = true, shown = 0, last = null, cast = '';
+  let i = 0, tick = 0, more = true, shown = 0, cast = '';
   while (more) {
     while (i < inputs.length && inputs[i].tick === tick) { match.submit(inputs[i].side, inputs[i].command); i++; }
     more = match.step();
@@ -28,10 +28,9 @@ function buildReplay(setup, inputs) {
       shown += 1;
     }
     const ids = snap.players.map((p) => p.id).join();
-    if (!reviewing && ids !== cast) { cast = ids; casts.push({ from: frames.length, players: snap.players.map(({ id, side }) => ({ id, side })) }); }
+    if (ids !== cast) { cast = ids; casts.push({ from: frames.length, players: snap.players.map(({ id, side }) => ({ id, side })) }); }
     if (snap.moment && !reviewing && snap.moment.tick !== moments.at(-1)?.tick) moments.push({ at: frames.length, ...snap.moment });
-    // Everyone stands still during a check, so the last picture stays
-    if (!reviewing || !last) last = [dm(snap.ball.x), dm(snap.ball.y), dm(snap.ball.z), ...snap.players.flatMap((p) => [dm(p.x), dm(p.y)])];
+    const last = [dm(snap.ball.x), dm(snap.ball.y), dm(snap.ball.z), ...snap.players.flatMap((p) => [dm(p.x), dm(p.y)])];
     frames.push([snap.tick, PHASES.indexOf(snap.phase), snap.minute, ...last]);
   }
   // Each number is the change since the frame before, which makes the file far smaller

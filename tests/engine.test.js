@@ -111,7 +111,7 @@ test('input rules: bad commands rejected, 5 subs max, tweak cooldown', () => {
   assert.deepStrictEqual(r.events.filter((e) => e.type === 'INPUT_REJECTED').map((e) => e.detail.reason), ['COOLDOWN', 'NO_SUBS_LEFT']);
 });
 
-test('length stays within 300-346s and VAR never exceeds 2', () => {
+test('the playing time stays within 300-346s, stoppages come on top, and VAR never exceeds 2', () => {
   const [min, max] = config.match.lengthSeconds;
   const saved = structuredClone(config.var.triggers);
   try {
@@ -119,7 +119,7 @@ test('length stays within 300-346s and VAR never exceeds 2', () => {
       if (forced) for (const t of Object.values(config.var.triggers)) t.review = 1;
       for (let i = 0; i < 40; i++) {
         const r = createMatch(setup(100 + i)).run();
-        assert.ok(r.ticks >= min * HZ && r.ticks <= (max + (r.score.home + r.score.away) * config.match.goalPauseSeconds) * HZ, `ticks ${r.ticks}`);
+        assert.ok(r.ticks - r.waited >= min * HZ && r.ticks - r.waited <= max * HZ && r.ticks <= 480 * HZ, `ticks ${r.ticks}`);
         assert.ok(r.reviews <= 2);
         assert.strictEqual(r.events.filter((e) => e.type === 'VAR_CHECK').length, r.reviews);
         const goals = (side) => r.events.filter((e) => e.side === side && e.type === 'GOAL').length
@@ -728,11 +728,11 @@ test('orders in a match: role, own job and team settings change it, are checked,
 test('roles do what they say: a false nine drops off, a poacher stays high', () => {
   const height = (roleId) => {
     let sum = 0, n = 0;
-    for (let i = 0; i < 10; i++) {
+    for (let i = 0; i < 40; i++) {
       const s = setup(900 + i), p = s.home.starters.find((x) => x.position === 'ST');
       p.ip = { x: p.x, y: p.y, position: 'ST', familiarityPenaltyPct: 0, roleId }; p.oop = { x: p.x, y: p.y, position: 'ST', familiarityPenaltyPct: 0 };
       const m = createMatch(s);
-      while (m.step()) { const at = m.snapshot(); if (at.tick % 20 === 0 && at.ball.x > 45 && ['FIRST_HALF', 'SECOND_HALF'].includes(at.phase)) { sum += at.players.find((x) => x.id === p.id)?.x ?? 0; n += 1; } }
+      for (let t = 1; m.step(); t++) { if (t % 20) continue; const at = m.snapshot(); if ( at.ball.x > 45 && ['FIRST_HALF', 'SECOND_HALF'].includes(at.phase)) { sum += at.players.find((x) => x.id === p.id)?.x ?? 0; n += 1; } }
     }
     return sum / n;
   };

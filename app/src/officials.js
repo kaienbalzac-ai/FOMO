@@ -16,15 +16,17 @@ export function offsideNow(events, frame) {
 }
 
 const REST = { referee: { x: 52.5, y: 39 }, near: { x: 30, y: 69.4 }, far: { x: 75, y: -1.4 } };
-export function moveOfficials(before, frame) {
+export function moveOfficials(before, frame, at = null) {
   if (!frame) return REST;
   if (frame.phase === 'PRE_MATCH') return { ...REST, tick: frame.tick };
   const { ball, players, tick } = frame;
   const past = before?.tick === undefined || tick < before.tick || tick - before.tick > 60 ? null : before;
   // He keeps to a diagonal, about ten metres from the ball, and out of the way
-  const want = { x: clamp(ball.x + (ball.x > 52.5 ? -9 : 9), 14, 91), y: clamp(ball.y + (ball.y > 34 ? -6 : 6), 8, 60) };
+  const play = { x: clamp(ball.x + (ball.x > 52.5 ? -9 : 9), 14, 91), y: clamp(ball.y + (ball.y > 34 ? -6 : 6), 8, 60) };
+  // A foul: he runs to the place itself. A goal: he walks back to the middle and leaves them to it.
+  const want = at?.spot ? { x: clamp(at.spot.x + (at.spot.x > 52.5 ? -3 : 3), 3, 102), y: clamp(at.spot.y + (at.spot.y > 34 ? -3 : 3), 3, 65) } : at?.away ? { x: 52.5, y: 38 } : play;
   const lines = { near: { x: lastLine(players, 'home', ball.x), y: 69.4 }, far: { x: lastLine(players, 'away', ball.x), y: -1.4 } };
   if (!past) return { tick, referee: want, ...lines };
   const most = (tick - past.tick) / 20;
-  return { tick, referee: go(past.referee, want, most * 6.5), near: go(past.near, lines.near, most * 7), far: go(past.far, lines.far, most * 7) };
+  return { tick, referee: go(past.referee, want, most * (at?.away ? 3 : 6.5)), near: go(past.near, lines.near, most * 7), far: go(past.far, lines.far, most * 7) };
 }

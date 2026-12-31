@@ -105,9 +105,9 @@ test('app: pictures over the pitch wait for each other and for the VAR, and play
   const e = (seq, type, tick, detail = {}, playerId = 'a', side = 'home') => ({ seq, type, tick, detail, playerId, side });
   const players = [{ id: 'a', side: 'home', x: 1, y: 1 }, { id: 'b', side: 'away', x: 1, y: 1 }], lineups = { home: [{ id: 'a', name: 'A One' }, { id: 'c', name: 'C Three' }], away: [{ id: 'b', name: 'B Two' }] };
   const at = (tick, events, phase = 'FIRST_HALF', moment = null) => ({ phase, events, lineups, frame: { tick, players, moment } });
-  // One foul gives a card and a penalty: first the card, then the penalty
+  // One foul gives a card and a penalty: first the whistle, then the card, then the penalty
   const foul = [e(0, 'FOUL', 100, { victimId: 'b' }), e(1, 'YELLOW_CARD', 100), e(2, 'PENALTY_AWARDED', 100, {}, 'b', 'away')];
-  assert.deepStrictEqual([101, 150, 157, 199, 201].map((t) => pictureNow(at(t, foul))?.type ?? null), ['YELLOW_CARD', 'YELLOW_CARD', 'PENALTY_AWARDED', 'PENALTY_AWARDED', null]);
+  assert.deepStrictEqual([101, 135, 187, 229, 231].map((t) => pictureNow(at(t, foul))?.type ?? null), ['FOUL', 'YELLOW_CARD', 'PENALTY_AWARDED', 'PENALTY_AWARDED', null]);
   assert.deepStrictEqual([silentCheck(at(120, foul)), silentCheck(at(150, foul))], [null, 'Penalty']);
   assert.deepStrictEqual([...poses(at(105, foul).frame, foul)], [['b', 'DOWN'], ['a', 'SLIDE']]);
   // A goal that is checked: no picture during the check, the result after it, and no party for a goal that is taken away
@@ -116,7 +116,7 @@ test('app: pictures over the pitch wait for each other and for the VAR, and play
   assert.deepStrictEqual([pictureNow(checking), varNow(checking).way, varNow(checking).goal, varNow(checking).ms], [null, 'FACT', true, 5500]);
   assert.strictEqual(varResult(at(212, goal)).title, 'NO GOAL');
   assert.strictEqual(varResult(at(280, goal)), null);
-  assert.deepStrictEqual([pictureNow(at(212, goal)), poses(at(212, goal).frame, goal).size, silentCheck(at(290, goal))], [null, 0, null]);
+  assert.deepStrictEqual([pictureNow(at(212, goal)), poses(at(212, goal).frame, goal).get('a'), silentCheck(at(290, goal))], [null, 'HEAD', null]);
   // The VAR can also give a penalty, and find the right man
   const given = [e(0, 'VAR_CHECK', 50, { kind: 'penalty', way: 'MONITOR', ticks: 90 }), e(1, 'VAR_DECISION', 50, { kind: 'penalty', overturned: true, given: true, reason: 'FOUL_MISSED', way: 'MONITOR' }), e(2, 'PENALTY_AWARDED', 50)];
   assert.strictEqual(varResult(at(145, given)).title, 'PENALTY');
