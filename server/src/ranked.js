@@ -47,7 +47,7 @@ const openMatch = async (db, clubId) => (await rows(db,
 
 // Free to play now: not in a match, and none about to start
 const busy = (alias) => `EXISTS (SELECT 1 FROM fixtures f WHERE ${alias} IN (f.home_club_id, f.away_club_id) AND (f.status='LIVE'
-  OR (f.status='SCHEDULED' AND f.kickoff_utc BETWEEN $1::timestamptz - interval '10 minutes' AND $1::timestamptz + make_interval(mins => ${RULES.gapMinutes}))))`;
+  OR (f.status='SCHEDULED' AND f.kickoff_utc BETWEEN $1::timestamptz - interval '12 minutes' AND $1::timestamptz + make_interval(mins => ${RULES.gapMinutes}))))`;
 
 const place = (clubs, home, away) => (clubs[0] < clubs[1] ? [home, away] : [away, home]);
 async function createMatch(db, season, a, b, now) {

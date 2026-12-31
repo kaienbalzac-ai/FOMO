@@ -1852,7 +1852,7 @@
     "playerExperience": 15,
     "lockMinutes": 1,
     "officialMatchGapMinutes": 30,
-    "friendlyGapMinutes": 10,
+    "friendlyGapMinutes": 12,
     "maxOpenChallenges": 10,
     "maxDaysAhead": 28,
     "declinedShownDays": 3

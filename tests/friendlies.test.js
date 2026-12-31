@@ -189,7 +189,7 @@ test('friendly: runs on the live server, pays nothing, and never holds up a real
   const before = await q('SELECT club_balance_cash::text AS cr FROM clubs WHERE id=$1', [a.clubId]);
   const league = live.matches.get([...live.matches.keys()].find((k) => k !== sent.fixtureId));
   live.matches.delete(String(league.fixture.id)); // finish only the friendly
-  clock = after(10);
+  clock = after(16);
   await live.pump();
   assert.strictEqual(live.matches.size, 0);
   assert.deepStrictEqual(await q('SELECT club_balance_cash::text AS cr FROM clubs WHERE id=$1', [a.clubId]), before);
