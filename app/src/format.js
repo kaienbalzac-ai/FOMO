@@ -95,6 +95,7 @@ const ERRORS = {
   CONTRACT_TOO_SHORT: 'That is shorter than the current contract.',
   CONTRACT_REFUSED: 'The player wants a better offer.',
   NOT_YOUR_MATCH: 'You are watching this match.',
+  TOO_MANY_MARKS: 'You already watch three of them. Let one go first.',
   TOO_MANY_ORDERS: 'Three players already have an order. Wait for one to end.',
   MATCH_NOT_SCHEDULED: 'This match has started or was cancelled.',
   BAD_FIXTURE: 'This match could not be found.',

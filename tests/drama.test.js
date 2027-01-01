@@ -61,11 +61,11 @@ test('clear in front of goal he shoots: he does not turn away and pass it to the
       if (him) {
         if (fresh.some((e) => ['SHOT', 'GOAL', 'SAVE', 'MISS', 'BLOCK', 'WOODWORK'].includes(e.type))) { shot += 1; him = null; }
         else if (s.dead || s.tick - him.tick > 80) him = null;
-        else if (p.id !== him.id && far < 1.6) { if (p.side === him.side) passed += 1; him = null; }
+        else if (p.id !== him.id && far < 1.6 && p.id !== him.keeper) { if (p.side === him.side) passed += 1; him = null; }
       } else if (!s.dead && far < 1.8 && s.ball.z < 0.5 && p.id !== last && /HALF$/.test(s.phase)) {
         const gx = p.side === 'home' ? 105 : 0, foes = s.players.filter((q) => q.side !== p.side), keeper = foes.reduce((a, q) => (Math.abs(q.x - gx) < Math.abs(a.x - gx) ? q : a));
         const blocked = foes.some((q) => q !== keeper && (Math.hypot(q.x - p.x, q.y - p.y) < 2.5 || (Math.abs(q.x - gx) < Math.abs(p.x - gx) && Math.abs((q.y - p.y) - (34 - p.y) * (q.x - p.x) / (gx - p.x)) < 2.2)));
-        if (Math.hypot(gx - p.x, 34 - p.y) < 18 && Math.abs(p.y - 34) < 14 && !blocked) { clear += 1; him = { id: p.id, side: p.side, tick: s.tick }; }
+        if (Math.hypot(gx - p.x, 34 - p.y) < 18 && Math.abs(p.y - 34) < 14 && !blocked) { clear += 1; him = { id: p.id, side: p.side, tick: s.tick, keeper: keeper.id }; }
       }
       if (far < 1.8) last = p.id;
     }

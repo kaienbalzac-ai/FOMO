@@ -5,9 +5,9 @@ const { talentTotals } = require('./talents');
 // Gives back what the days since the last update are worth. Safe to run as often as you like.
 function recoverEnergy(db, date, clubIds = null) {
   return db.query(
-    `UPDATE players SET energy=LEAST(100, round(100 - (100 - energy) * power($2::numeric, $1::date - COALESCE(energy_date, $1::date)), 1)), energy_date=$1::date
+    `UPDATE players SET energy=LEAST(100, round(100 - (100 - energy) * power($2::numeric * (1 - (COALESCE((attributes->>'stamina')::numeric, 50) - 50) * $4::numeric), $1::date - COALESCE(energy_date, $1::date)), 1)), energy_date=$1::date
       WHERE energy < 100 AND (energy_date IS NULL OR energy_date < $1::date) AND ($3::uuid[] IS NULL OR club_id=ANY($3::uuid[]))`,
-    [date, RULES.missingAfterOneDay, clubIds]);
+    [date, RULES.missingAfterOneDay, clubIds, RULES.fitness]);
 }
 
 async function spendEnergy(db, clubs, result, date) {

@@ -5,6 +5,7 @@ import { useLoad } from '../context';
 import { FIT_COLOR, fitTag, rankReplacements, recommendSubs } from '../lineupHelp';
 import { MAX_SUBS, clockText, cooldownLeft, currentMentality, currentStrategy, shoutLeft, teamSheet, waitingPlan } from '../liveState';
 import { ratingColor } from '../matchReport';
+import { energyColor } from '../matchView';
 import { C } from '../theme';
 import { Button, Muted, Row, T, Tabs } from '../ui';
 import Face from './Face';
@@ -26,6 +27,7 @@ export function Sheet({ title, state, onClose, children, footer }) {
             <T style={{ fontWeight: '800', color: C.lime }}>{state.score.home} - {state.score.away}</T><Muted>{clockText(state.phase, state.minute)}</Muted>
             <Pressable accessibilityRole="button" accessibilityLabel="Close" onPress={onClose} style={s.close}><T style={{ fontSize: 20, color: C.lime }}>×</T></Pressable>
           </Row>
+          {state.clock?.held ? <T style={{ color: YELLOW, fontSize: 11, fontWeight: '800' }}>❚❚ THE MATCH WAITS FOR YOU</T> : null}
           <ScrollView style={{ flexShrink: 1 }} contentContainerStyle={{ gap: 10, paddingBottom: 6 }}>{children}</ScrollView>
           {footer}
         </View>
@@ -49,7 +51,12 @@ function Man({ p, sub, selected, onPress, children }) {
     </Pressable>
   );
 }
-const Energy = ({ value }) => (value === null || value === undefined ? null : <Muted style={{ color: value < 40 ? C.redSoft : C.muted }}>⚡ {Math.round(value)}%</Muted>);
+const Energy = ({ value }) => (value === null || value === undefined ? null : (
+  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+    <View style={{ width: 52, height: 5, borderRadius: 3, backgroundColor: C.border, overflow: 'hidden' }}><View style={{ width: `${Math.round(value)}%`, height: 5, backgroundColor: energyColor(value) }} /></View>
+    <T style={{ fontSize: 11, fontWeight: '700', color: energyColor(value) }}>{Math.round(value)}%</T>
+  </View>
+));
 
 // Who comes off (worst rating first) and who comes on (best first), with advice on top
 export function SubsSheet({ state, send, firstOut, onClose }) {
@@ -64,7 +71,7 @@ export function SubsSheet({ state, send, firstOut, onClose }) {
   const advice = out || !squad.data ? [] : recommendSubs(playing, bench).slice(0, 2);
   const ranked = out ? rankReplacements(bench, out.place) : [];
   return (
-    <Sheet title={`Substitution · ${left} left`} state={state} onClose={onClose} footer={(
+    <Sheet title={`Substitutions · ${sheet.subs}/${MAX_SUBS} used`} state={state} onClose={onClose} footer={(
       <Row>
         <View style={{ flex: 1 }}><Button label={out ? 'BACK' : 'CLOSE'} kind="quiet" onPress={() => { if (!out) return onClose(); setOutId(null); return setInId(null); }} /></View>
         <View style={{ flex: 1 }}><Button label="CONFIRM" disabled={!out || !on || !left} onPress={() => { send({ type: 'SUB', out: outId, in: inId }); onClose(); }} /></View>
@@ -149,6 +156,25 @@ export function TacticsSheet({ state, send, first = 'PLAN', onPlayer, onClose })
   );
 }
 
+const WATCH = [['TIGHT_MARKING', 'Mark him tightly', 'A defender stays within a metre of him, and leaves some space behind'], ['ALWAYS_PRESS', 'Close him down', 'The nearest man runs at him as soon as he has the ball'], ['TACKLE_HARDER', 'Tackle him hard', 'Wins the ball more often, but brings more fouls and cards']];
+// Special attention for one of theirs. Three men at the most.
+export function FoeSheet({ state, playerId, send, onClose }) {
+  const marks = state.shape?.marks ?? {}, on = marks[playerId] ?? [], side = state.side === 'home' ? 'away' : 'home';
+  const p = state.lineups[side].find((x) => x.id === playerId), d = state.dataHub?.players.find((x) => x.playerId === playerId), used = Object.keys(marks).length, full = !on.length && used >= 3;
+  if (!p) return null;
+  return (
+    <Sheet title={p.name} state={state} onClose={onClose}>
+      <Muted>{p.position} · number {p.number}{typeof d?.rating === 'number' ? ` · rating ${d.rating.toFixed(1)}` : ''} · you are watching {used} of 3</Muted>
+      {full ? <T style={{ color: YELLOW, fontWeight: '700' }}>You already watch three of them. Let one go first.</T> : null}
+      {WATCH.map(([value, name, help]) => (
+        <Pressable key={value} accessibilityRole="switch" accessibilityState={{ checked: on.includes(value), disabled: full }} disabled={full} onPress={() => send({ type: 'MARK', player: playerId, value })} style={[s.watch, on.includes(value) && s.manOn, full && { opacity: 0.5 }]}>
+          <T style={{ fontWeight: '700', color: on.includes(value) ? C.lime : C.white }}>{on.includes(value) ? '✓ ' : ''}{name}</T><Muted style={{ fontSize: 11 }}>{help}</Muted>
+        </Pressable>
+      ))}
+    </Sheet>
+  );
+}
+
 const SHOUTS = [
   ['ENCOURAGE', 'Encourage', 'Best when players are nervous'], ['DEMAND_MORE', 'Demand more', 'For tough players, when not winning'],
   ['PRAISE', 'Praise', 'For players having a good match'], ['CALM_DOWN', 'Calm down', 'Fewer fouls, steadies nerves'],
@@ -192,5 +218,6 @@ const s = StyleSheet.create({
   advice: { borderRadius: 12, borderWidth: 1, borderColor: C.lime, backgroundColor: C.black, padding: 8, gap: 2 },
   ovr: { width: 28, textAlign: 'right', fontWeight: '900', fontSize: 17 },
   burst: { flexGrow: 1, flexBasis: '46%', minHeight: 54, borderRadius: 10, borderWidth: 1, borderColor: C.violet, backgroundColor: C.black, paddingHorizontal: 10, paddingVertical: 7, justifyContent: 'center', gap: 2 },
+  watch: { minHeight: 54, borderRadius: 10, borderWidth: 1, borderColor: C.violet, backgroundColor: C.black, paddingHorizontal: 10, paddingVertical: 7, justifyContent: 'center', gap: 2 },
   next: { borderColor: YELLOW, borderStyle: 'dashed' },
 });

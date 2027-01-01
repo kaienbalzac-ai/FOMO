@@ -2,6 +2,7 @@
 import { FOUND, names } from './liveState.js';
 
 const pick = (list, seq) => list[seq % list.length]; // the same event always reads the same
+const MARK = { TIGHT_MARKING: 'marked tightly', ALWAYS_PRESS: 'closed down', TACKLE_HARDER: 'tackled hard' };
 const ORDER = { PRESS_HARD: 'press hard', TAKE_RISKS: 'take risks', KEEP_SIMPLE: 'keep it simple' };
 const words = (value) => value.replaceAll('_', ' ').toLowerCase();
 const SHOUT = { ENCOURAGE: 'Come on, keep going!', DEMAND_MORE: 'I want more from you!', PRAISE: 'Well played, lads!', CALM_DOWN: 'Calm down and keep your heads!' };
@@ -67,10 +68,12 @@ const LINES = {
   SWAP: (x) => [`${x.who} and ${x.swapped} swap places.`],
   ASSISTANT: () => ['Your assistant follows your orders:'],
   SHOUT: (x) => [`You shout: “${SHOUT[x.value]}” ${x.heard.up ? `${x.heard.up} ${x.heard.up === 1 ? 'player lifts' : 'players lift'} their game.` : 'It changes little.'}${x.heard.down ? ` ${x.heard.down} did not like it.` : ''}`],
+  MARK: (x) => [x.heard.on ? `You want ${x.who} ${MARK[x.value]}.` : `${x.who} is no longer ${MARK[x.value]}.`],
+  COVER: (x) => [`${x.who} drops back to fill the hole.`],
   PLAYER_ORDER: (x) => [`You tell ${x.who} to ${ORDER[x.value]}.`],
 };
 const BIG = new Set(['HANDBALL', 'GOAL', 'RED_CARD', 'PENALTY_AWARDED', 'FULL_TIME']);
-const YOURS = new Set(['PLAN_WAITING', 'TWEAK', 'SHOUT', 'MENTALITY', 'STRATEGY', 'PLAYER_ORDER', 'FORMATION', 'SWAP', 'MOVE', 'ASSISTANT']);
+const YOURS = new Set(['PLAN_WAITING', 'TWEAK', 'SHOUT', 'MENTALITY', 'STRATEGY', 'PLAYER_ORDER', 'FORMATION', 'SWAP', 'MOVE', 'ASSISTANT', 'MARK', 'COVER']);
 
 // Newest first
 export function commentary(state) {

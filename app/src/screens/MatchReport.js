@@ -94,7 +94,7 @@ export function Ratings({ hub, lineups, clubs, yourSide }) {
               <Muted>{[
                 p.goals ? `${p.goals} goal${p.goals > 1 ? 's' : ''}` : null, p.assists ? `${p.assists} assist${p.assists > 1 ? 's' : ''}` : null,
                 p.saves ? `${p.saves} save${p.saves > 1 ? 's' : ''}` : null, p.tackles ? `${p.tackles} tackle${p.tackles > 1 ? 's' : ''}` : null,
-                `${Math.round(p.minutesPlayed)} min`].filter(Boolean).join(' · ')}</Muted>
+                p.yellows ? '🟨' : null, p.reds ? '🟥' : null, typeof p.energy === 'number' ? `energy ${p.energy}%` : null, `${Math.round(p.minutesPlayed)} min`].filter(Boolean).join(' · ')}</Muted>
             </View>
             <T style={{ fontWeight: '800', fontSize: 16, color: ratingColor(p.rating) }}>{p.rating.toFixed(1)}</T>
           </Row>

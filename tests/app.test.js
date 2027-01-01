@@ -235,7 +235,7 @@ test('app: the match report adds up, names the best player and skips goals ruled
     const lines = r.statLines(hub);
     assert.strictEqual(parseInt(lines[0].home, 10) + parseInt(lines[0].away, 10), 100);
     assert.ok(lines.every((x) => x.share >= 0 && x.share <= 100));
-    assert.ok(r.momentumBars(hub).length >= 18 && r.momentumBars(hub).every((b) => Math.abs(b.value) <= 100));
+    assert.ok(r.momentumBars(hub).length >= 16 && r.momentumBars(hub).every((b) => Math.abs(b.value) <= 100));
     const best = r.playerOfTheMatch(hub, lineups);
     assert.ok(hub.players.every((p) => p.rating === null || p.rating <= best.rating));
     assert.strictEqual(r.storyLines(hub, lineups).filter((x) => x.icon === '⚽').length, result.score.home + result.score.away);

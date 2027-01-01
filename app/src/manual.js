@@ -84,6 +84,14 @@ export const MANUAL = [
     'Changing your formation unsettles the team for a few seconds.',
     'A bigger and fuller stadium helps your team a little at home, above all late in the match.',
   ] },
+  { icon: '◉', title: 'How you watch a match', lines: [
+    'WHOLE PITCH shows every player as a numbered disc. CLOSE-UP brings you near to the players. FULL SCREEN turns the pitch on its side.',
+    'HIGHLIGHTS ONLY: quiet play runs fast and you see the numbers. The pitch comes back for attacks, corners, free kicks near goal, penalties, cards and VAR checks. EVERY MINUTE shows it all.',
+    'Against a bot the match waits while you have a panel open, for five minutes in all. Against another manager it never stops, and the highlights need you both to choose them.',
+    'The teams change ends at half time. The bar under the pitch shows who was on top in the last five minutes.',
+    'Contain, Defend, Balanced, Attack and Overload work at once. A new formation waits until the ball is out of play.',
+    'Tap an opponent to have him marked tightly, closed down or tackled hard. You can watch three of them.',
+  ] },
   { icon: '⚑', title: 'When the ball is dead', lines: [
     'Play stops when the ball goes out or the referee blows. Everyone walks to his place, and then the kick is taken.',
     'Penalty: only the taker and the goalkeeper are in the box. All the others wait outside it, 9.15 metres from the ball.',

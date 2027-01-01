@@ -43,5 +43,10 @@ export function useLiveMatch(token, fixtureId) {
     if (socket.current?.readyState === 1) socket.current.send(JSON.stringify({ type: 'READY', fixtureId }));
   }, [fixtureId]);
 
-  return { state, send, ready, dispatch };
+  // Things that only change the clock or the picture, never the match: PACE, HOLD and DEBUG
+  const tell = useCallback((type, rest) => {
+    if (socket.current?.readyState === 1) socket.current.send(JSON.stringify({ type, fixtureId, ...rest }));
+  }, [fixtureId]);
+
+  return { state, send, ready, tell, dispatch };
 }

@@ -282,7 +282,8 @@
         "passingStyle": "MIXED",
         "passingFocus": "MIXED",
         "finalThird": [],
-        "gkDistribution": "MIXED"
+        "gkDistribution": "MIXED",
+        "width": "BALANCED"
       },
       "outOfPossession": {
         "defensiveLine": "BALANCED",
@@ -300,6 +301,7 @@
         "WORK_INTO_BOX", "RUN_AT_DEFENCE", "THROUGH_BALLS"
       ],
       "gkDistribution": ["SHORT", "MIXED", "LONG"],
+      "width": ["NARROW", "BALANCED", "WIDE"],
       "defensiveLine": ["DEEP", "BALANCED", "HIGH"],
       "lineEngagement": ["SIT_BACK", "OWN_HALF", "ALL_OVER"],
       "tackling": ["CAUTIOUS", "NORMAL", "COMMITTED"]
@@ -825,8 +827,8 @@
           "aerial": 0.6
         },
         "modifiers": {
-          "attack": 0.99,
-          "defence": 1.09,
+          "attack": 1.02,
+          "defence": 1.17,
           "lineShift": -3,
           "press": 1,
           "fatigue": 0.97,
@@ -1459,11 +1461,11 @@
   "match": {
     "tickHz": 20,
     "halfSeconds": 135,
-    "goalPauseSeconds": 5,
-    "lateGoalPauseSeconds": 9,
+    "goalPauseSeconds": 8.5,
+    "lateGoalPauseSeconds": 11.5,
     "stopTicks": { "FREE_KICK": 84, "WALL": 130, "CARD": 120, "CORNER": 144, "BEHIND": 104, "INDIRECT": 84, "THROW_IN": 64, "PENALTY": 120, "DROP_BALL": 40 },
     "maxStoppageSeconds": 48,
-    "stoppage": { "goal": 38, "sub": 25, "var": 65, "injury": 85, "card": 25, "foul": 9, "waste": 25, "minutes": [1, 6], "waitSeconds": 6 },
+    "stoppage": { "goal": 30, "sub": 30, "var": 50, "injury": 60, "card": 25, "foul": 9, "waste": 15, "minutes": [1, 6], "waitSeconds": 6 },
     "down": { "standing": [0.4, 0.7], "slide": [1.2, 2.2], "light": [1, 2.2], "hard": [4, 6], "wasting": 1.5 },
     "addedSeconds": 3,
     "maxSubs": 5,
@@ -1494,13 +1496,14 @@
     },
     "startFatigueShare": 0.6,
     "ratings": {
-      "base": 6.5, "goal": 0.9, "assist": 0.6, "onTarget": 0.05, "tackle": 0.08, "pass": 0.012, "missedPass": -0.03, "loss": -0.04,
-      "foul": -0.05, "yellow": -0.3, "red": -1.5,
-      "interception": 0.05,
+      "base": 6.5, "goal": 0.9, "assist": 0.6, "onTarget": 0.05, "tackle": 0.15, "pass": 0.012, "missedPass": -0.03, "loss": -0.04,
+      "foul": -0.05, "yellow": -0.2, "red": -1.5,
+      "interception": 0.15, "errorGoal": -0.8,
       "block": 0.1,
-      "keyPass": 0.08,
-      "bigMiss": -0.15, "save": 0.25, "concededKeeper": -0.4, "concededDefender": -0.15
+      "keyPass": 0.2,
+      "bigMiss": -0.15, "save": 0.15, "concededKeeper": -0.4, "concededDefender": -0.15
     },
+    "xg": { "penalty": 0.79, "most": 0.65, "angle": 1.2, "falloff": 14, "blocker": 0.09, "alone": [0.35, 0.55], "far": [0.02, 0.05], "big": 0.3 },
     "chanceQuality": { "close": 0.27, "falloff": 32, "angle": 0.2, "freeKick": 0.8, "penalty": 0.75 },
     "playerOrders": {
       "seconds": 40,
@@ -1511,7 +1514,7 @@
         "KEEP_SIMPLE": { "tackleRange": 1, "tackle": 1, "foul": 1, "fatigue": 0.95, "shot": 0.7, "dribble": 0.95, "forward": -0.15, "passing": 0.05 }
       }
     },
-    "engineVersion": "0.22.0",
+    "engineVersion": "0.23.0",
     "play": {
       "lane": { "reach": 1.5, "loss": 0.035, "steal": 0.5, "out": 0.75, "over": 0.25, "corner": 0.75, "tackledOut": 0.45 },
       "touch": { "base": 0.02, "long": 0.05, "pressed": 0.05, "tired": 0.08, "skill": 900, "lost": 0.55 },
@@ -1521,7 +1524,13 @@
       "cross": { "aerial": 0.55, "gap": 170, "cutBack": 1.9, "firstTime": 0.55 },
       "block": { "reach": 1.6, "height": 2, "chance": 0.4, "corner": 0.4, "deflect": 0.12 },
       "spill": { "base": 0.12, "attacker": 0.45 },
-      "sweep": { "margin": 0.85, "chance": 0.35, "oneOnOne": 0.05 },
+      "sweep": { "margin": 0.85, "chance": 0.5, "oneOnOne": 0.05, "from": 32, "corridor": 5, "line": 4, "six": 5.5, "reach": 1.6, "smother": 0.35 },
+      "tenMen": { "narrow": 0.82 },
+      "box": { "from": 18, "goalSide": 1.25, "reach": 9 },
+      "transition": { "seconds": 3, "attack": 1.14, "defend": 1.14, "beyond": 5 },
+      "marks": { "maximum": 3, "tight": 1, "press": 10, "tackle": 1.2, "foul": 1.5 },
+      "tired": { "drain": 0.6, "sprint": 3.4, "share": 0.55, "slowBelow": 65, "poorBelow": 50, "speed": 0.15, "skill": 0.1 },
+      "width": { "NARROW": 0.82, "BALANCED": 1, "WIDE": 1.16 },
       "claim": 0.14,
       "advantage": { "from": 60, "chance": 0.4, "seconds": 3.2 },
       "knock": { "foul": 0.012, "tackle": 0.0012, "tired": 2.5, "bad": 0.35, "skill": 0.92, "speed": 0.82, "waitSeconds": 5, "missMatches": [1, 3] },
@@ -1530,7 +1539,7 @@
       "home": { "skill": 0.012, "late": 1.5, "cards": 0.95 },
       "waste": { "ticks": 34, "warnings": 3, "countdown": 0.6 },
       "sense": {
-        "clearRange": 18, "farRange": 25, "clearShot": 0.93, "farShot": 0.42, "lane": 2.2, "pressed": 1.6, "crowdedShot": 0.7,
+        "clearRange": 18, "farRange": 25, "clearShot": 0.93, "beforeKeeper": 0.6, "farShot": 0.42, "lane": 2.2, "pressed": 1.6, "crowdedShot": 0.7,
         "square": 1.45, "squareChance": 0.55, "marked": 0.35, "lane1": 0.6, "backwards": 0.45, "road": 0.3,
         "ownThird": 38, "danger": 8, "steer": 0.75, "hold": 0.4, "goalKickSpace": 9, "safePass": 0.14
       },
@@ -1543,7 +1552,7 @@
       "press": { "second": 1.05, "winBackSeconds": 3 }
     },
     "tuning": {
-      "abilityWeight": 0.7,
+      "abilityWeight": 0.88,
       "passBase": 0.065,
       "mentalities": {
         "VERY_DEFENSIVE": { "tempo": 0.82, "forwardRuns": 0.68, "throughBallRisk": 0.65, "pressingHeight": 0.75 },
@@ -1659,10 +1668,10 @@
       "cornerRate": 0.42,
       "cornerHeaderChance": 0.35,
       "foulRate": 0.2,
-      "saveBase": 0.735,
+      "saveBase": 0.7,
       "shotSpread": 2.8,
-      "boxFoulFactor": 0.15,
-      "penaltySaveReduction": 0.4,
+      "boxFoulFactor": 0.255,
+      "penaltySaveReduction": 0.38,
       "penaltySpread": 1.1
     },
     "extraTime": {
@@ -1772,7 +1781,7 @@
     "finalKickoffUtc": "17:30"
   },
   "assistant": {
-    "packMatches": 5, "packDiamonds": 20, "tiredBelow": 55,
+    "packMatches": 5, "packDiamonds": 20, "tiredBelow": 60,
     "bots": [
       { "when": { "minute": 60 }, "then": [{ "type": "SUB_TIRED" }] },
       { "when": { "losingBall": true, "minute": 30 }, "then": [{ "type": "TEAM", "key": "lineEngagement", "value": "SIT_BACK" }] },
@@ -1819,6 +1828,7 @@
   },
   "live": {
     "framesPerSecond": 10,
+    "fast": 15, "highlightSeconds": 3, "holdSeconds": 300,
     "lobbySeconds": 60,
     "introSeconds": 6,
     "maxCommandsPerSide": 100,
@@ -1909,7 +1919,7 @@
       "YOUTH": { "met": 5, "missed": 0 }
     }
   },
-  "energy": { "fullMatchCost": 25, "missingAfterOneDay": 0.5, "tiredBelow": 75 },
+  "energy": { "fullMatchCost": 25, "missingAfterOneDay": 0.5, "fitness": 0.004, "tiredBelow": 75 },
   "awards": { "minAppsForMedal": 5, "minAppsForBestPlayer": 10 },
   "youth": {
     "freeAgentsPerPosition": 6,

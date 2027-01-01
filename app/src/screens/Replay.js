@@ -11,7 +11,7 @@ import { songNow, walkout } from '../walkout';
 import { Commentary } from './Live';
 import CoinToss from './CoinToss';
 import { castOf } from '../story';
-import MatchPitch from './MatchPitch';
+import MatchStage, { Timeline } from './MatchStage';
 import VarScreen from './VarScreen';
 
 const SPEEDS = [1, 2, 4];
@@ -48,7 +48,8 @@ function Player({ data }) {
       </Row>
       <T style={{ textAlign: 'center', color: C.muted }}>{entering ? `♪ ${match.clubs[entering.side]}` : clockText(state.phase, state.minute)}</T>
       {state.over && match.penalties ? <Muted style={{ textAlign: 'center' }}>Penalties {match.penalties.home} - {match.penalties.away}</Muted> : null}
-      <MatchPitch state={state} people={people} events={state.events} frame={walkout(state.frame)} mine={mine} ms={ms} ground={match.ground} mood={crowdMood(state.frame, state.events)} numbers={numbers} goals={state.score.home + state.score.away} weather={match.weather}><CoinToss frame={state.frame} events={state.events} clubs={match.clubs} /><VarScreen state={state} mine={mine} /></MatchPitch>
+      <Timeline state={state} />
+      <MatchStage state={state} people={people} events={state.events} frame={walkout(state.frame)} mine={mine} ms={ms} ground={match.ground} mood={crowdMood(state.frame, state.events)} numbers={numbers} goals={state.score.home + state.score.away} weather={match.weather}><CoinToss frame={state.frame} events={state.events} clubs={match.clubs} /><VarScreen state={state} mine={mine} /></MatchStage>
       <Pressable accessibilityRole="adjustable" accessibilityLabel="Match time" onLayout={(e) => setWide(e.nativeEvent.layout.width)}
         onPress={(e) => jump(Math.round(e.nativeEvent.locationX / wide * last))} style={{ height: 32, justifyContent: 'center' }}>
         <View pointerEvents="none" style={{ height: 8, borderRadius: 4, backgroundColor: C.border, overflow: 'hidden' }}><View style={{ height: 8, width: `${at / last * 100}%`, backgroundColor: C.lime }} /></View>

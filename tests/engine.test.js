@@ -75,20 +75,22 @@ test('a plan chosen in open play waits for the next stoppage, and only the last 
   let sent = 0;
   for (let tick = 700; tick < 5000; tick += 430) {
     runUntil(m, tick);
-    m.submit('home', { type: 'STRATEGY', value: 'DEFENSIVE' });
-    m.submit('home', { type: 'STRATEGY', value: sent++ % 2 ? 'ATTACKING' : 'OVERLOAD' });
+    m.submit('home', { type: 'FORMATION', value: '5-4-1' });
+    m.submit('home', { type: 'FORMATION', value: sent++ % 2 ? '4-4-2' : '3-5-2' });
     m.submit('away', { type: 'MENTALITY', value: 'ATTACKING' });
   }
   const r = m.run();
   const waiting = r.events.filter((e) => e.type === 'PLAN_WAITING' && e.side === 'home');
   assert.ok(waiting.length >= 6, `only ${waiting.length} waited`);
   for (const w of waiting) {
-    const start = r.events.find((e) => e.type === 'STRATEGY' && e.side === 'home' && e.seq > w.seq);
+    const start = r.events.find((e) => e.type === 'FORMATION' && e.side === 'home' && e.seq > w.seq);
     if (!start) continue; // the match ended first
-    assert.notStrictEqual(start.detail.value, 'DEFENSIVE'); // replaced before it could start
+    assert.notStrictEqual(start.detail.value, '5-4-1'); // replaced before it could start
     assert.ok(r.events.some((e) => stops.has(e.type) && e.tick >= w.tick && e.tick <= start.tick), `no stoppage before ${start.tick}`);
   }
   assert.deepStrictEqual(replay(s, r.inputs), r);
+  // How brave the team is changes at once, in open play too
+  assert.ok(r.events.some((e) => e.type === 'MENTALITY' && e.side === 'away') && !r.events.some((e) => e.type === 'PLAN_WAITING' && e.side === 'away'));
   // Before kick-off nothing has to wait
   const early = createMatch(s);
   early.submit('home', { type: 'STRATEGY', value: 'ATTACKING' });
@@ -107,7 +109,7 @@ test('input rules: bad commands rejected, 5 subs max, tweak cooldown', () => {
   for (let i = 0; i < 6; i++) m.submit('home', { type: 'SUB', out: s.home.starters[i + 1].id, in: s.home.bench[i + 1].id });
   const r = m.run();
   const count = (type) => r.events.filter((e) => e.type === type).length;
-  assert.strictEqual(count('SUBSTITUTION'), 5);
+  assert.strictEqual(r.events.filter((e) => e.type === 'SUBSTITUTION' && e.side === 'home').length, 5);
   assert.deepStrictEqual(r.events.filter((e) => e.type === 'INPUT_REJECTED').map((e) => e.detail.reason), ['COOLDOWN', 'NO_SUBS_LEFT']);
 });
 
@@ -152,11 +154,11 @@ test('morale: modifier range, changes and daily pull', () => {
 });
 
 test('stronger and happier squads win more', () => {
-  const margin = (home) => Array.from({ length: 200 }, (_, i) => createMatch(setup(300 + i, { home })).run().score)
+  const margin = (home, n = 200) => Array.from({ length: n }, (_, i) => createMatch(setup(300 + i, { home })).run().score)
     .reduce((a, s) => a + s.home - s.away, 0);
   const even = margin({});
   assert.ok(margin({ boost: 10 }) > even + 100);
-  assert.ok(margin({ morale: 100 }) > even);
+  assert.ok(margin({ morale: 100 }, 400) > margin({}, 400));
 });
 
 test('scoring stays in a football-like range', () => {
@@ -269,8 +271,7 @@ test('match setup positions and style modifiers are used by the simulation', () 
   const neutral = createMatch(baseline), lowBlock = createMatch(defensive);
   while (neutral.snapshot().phase !== 'FIRST_HALF') neutral.step();
   while (lowBlock.snapshot().phase !== 'FIRST_HALF') lowBlock.step();
-  neutral.step();
-  lowBlock.step();
+  for (let i = 0; i < 60; i++) { neutral.step(); lowBlock.step(); } // they keep their places until the kick-off
   assert.notDeepStrictEqual(lowBlock.snapshot().players, neutral.snapshot().players);
 });
 
@@ -286,8 +287,7 @@ test('dual-phase shapes and defensive instructions affect play and remain replay
   const baseline = createMatch(base), instructed = createMatch(advanced);
   while (baseline.snapshot().phase !== 'FIRST_HALF') baseline.step();
   while (instructed.snapshot().phase !== 'FIRST_HALF') instructed.step();
-  baseline.step();
-  instructed.step();
+  for (let i = 0; i < 60; i++) { baseline.step(); instructed.step(); } // they keep their places until the kick-off
   const awayDefender = (match) => match.snapshot().players.find((player) => player.id === defender.id);
   assert.notDeepStrictEqual(awayDefender(baseline), awayDefender(instructed));
 
@@ -526,7 +526,7 @@ test('inside-forward, tracking-winger, and Stay Wider behaviors change player mo
     if (instruction) player.individualInstructions = [instruction];
     const matches = [createMatch(baseline), createMatch(adjusted)];
     for (const match of matches) while (match.snapshot().phase !== 'FIRST_HALF') match.step();
-    for (let i = 0; i < ticks; i++) for (const match of matches) match.step();
+    for (let i = 0; i < ticks + 30; i++) for (const match of matches) match.step();
     return matches.map((match) => match.snapshot().players.find((item) => item.id === playerId));
   };
 

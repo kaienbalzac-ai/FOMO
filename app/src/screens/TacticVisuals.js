@@ -159,6 +159,7 @@ export function AttackFields({ value, onChange }) {
         <Segments label="Passing style" value={value.passingStyle} onChange={(v) => onChange('passingStyle', v)} options={[['SHORT', 'Short'], ['MIXED', 'Mixed'], ['DIRECT', 'Direct'], ['LONG', 'Long']]} />
         <Segments label="Passing focus" perRow={3} value={value.passingFocus} onChange={(v) => onChange('passingFocus', v)}
           options={[['LEFT', 'Left'], ['CENTRE', 'Centre'], ['RIGHT', 'Right'], ['BOTH_FLANKS', 'Both flanks'], ['MIXED', 'Mixed']]} />
+        <Segments label="Width" value={value.width ?? 'BALANCED'} onChange={(v) => onChange('width', v)} options={[['NARROW', 'Narrow'], ['BALANCED', 'Balanced'], ['WIDE', 'Wide']]} />
         <Segments label="Near their goal · choose any" perRow={2} value={value.finalThird} onChange={(v) => onChange('finalThird', v)} options={FINAL_THIRD} />
         <Segments label="Goalkeeper distribution" value={value.gkDistribution} onChange={(v) => onChange('gkDistribution', v)} options={[['SHORT', 'Short'], ['MIXED', 'Mixed'], ['LONG', 'Long']]} />
     </>

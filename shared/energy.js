@@ -10,6 +10,8 @@ function afterMatch(energy, minutes, stamina, talentPct = 0) {
   const cost = RULES.fullMatchCost * Math.min(minutes, 120) / 90 * (1.5 - stamina / 100) * (1 - talentPct / 100);
   return clamp(energy - cost);
 }
-const afterDays = (energy, days) => clamp(100 - (100 - energy) * RULES.missingAfterOneDay ** days);
+// A fit man gets over a match faster than an unfit one; 50 is ordinary
+const restRate = (stamina = 50) => RULES.missingAfterOneDay * (1 - (stamina - 50) * RULES.fitness);
+const afterDays = (energy, days, stamina = 50) => clamp(100 - (100 - energy) * restRate(stamina) ** days);
 
-module.exports = { RULES, afterMatch, afterDays };
+module.exports = { RULES, afterMatch, afterDays, restRate };

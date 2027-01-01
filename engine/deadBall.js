@@ -36,7 +36,7 @@ function places({ kind, ball, taker, mine, theirs, at, wall = 0, plan = {} }) {
     for (const p of men) put(p, p.baseIp.x + (ball.u - 45) * 0.45, 34 + (p.baseIp.y - 34) * 0.95 + (ball.v - 34) * 0.25);
     for (const p of foes) put(p, 105 - (p.baseOop.x + (60 - ball.u) * 0.45), 34 - (p.baseOop.y - 34) * 0.9 + (ball.v - 34) * 0.25);
   };
-  const back = () => { if (keeper && keeper !== taker) put(keeper, clamp(4 + (ball.u - 30) * 0.2, 3, 18), 34 + (ball.v - 34) * 0.08); if (other) put(other, 103.2, 34 + (ball.v - 34) * 0.06); };
+  const back = () => { if (keeper && keeper !== taker) put(keeper, clamp(4 + (ball.u - 30) * 0.2, 2, 4), 34 + (ball.v - 34) * 0.08); if (other) put(other, 103.2, 34 + (ball.v - 34) * 0.06); };
 
   if (kind === 'PENALTY') {
     // Only the taker and the goalkeeper. Everyone else is outside the box and the arc, behind the ball.
@@ -47,7 +47,7 @@ function places({ kind, ball, taker, mine, theirs, at, wall = 0, plan = {} }) {
     const one = men.filter((p) => !stay.includes(p)), two = foes.filter((p) => p !== up), all = [];
     while (one.length || two.length) { if (two.length) all.push(two.shift()); if (one.length) all.push(one.shift()); }
     all.forEach((p, i) => { const v = 34 + (i - (all.length - 1) / 2) * 2.7; put(p, arc(v) - (i % 2) * 2.4, v); });
-    if (keeper && keeper !== taker) put(keeper, 16, 34);
+    if (keeper && keeper !== taker) put(keeper, 4, 34);
     if (other) put(other, 104.4, 34);
     return out;
   }
@@ -74,7 +74,7 @@ function places({ kind, ball, taker, mine, theirs, at, wall = 0, plan = {} }) {
     const marks = [...jobs.values()].map(([u, v]) => [u + 1.3, v + (34 - v) * 0.06]), zone = [[99.5, 34 + near * 4], [99.5, 34], [99.5, 34 - near * 4], [96, 34 + near * 8], [90, 34]];
     const wanted = [...posts, ...marks, ...zone].slice(0, free.length);
     for (const [p, [u, v]] of share(free.sort((a, b) => tall(b) - tall(a) || byId(a, b)), wanted, at)) put(p, u, v);
-    if (keeper && keeper !== taker) { if (plan.keeperUp) put(keeper, 95, 37); else put(keeper, 22, 34); } // the last minute: he goes up too
+    if (keeper && keeper !== taker) { if (plan.keeperUp) put(keeper, 95, 37); else put(keeper, 4, 34); } // the last minute: he goes up too
     if (other) put(other, 103.6, 34 - near * 0.5);
     return out;
   }
@@ -84,7 +84,7 @@ function places({ kind, ball, taker, mine, theirs, at, wall = 0, plan = {} }) {
     for (const p of men) put(p, clamp(p.baseIp.x * 0.75 + (short ? 8 : 20), 22, 66), 34 + (p.baseIp.y - 34) * 1.05);
     backs.forEach((p, i) => { const v = backs.length === 1 ? 34 : 7 + 54 * i / (backs.length - 1), middle = Math.abs(v - 34) < 20; put(p, short ? (middle ? 11 : 26) : (middle ? 28 : 36), v); });
     foes.forEach((p) => put(p, Math.max(18.5, 105 - (p.baseOop.x + 26 - push)), 34 - (p.baseOop.y - 34)));
-    if (other) put(other, 92, 34);
+    if (other) put(other, 101, 34);
     return out;
   }
 

@@ -154,6 +154,7 @@ async function register(name) {
 test.before(async () => {
   pool = createTestPool();
   server = createApp({ pool, now: () => clock });
+  server.keepAliveTimeout = 0; // the long matches above must not close the line
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   base = `http://127.0.0.1:${server.address().port}`;
   a = await register('matchday_a'); b = await register('matchday_b');

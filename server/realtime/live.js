@@ -23,12 +23,13 @@ const { clubSongs } = require('../src/songs');
 const { numbersOf } = require('../src/numbers');
 const { groundOf } = require('../src/ground');
 const { PRIVATE } = require('../src/watch');
+const { noWaiting } = require('../src/progression');
 const ws = require('./ws');
 
 const HZ = config.match.tickHz;
 const FRAME_EVERY = Math.round(HZ / config.live.framesPerSecond);
 const DATA_HUB_EVERY = HZ * 5;
-const RESHAPED = new Set(['FORMATION', 'SWAP', 'MOVE', 'SUBSTITUTION', 'RED_CARD', 'LINEUP_CHANGE', 'ROLE', 'JOB', 'TEAM']); // where your players stand has changed
+const RESHAPED = new Set(['FORMATION', 'SWAP', 'MOVE', 'SUBSTITUTION', 'RED_CARD', 'LINEUP_CHANGE', 'ROLE', 'JOB', 'TEAM', 'COVER', 'MARK']); // where your players stand has changed
 const round = (v) => Math.round(v * 10) / 10;
 
 function createLive({ pool, lobbySeconds = config.live.lobbySeconds, introSeconds = config.live.introSeconds, now = () => new Date(), owner = crypto.randomUUID(), log = console.error }) {
@@ -41,6 +42,7 @@ function createLive({ pool, lobbySeconds = config.live.lobbySeconds, introSecond
       fixture, setup, startedAt, engine: createMatch(setup, { view: true }), helpers: assistantsOf(setup), seen: 0, public: [], viewers: new Map(),
       frame: null, dataHub: null, sent: { STRATEGY: { home: 0, away: 0 } }, commands: { home: 0, away: 0 },
       ready: { home: false, away: false }, bots: { home: true, away: true }, lobbyEnds: null,
+      pace: { home: null, away: null }, holds: new Map(), heldMs: 0, fast: false, watchUntil: 0, last: null, debug: new Set(), logs: Promise.resolve(),
       score: { home: 0, away: 0 }, done: false, saving: null, known: 0,
     };
     matches.set(String(fixture.id), m);
@@ -74,17 +76,17 @@ function createLive({ pool, lobbySeconds = config.live.lobbySeconds, introSecond
     {
       m.frame = {
         tick: snap.tick, ball: { x: round(snap.ball.x), y: round(snap.ball.y), z: round(snap.ball.z) },
-        players: snap.players.map((p) => ({ id: p.id, side: p.side, x: round(p.x), y: round(p.y) })), moment: reviewing ? m.frame?.moment ?? null : snap.moment, dead: snap.dead,
+        players: snap.players.map((p) => ({ id: p.id, side: p.side, x: round(p.x), y: round(p.y) })), moment: reviewing ? m.frame?.moment ?? null : snap.moment, dead: snap.dead, target: reviewing ? null : snap.target,
       };
     }
     // Held during a VAR check too: its goals and ratings would give the verdict away
     const dataHubUpdated = (snap.tick % DATA_HUB_EVERY === 0 && !reviewing) || m.done;
     if (dataHubUpdated) m.dataHub = m.engine.dataHub();
     const msg = {
-      type: 'FRAME', fixtureId: String(m.fixture.id), ...m.frame, phase: snap.phase, minute: snap.minute, score: { ...m.score },
+      type: 'FRAME', ...(m.fast && { fast: true }), fixtureId: String(m.fixture.id), ...m.frame, phase: snap.phase, minute: snap.minute, score: { ...m.score },
       ...(dataHubUpdated && { dataHub: m.dataHub }),
     };
-    for (const conn of m.viewers.keys()) conn.send(msg);
+    for (const conn of m.viewers.keys()) conn.send(m.debug.has(conn) ? { ...msg, debug: m.engine.debug() } : msg);
   }
 
   // Before kick-off each manager has a few seconds to set his team. When everyone is ready, or the time is up,
@@ -107,8 +109,34 @@ function createLive({ pool, lobbySeconds = config.live.lobbySeconds, introSecond
     tellLobby(m);
   }
 
+  const managers = (m) => [...m.viewers].filter(([, side]) => side);
+  // While a manager has a panel open against a bot, the match waits for him. Against another person it never
+  // stops, but it does not rush on either.
+  const held = (m) => m.holds.size > 0 && m.heldMs < config.live.holdSeconds * 1000 && ['home', 'away'].some((s) => m.bots[s]);
+  // Quiet play may run fast, if every manager who is watching wants to see the highlights only
+  const mayRush = (m) => { const people = managers(m); return people.length > 0 && !m.holds.size && people.every(([, side]) => m.pace[side] === 'KEY') && !lobbyOf(m); };
+  const shift = (m, ms) => { m.startedAt = new Date(m.startedAt.getTime() + ms); };
+
   // Steps the engine up to where the wall clock says it should be.
   function advance(m) {
+    const at = now().getTime(), gone = m.last === null ? 0 : Math.min(1000, Math.max(0, at - m.last));
+    m.last = at;
+    if (held(m) && m.engine.snapshot().tick > 0) { shift(m, gone); m.heldMs += gone; return; }
+    run(m);
+    // The quiet part: many steps at once, until something happens. The start moves back by what was skipped.
+    let extra = mayRush(m) ? Math.round(gone / 1000 * HZ * (config.live.fast - 1)) : 0;
+    const was = m.fast;
+    m.fast = extra > 0 && quiet(m);
+    if (was !== m.fast) publish(m);
+    while (extra-- > 0 && !m.done && quiet(m)) { shift(m, -1000 / HZ); run(m); }
+    if (m.fast && !quiet(m)) { m.fast = false; publish(m); }
+  }
+  function quiet(m) {
+    const { tick } = m.engine.snapshot();
+    if (m.engine.highlight()) m.watchUntil = tick + config.live.highlightSeconds * HZ;
+    return tick >= m.watchUntil;
+  }
+  function run(m) {
     const target = Math.floor((now() - m.startedAt) / 1000 * HZ);
     let tick = m.engine.snapshot().tick;
     while (!m.done && tick < target) {
@@ -118,13 +146,14 @@ function createLive({ pool, lobbySeconds = config.live.lobbySeconds, introSecond
       // publish at the frame rate, and at once around new events so VAR holds apply
       const added = m.engine.eventsFrom(m.known).length;
       m.known += added;
-      if (m.done || added || tick % FRAME_EVERY === 0) publish(m);
+      if (m.done || added || tick % (m.fast ? FRAME_EVERY * 15 : FRAME_EVERY) === 0) publish(m);
     }
   }
 
   async function finish(m) {
     const result = m.engine.result();
     const id = String(m.fixture.id);
+    await m.logs;
     try {
       const saved = await transaction(pool, async (db) => {
         const row = (await db.query(
@@ -224,7 +253,7 @@ function createLive({ pool, lobbySeconds = config.live.lobbySeconds, introSecond
 
   async function heartbeat() {
     for (const id of matches.keys()) {
-      await pool.query('UPDATE matches SET lease_until_utc=$2 WHERE fixture_id=$1 AND lease_owner=$3', [id, lease().until.toISOString(), owner]);
+      await pool.query('UPDATE matches SET lease_until_utc=$2, started_at_utc=$4 WHERE fixture_id=$1 AND lease_owner=$3', [id, lease().until.toISOString(), owner, matches.get(id).startedAt.toISOString()]);
     }
   }
 
@@ -253,7 +282,7 @@ function createLive({ pool, lobbySeconds = config.live.lobbySeconds, introSecond
       // Copy only known fields into the log
       const clean = cmd?.type === 'SUB' || cmd?.type === 'SWAP' ? { type: cmd.type, out: String(cmd.out), in: String(cmd.in) }
         : cmd?.type === 'TEAM' ? { type: 'TEAM', key: String(cmd.key), value: cmd.value }
-        : ['PLAYER_ORDER', 'ROLE', 'JOB', 'MOVE'].includes(cmd?.type) ? { type: cmd.type, player: String(cmd.player), value: cmd.value } : { type: cmd?.type, value: cmd?.value };
+        : ['PLAYER_ORDER', 'ROLE', 'JOB', 'MOVE', 'MARK'].includes(cmd?.type) ? { type: cmd.type, player: String(cmd.player), value: cmd.value } : { type: cmd?.type, value: cmd?.value };
       entry = m.engine.submit(side, clean);
     } catch {
       return { type: 'ERROR', code: 'BAD_COMMAND' };
@@ -272,11 +301,15 @@ function createLive({ pool, lobbySeconds = config.live.lobbySeconds, introSecond
 
   function logInput(m, side, entry) {
     const clubId = side === 'home' ? m.fixture.home_club_id : m.fixture.away_club_id;
-    pool.query(
+    // One after the other, and all of them before the result is saved, so the two never lock each other out
+    m.logs = m.logs.then(() => pool.query(
       `INSERT INTO match_inputs(fixture_id, seq, tick, club_id, command) VALUES ($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING`,
-      [m.fixture.id, entry.seq, entry.tick, clubId, JSON.stringify({ side, ...entry.command })])
+      [m.fixture.id, entry.seq, entry.tick, clubId, JSON.stringify({ side, ...entry.command })]))
       .catch((err) => log(`input log failed: ${err.message}`)); // written again at full time
   }
+
+  // What the clock does: it waits, or quiet play runs fast, or neither because the other manager wants to see it all
+  const tellHeld = (m) => { for (const [conn, side] of m.viewers) if (side) conn.send({ type: 'CLOCK', fixtureId: String(m.fixture.id), held: held(m), pace: m.pace[side] ?? 'FULL', alone: ['home', 'away'].some((s) => m.bots[s]), rush: managers(m).every(([, s]) => m.pace[s] === 'KEY') }); };
 
   function onConnection(conn) {
     let userId = null, busy = Promise.resolve(), queued = 0, windowStart = 0, inWindow = 0;
@@ -294,6 +327,9 @@ function createLive({ pool, lobbySeconds = config.live.lobbySeconds, introSecond
       if (!m) return conn.send({ type: 'ERROR', code: 'NOT_LIVE' });
       const side = await sideOf(m, userId);
       if (msg.type === 'READY') return setReady(m, side);
+      if (msg.type === 'PACE') { if (side) m.pace[side] = msg.value === 'KEY' ? 'KEY' : 'FULL'; return tellHeld(m); }
+      if (msg.type === 'HOLD') { if (side && msg.on === true) m.holds.set(conn, side); else m.holds.delete(conn); return tellHeld(m); }
+      if (msg.type === 'DEBUG') { if (msg.on === true && await noWaiting(pool, userId)) m.debug.add(conn); else m.debug.delete(conn); return undefined; }
       if (msg.type === 'COMMAND') return conn.send(command(m, side, msg.command));
       if (msg.type !== 'SUBSCRIBE') return conn.send({ type: 'ERROR', code: 'BAD_MESSAGE' });
       advance(m);
@@ -308,7 +344,7 @@ function createLive({ pool, lobbySeconds = config.live.lobbySeconds, introSecond
       return conn.send({
         type: 'JOINED', competition: m.fixture.competition, lobby: lobbyOf(m), fixtureId: String(m.fixture.id), yourSide: side,
         clubs: { home: clubName(m.fixture.home_club_id), away: clubName(m.fixture.away_club_id) }, songs: { home: homeSong, away: awaySong },
-        ground: await groundOf(pool, m.fixture.home_club_id, m.fixture.id), weather: m.setup.weather ?? 'CLEAR', shape: side ? m.engine.shape(side) : null,
+        ground: await groundOf(pool, m.fixture.home_club_id, m.fixture.id), weather: m.setup.weather ?? 'CLEAR', tester: !!side && await noWaiting(pool, userId), shape: side ? m.engine.shape(side) : null,
         lineups: { home: names(m.setup.home), away: names(m.setup.away) },
         score: m.score, frame: m.frame, dataHub: m.dataHub ?? m.engine.dataHub(),
         events: m.public.filter((e) => visibleTo(e, side)),
@@ -322,7 +358,7 @@ function createLive({ pool, lobbySeconds = config.live.lobbySeconds, introSecond
       busy = busy.then(() => handle(text)).catch(() => conn.close(1008)).finally(() => { queued -= 1; });
       return undefined;
     });
-    conn.on('close', () => { clearTimeout(authTimer); for (const m of watching) m.viewers.delete(conn); });
+    conn.on('close', () => { clearTimeout(authTimer); for (const m of watching) { m.viewers.delete(conn); m.holds.delete(conn); m.debug.delete(conn); } });
   }
 
   const conns = new Set();

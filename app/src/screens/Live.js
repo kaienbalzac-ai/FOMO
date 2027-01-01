@@ -3,7 +3,7 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import { useApp, useLoad } from '../context';
 import { commentary } from '../commentary';
 import { errorText, num } from '../format';
-import { MAX_SUBS, activeOrder, clockText, focusWord, teamSheet } from '../liveState';
+import { MAX_SUBS, activeOrder, clockText, currentMentality, currentStrategy, focusWord, teamSheet } from '../liveState';
 import { isStruggling } from '../matchReport';
 import { instructionLockReason } from '../../../shared/tactics';
 import { C } from '../theme';
@@ -14,12 +14,14 @@ import { songNow, walkout } from '../walkout';
 import CoinToss from './CoinToss';
 import Lobby from './Lobby';
 import PlayerSheet from './PlayerSheet';
-import { StatsSheet, SubsSheet, TacticsSheet, TalkSheet } from './LiveSheets';
+import { FoeSheet, StatsSheet, SubsSheet, TacticsSheet, TalkSheet } from './LiveSheets';
 import VarScreen from './VarScreen';
 import { Button, Card, Muted, Row, Screen, T, Tabs, Waiting } from '../ui';
 import { MatchReport } from './MatchReport';
 import { RankedResult } from './Ranked';
-import MatchPitch from './MatchPitch';
+import MatchStage, { MomentumBar, Timeline } from './MatchStage';
+import { MINDSETS, mindsetOf } from '../matchView';
+import { loadChoice, saveChoice } from '../storage';
 import Highlights from './Highlights';
 import { Room } from './DressingRoom';
 import { PenaltyCard } from './MatchIntro';
@@ -98,6 +100,21 @@ function LivePlayer({ state, playerId, send, canSub, onReplace, onClose }) {
       extra={state.lobby && !state.frame ? [] : [['NOW', <Now key="now" state={state} playerId={playerId} send={send} onClose={onClose} />]]}
       onRole={(phase, value) => send({ type: 'ROLE', player: playerId, value })} onJob={(value) => send({ type: 'JOB', player: playerId, value })}
       onReplace={onReplace} replaceReason={canSub || !onReplace ? null : 'No changes left.'} onClose={onClose} />
+  );
+}
+
+// How brave the team is, in one row under the pitch. It works at once.
+function Mindset({ state, send }) {
+  const now = mindsetOf(currentStrategy(state), currentMentality(state));
+  return (
+    <View style={{ flexDirection: 'row', gap: 4 }} accessibilityRole="radiogroup">
+      {MINDSETS.map(([id, name, strategy, mentality]) => (
+        <Pressable key={id} accessibilityRole="radio" accessibilityState={{ checked: now === id }} onPress={() => { send({ type: 'STRATEGY', value: strategy }); send({ type: 'MENTALITY', value: mentality }); }}
+          style={{ flex: 1, minHeight: 36, borderRadius: 8, borderWidth: 1, borderColor: now === id ? C.lime : C.border, backgroundColor: now === id ? C.violet : C.charcoal, alignItems: 'center', justifyContent: 'center' }}>
+          <T style={{ fontSize: 11, fontWeight: '800' }}>{name}</T>
+        </Pressable>
+      ))}
+    </View>
   );
 }
 
@@ -277,7 +294,9 @@ function HalfTime({ state, logo, onPick, onTeam }) {
 
 export default function Live({ fixtureId }) {
   const { token, api, go } = useApp();
-  const { state, send, ready, dispatch } = useLiveMatch(token, fixtureId);
+  const { state, send, ready, tell, dispatch } = useLiveMatch(token, fixtureId);
+  const [pace, setPace] = useState(null); // KEY: quiet play runs fast · FULL: everything at real speed
+  const [foe, setFoe] = useState(null); // the opponent whose sheet is open
   const club = useLoad('/settings/club');
   const sound = useMatchSounds(state, api);
   const [picked, setPicked] = useState(null); // the player whose sheet is open
@@ -290,12 +309,17 @@ export default function Live({ fixtureId }) {
     return () => clearTimeout(timer);
   }, [state.notice, dispatch]);
 
+  useEffect(() => { loadChoice('fomo.pace').then((x) => setPace(x === 'FULL' ? 'FULL' : 'KEY')); }, []);
+  const connected = state.joined && state.connection === 'OPEN', busy = !!(open || picked || foe);
+  useEffect(() => { if (connected && pace && state.side) tell('PACE', { value: pace }); }, [connected, pace, state.side, tell]);
+  useEffect(() => { if (connected && state.side) tell('HOLD', { on: busy }); }, [connected, busy, state.side, tell]);
+
   // One of ours cannot go on: the list of substitutes opens by itself. If nobody is chosen, the best one comes on.
   const injured = state.side ? state.events.findLast((e) => e.type === 'INJURY' && e.side === state.side) : null;
   const needed = injured && state.frame && state.frame.tick - injured.tick < 300 && !state.events.some((e) => e.seq > injured.seq && ['SUBSTITUTION', 'OFF_HURT'].includes(e.type) && e.side === state.side) ? injured.playerId : null;
   useEffect(() => {
     if (!needed) return undefined;
-    setPicked(null); setOut(needed); setOpen('SUBS');
+    setPicked(null); setFoe(null); setOut(needed); setOpen('SUBS');
     return () => { setOut(null); setOpen((now) => (now === 'SUBS' ? null : now)); }; // someone is on: back to the match
   }, [needed]);
 
@@ -334,11 +358,15 @@ export default function Live({ fixtureId }) {
           <T style={[s.club, { textAlign: 'right' }]} numberOfLines={2}>{state.clubs.away}</T>
           {sound && !state.over ? <Pressable accessibilityRole="button" accessibilityLabel={sound[0] ? 'Turn match sound off' : 'Turn match sound on'} onPress={sound[1]} style={s.sound}><T style={{ fontSize: 18 }}>{sound[0] ? '🔊' : '🔇'}</T></Pressable> : null}
         </Row>
+        {state.frame && state.events.length ? <Timeline state={state} /> : null}
         {state.connection === 'LOST' ? <T style={s.banner}>Connection lost. Rejoining; your tactics stay.</T> : null}
         {entering ? <T style={{ textAlign: 'center', fontWeight: '700', color: entering.side === (state.side ?? 'home') ? C.lime : C.violetSoft }} accessibilityLiveRegion="polite">♪ {state.clubs[entering.side]}</T> : null}
         {penalty ? <PenaltyCard key={penalty.seq} penalty={penalty} /> : null}
         {state.over ? null : resting ? <><View style={{ borderRadius: 14, overflow: 'hidden' }}><Strip whistle>{state.phase === 'HALF_TIME' ? 'HALF TIME' : 'EXTRA TIME'}</Strip></View><HalfTime state={state} logo={club.data?.logoData} onPick={setPicked} onTeam={() => setOpen('TEAM')} /></>
-          : <MatchPitch state={state} people={castOf(state.lineups)} logos={club.data?.logoData && state.side ? { [state.side]: club.data.logoData } : null} events={state.events} ground={state.ground} mood={crowdMood(state.frame, state.events)} numbers={numbers} goals={state.score.home + state.score.away} frame={walkout(state.frame)} mine={state.side ?? 'home'} live={live} ordered={(id) => activeOrder(state, id)} onPick={playing ? setPicked : null} weather={state.weather}><CoinToss frame={state.frame} events={state.events} clubs={state.clubs} /><VarScreen state={state} mine={state.side ?? 'home'} /></MatchPitch>}
+          : <MatchStage onOpen={playing ? setOpen : null} onFoe={playing ? setFoe : null} marks={state.shape?.marks} tester={state.tester} onDebug={(on) => tell('DEBUG', { on })}
+              tools={playing ? <Pressable accessibilityRole="button" accessibilityLabel="Show everything, or only the highlights" onPress={() => { const to = pace === 'KEY' ? 'FULL' : 'KEY'; setPace(to); saveChoice('fomo.pace', to); }} style={s.pace}><T style={{ fontSize: 11, fontWeight: '800', color: C.lime }}>{pace === 'KEY' ? 'HIGHLIGHTS ONLY' : 'EVERY MINUTE'}</T></Pressable> : null} state={state} people={castOf(state.lineups)} logos={club.data?.logoData && state.side ? { [state.side]: club.data.logoData } : null} events={state.events} ground={state.ground} mood={crowdMood(state.frame, state.events)} numbers={numbers} goals={state.score.home + state.score.away} frame={walkout(state.frame)} mine={state.side ?? 'home'} live={live} ordered={(id) => activeOrder(state, id)} onPick={playing ? setPicked : null} weather={state.weather}><CoinToss frame={state.frame} events={state.events} clubs={state.clubs} /><VarScreen state={state} mine={state.side ?? 'home'} /></MatchStage>}
+        {state.over || resting ? null : <><MomentumBar state={state} />{playing ? <Mindset state={state} send={send} /> : null}</>}
+        {playing && pace === 'KEY' && state.clock && !state.clock.rush ? <Muted style={{ textAlign: 'center' }}>The other manager wants to see every minute, so the match runs at full length.</Muted> : null}
         {state.notice ? <T style={{ textAlign: 'center', color: C.redSoft }}>{errorText(state.notice)}</T> : null}
         {state.over ? (
           <>
@@ -354,6 +382,7 @@ export default function Live({ fixtureId }) {
         <LivePlayer state={state} playerId={picked} send={send} canSub={canSub} onClose={() => setPicked(null)}
           onReplace={() => { setOut(picked); setPicked(null); setOpen('SUBS'); }} />
       ) : null}
+      {playing && foe ? <FoeSheet state={state} playerId={foe} send={send} onClose={() => setFoe(null)} /> : null}
       {playing && open === 'SUBS' ? <SubsSheet state={state} send={send} firstOut={out} onClose={close} /> : null}
       {playing && (open === 'TACTICS' || open === 'TEAM') ? <TacticsSheet state={state} send={send} first={open === 'TEAM' ? 'TEAM' : 'PLAN'} onPlayer={(id) => { close(); setPicked(id); }} onClose={close} /> : null}
       {playing && open === 'TALK' ? <TalkSheet state={state} send={send} onClose={close} /> : null}
@@ -371,6 +400,7 @@ const s = StyleSheet.create({
   fact: { flexGrow: 1, flexBasis: '30%', alignItems: 'center', paddingVertical: 5, borderRadius: 8, backgroundColor: C.black },
   banner: { borderWidth: 1, borderColor: C.red, borderRadius: 10, backgroundColor: C.charcoal, padding: 10, textAlign: 'center', fontWeight: '600', color: C.redSoft },
   line: { minHeight: 30, alignItems: 'flex-start', paddingVertical: 5 },
+  pace: { minHeight: 34, paddingHorizontal: 11, borderRadius: 9, borderWidth: 1, borderColor: C.lime, backgroundColor: C.charcoal, alignItems: 'center', justifyContent: 'center' },
   sound: { width: 36, height: 44, alignItems: 'center', justifyContent: 'center' },
   controlOn: { backgroundColor: C.violet, borderColor: C.lime },
   order: { borderRadius: 10, borderWidth: 2, borderColor: C.border, padding: 10, gap: 2 },

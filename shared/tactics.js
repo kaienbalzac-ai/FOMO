@@ -617,6 +617,7 @@ function normalizeInstructions(value = {}) {
       passingFocus: inPossession.passingFocus ?? defaults.inPossession.passingFocus,
       finalThird: inPossession.finalThird ?? defaults.inPossession.finalThird,
       gkDistribution: inPossession.gkDistribution ?? defaults.inPossession.gkDistribution,
+      width: inPossession.width ?? defaults.inPossession.width,
     },
     outOfPossession: {
       defensiveLine: outOfPossession.defensiveLine ?? defaults.outOfPossession.defensiveLine,
@@ -633,6 +634,7 @@ function normalizeInstructions(value = {}) {
     || instructions.inPossession.finalThird.some((item) => !options.finalThird.includes(item))
     || new Set(instructions.inPossession.finalThird).size !== instructions.inPossession.finalThird.length
     || !options.gkDistribution.includes(instructions.inPossession.gkDistribution)
+    || !options.width.includes(instructions.inPossession.width)
     || !options.defensiveLine.includes(instructions.outOfPossession.defensiveLine)
     || !options.lineEngagement.includes(instructions.outOfPossession.lineEngagement)
     || !options.tackling.includes(instructions.outOfPossession.tackling)
@@ -650,6 +652,7 @@ function teamInstructionCount({ inPossession: ip, outOfPossession: oop }) {
     + Number(ip.passingFocus !== defaults.inPossession.passingFocus)
     + ip.finalThird.length
     + Number(ip.gkDistribution !== defaults.inPossession.gkDistribution)
+    + Number((ip.width ?? 'BALANCED') !== defaults.inPossession.width)
     + Number(oop.defensiveLine !== defaults.outOfPossession.defensiveLine)
     + Number(oop.lineEngagement !== defaults.outOfPossession.lineEngagement)
     + Number(oop.tackling !== defaults.outOfPossession.tackling)

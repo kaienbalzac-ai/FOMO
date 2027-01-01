@@ -4,7 +4,7 @@ export const MAX_SUBS = 5;
 export const TWEAK_COOLDOWN_SECONDS = 60;
 
 export const initialLive = {
-  joined: false, over: null, side: null, clubs: null, songs: null, ground: null, weather: 'CLEAR', shape: null, lobby: null, lineups: null, frame: null, phase: null, minute: 0,
+  joined: false, over: null, side: null, clubs: null, songs: null, ground: null, weather: 'CLEAR', shape: null, lobby: null, lineups: null, frame: null, clock: null, tester: false, phase: null, minute: 0,
   score: { home: 0, away: 0 }, events: [], dataHub: null, notice: null, connection: 'CONNECTING',
 };
 
@@ -20,10 +20,11 @@ export function liveReducer(state, msg) {
   switch (msg.type) {
     case 'CONNECTION': return { ...state, connection: msg.value };
     case 'JOINED': return addEvents({
-      ...state, joined: true, connection: 'OPEN', side: msg.yourSide, competition: msg.competition ?? null, clubs: msg.clubs, songs: msg.songs ?? null, ground: msg.ground ?? null, weather: msg.weather ?? 'CLEAR', shape: msg.shape ?? null, lobby: withTimes(msg.lobby), lineups: msg.lineups,
+      ...state, joined: true, connection: 'OPEN', side: msg.yourSide, competition: msg.competition ?? null, clubs: msg.clubs, songs: msg.songs ?? null, ground: msg.ground ?? null, weather: msg.weather ?? 'CLEAR', tester: !!msg.tester, shape: msg.shape ?? null, lobby: withTimes(msg.lobby), lineups: msg.lineups,
       score: msg.score, frame: msg.frame ?? state.frame, dataHub: msg.dataHub ?? state.dataHub, events: [], notice: null,
     }, msg.events);
     case 'LOBBY': return { ...state, lobby: withTimes(msg.lobby) };
+    case 'CLOCK': return { ...state, clock: msg };
     case 'SHAPE': return { ...state, shape: msg.shape };
     case 'FRAME': return { ...state, frame: msg, dataHub: msg.dataHub ?? state.dataHub, phase: msg.phase, minute: msg.minute, score: msg.score };
     case 'EVENT': {

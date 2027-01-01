@@ -31,6 +31,8 @@ const goalX = (s) => (s === 'home' ? 105 : 0); // goal that side s attacks
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const dist = (a, b) => { const x = a.x - b.x, y = a.y - b.y; return Math.sqrt(x * x + y * y); }; // asked thousands of times a second
 const round = (v) => Math.round(v * 10) / 10 + 0; // + 0 turns -0 into 0: the database cannot keep -0
+// Moments a manager always sees on the pitch
+const BIG = new Set(['GOAL', 'RED_CARD', 'PENALTY_AWARDED', 'HANDBALL', 'SCUFFLE', 'INJURY', 'VAR_DECISION', 'WOODWORK', 'FIRST_HALF', 'SECOND_HALF']);
 const cm = (v) => Math.round(v * 100) / 100 + 0;
 const toPitch = (side, x, y) => (side === 'home' ? { x, y } : { x: 105 - x, y: 68 - y });
 
@@ -92,7 +94,7 @@ function createMatch(setup, { view: wanted = false } = {}) {
         ...toPitch(side, Math.min(sx, 50), sy), yellow: false, focus: 0,
         // Tired legs from earlier matches: part of the missing energy is there from kick-off
         fatigue: clamp((100 - (p.energy ?? 100)) / 100 * CFG.startFatigueShare, 0, 1), tackleReady: 0,
-        downUntil: 0, knock: false, freshUntil: 0, foulCount: 0, order: null,
+        downUntil: 0, knock: false, freshUntil: 0, foulCount: 0, order: null, effort: 1, aim: null, rush: -99,
       };
     };
     const instructions = t.tactics?.instructions ?? defaultInstructions();
@@ -121,7 +123,7 @@ function createMatch(setup, { view: wanted = false } = {}) {
         outOfPossession: { ...instructions.outOfPossession },
       },
       formation: t.tactics?.inPossession?.formationId ?? t.formationId ?? null,
-      tweak: null, tweakReady: {}, waiting: {}, shoutReady: 0, calmUntil: 0, subsUsed: 0,
+      tweak: null, tweakReady: {}, marks: new Map(), waiting: {}, shoutReady: 0, calmUntil: 0, subsUsed: 0,
       pitch: t.starters.map(make), bench: t.bench.map((p, i) => make(p, 11 + i)),
     };
   }
@@ -156,7 +158,7 @@ function createMatch(setup, { view: wanted = false } = {}) {
     for (const player of squad) {
       playerData.set(player.id, {
         playerId: player.id, side, playedSamples: 0, passesAttempted: 0, passesCompleted: 0,
-        shots: 0, goals: 0, losses: 0, onTarget: 0, assists: 0, tackles: 0, interceptions: 0, blocks: 0, keyPasses: 0, bigMisses: 0, fouls: 0, saves: 0, conceded: 0, yellows: 0, reds: 0,
+        shots: 0, goals: 0, losses: 0, onTarget: 0, assists: 0, tackles: 0, interceptions: 0, blocks: 0, keyPasses: 0, bigMisses: 0, errors: 0, fouls: 0, saves: 0, conceded: 0, yellows: 0, reds: 0,
         position: player.position,
         phases: Object.fromEntries(['inPossession', 'outOfPossession'].map((phase) => [phase, {
           samples: 0, sumX: 0, sumY: 0, zones: Array(ZONE_COLUMNS * ZONE_ROWS).fill(0),
@@ -210,7 +212,7 @@ function createMatch(setup, { view: wanted = false } = {}) {
     const value = R.base + d.goals * R.goal + d.assists * R.assist + (d.onTarget - d.goals) * R.onTarget
       + d.interceptions * R.interception + d.blocks * R.block + d.keyPasses * R.keyPass + d.bigMisses * R.bigMiss
       + d.tackles * R.tackle + d.passesCompleted * R.pass + missed * R.missedPass + d.losses * R.loss
-      + d.fouls * R.foul + d.yellows * R.yellow + d.reds * R.red + d.saves * R.save + d.conceded * conceding;
+      + d.errors * R.errorGoal + d.fouls * R.foul + d.yellows * R.yellow + d.reds * R.red + d.saves * R.save + d.conceded * conceding;
     return round(clamp(value, 3, 10));
   }
 
@@ -278,6 +280,7 @@ function createMatch(setup, { view: wanted = false } = {}) {
       shots: player.shots,
       goals: player.goals,
       losses: player.losses,
+      yellows: player.yellows, reds: player.reds,
       assists: player.assists, onTarget: player.onTarget, tackles: player.tackles, saves: player.saves,
       interceptions: player.interceptions, blocks: player.blocks, keyPasses: player.keyPasses, bigMisses: player.bigMisses,
       rating: ratingOf(player),
@@ -301,7 +304,8 @@ function createMatch(setup, { view: wanted = false } = {}) {
       keyEvents: events.filter((event) => ['GOAL', 'GOAL_DISALLOWED', 'ASSIST', 'SAVE', 'PENALTY_AWARDED', 'YELLOW_CARD', 'RED_CARD', 'SUBSTITUTION', 'INJURY'].includes(event.type))
         .slice(-80),
       partnerships,
-      teamStats: { home: { ...S.stats.home }, away: { ...S.stats.away } },
+      teamStats: Object.fromEntries(SIDES.map((side) => [side, { ...S.stats[side], corners: events.filter((e) => e.type === 'CORNER_AWARDED' && e.side === side).length,
+        bigChances: shotLog.filter((x) => x.side === side && x.quality >= config.match.xg.big).length }])),
       momentum: [...momentum.values()],
       shots: shotLog.map((x) => ({ ...x })),
     };
@@ -319,7 +323,7 @@ function createMatch(setup, { view: wanted = false } = {}) {
 
   const possessionSide = () => S.owner?.side ?? S.pass?.side ?? S.dead?.side ?? S.shot?.side ?? null;
   const hasOppositionInstruction = (side, player, instructionId) => (
-    teams[side].oppositionInstructions.some((item) => item.targetPosition === player.position
+    (teams[side].marks.size > 0 && !!teams[side].marks.get(player.id)?.has(instructionId)) || teams[side].oppositionInstructions.some((item) => item.targetPosition === player.position
       && item.instructionId === instructionId)
   );
   // A one-tap order for a single player, active for a short spell
@@ -371,7 +375,7 @@ function createMatch(setup, { view: wanted = false } = {}) {
       tempo: mentality.tempo * (w?.tempo ?? 1) * (1 + TUNE.counter.tempo * breaking),
       forwardRuns: mentality.forwardRuns * (w?.forwardRuns ?? 1),
       throughBallRisk: mentality.throughBallRisk,
-      width: w?.width ?? 1,
+      width: (w?.width ?? 1) * (attacking ? 1 + (PLAY.width[ip.width ?? 'BALANCED'] - 1) * adherence : t.short ? PLAY.tenMen.narrow : 1),
       swapWings: !!w?.swapWings,
       buildFromBack: !!w?.buildFromBack,
       boxAttackFocus: w?.boxAttackFocus ?? null,
@@ -396,6 +400,8 @@ function createMatch(setup, { view: wanted = false } = {}) {
   const homeEdge = clamp(setup.homeEdge ?? 0, 0, 1); // a full ground behind the home side, from 0 to 1
   const everyone = SIDES.flatMap((s) => teams[s].pitch);
   const level = everyone.reduce((sum, p) => sum + p.ovr, 0) / everyone.length;
+  // How far a man is past the point where his legs begin to go: 0 above it, 1 when nothing is left
+  const worn = (p, below) => clamp((below / 100 - (1 - p.fatigue)) / (below / 100), 0, 1);
   const skill = (p, ...names) => {
     const phase = possessionSide() === p.side ? 'ip' : 'oop';
     const penalty = p.familiarityPenaltyPct[phase] ?? 0;
@@ -405,7 +411,7 @@ function createMatch(setup, { view: wanted = false } = {}) {
     // Differences count for a little less than their face value, so a weaker side always has a chance
     const value = names.reduce((a, n) => a + (p.attrs[n] ?? p.ovr), 0) / names.length;
     return (level + (value - level) * TUNE.abilityWeight) * p.form * (1 + p.focus * FOCUS.skill)
-      * (1 - 0.15 * p.fatigue - 0.25 * Math.max(0, p.fatigue - 0.6)) * (1 - penalty / 100)
+      * (1 - 0.15 * p.fatigue - PLAY.tired.skill * worn(p, PLAY.tired.poorBelow)) * (1 - penalty / 100)
       * (p.knock ? PLAY.knock.skill : 1) * (S.tick < p.freshUntil ? PLAY.fresh.skill : 1)
       * (p.side === 'home' && homeEdge ? 1 + PLAY.home.skill * homeEdge * (minute() >= 80 ? PLAY.home.late : 1) : 1)
     * (0.9 + roleFit / 1000) * teams[p.side].preparationModifier * footPressure;
@@ -510,12 +516,12 @@ function createMatch(setup, { view: wanted = false } = {}) {
     const wall = kind === 'FREE_KICK' && closeKick(side, spot) ? wallSize(Math.hypot(goalX(side) - spot.x, spot.y - 34)) : 0;
     const to = places({ kind, ball: seenBy(side, spot), taker: d.taker, mine: teams[side].pitch, theirs: teams[foes].pitch, at: (p) => seenBy(side, p), wall, plan });
     d.to = new Map([...to].map(([p, o]) => [p.id, toPitch(side, o.u, o.v)]));
-    d.of = SIDES.flatMap((s) => teams[s].pitch.map((p) => p.id)).join();
+    d.of = SIDES.map((s) => [...teams[s].pitch]);
   }
   // A first look at what happened, then a walk or a run to the new place, and there they stand and wait
   function takePlaces() {
     const d = S.dead, left = d.at - S.tick + S.pause;
-    if (!d.to || d.of !== SIDES.flatMap((s) => teams[s].pitch.map((p) => p.id)).join()) setUp(d);
+    if (!d.to || d.of.some((list, i) => list.length !== teams[SIDES[i]].pitch.length || list.some((p, k) => p !== teams[SIDES[i]].pitch[k]))) setUp(d);
     const { side, spot } = d, step = P.DT;
     // Nobody starts without him: they wait until the taker is there
     if (left <= 14 && playing() && up(d.taker) && dist(d.taker, spot) > 3.6 && S.tick - d.from < 260) d.at = Math.max(d.at, S.tick + 14);
@@ -553,12 +559,18 @@ function createMatch(setup, { view: wanted = false } = {}) {
     if (tooLong) { S.dead.tooLong = true; emit('COUNTDOWN', side, S.dead.taker, { kind }); }
     if (playing() || S.phase === 'VAR_CHECK') stopClock(kind === 'FREE_KICK' && closeKick(side, spot) ? 'WALL' : kind);
   }
-  const kickOff = (side) => {
+  // Everyone in his own half
+  const lineUp = (side) => {
     for (const s of SIDES) for (const p of teams[s].pitch) {
-      const base = s === side ? p.baseIp : p.baseOop;
-      Object.assign(p, toPitch(s, Math.min(base.x, 50), base.y));
+      const base = s === side ? p.baseIp : p.baseOop, at = { x: Math.min(base.x, 51), y: base.y }, far = Math.hypot(at.x - 52.5, at.y - 34);
+      // The other side waits outside the circle
+      if (s !== side && far < 10) { const turn = Math.atan2(at.y - 34, Math.min(-1, at.x - 52.5)); at.x = 52.5 + Math.cos(turn) * 10.2; at.y = 34 + Math.sin(turn) * 10.2; }
+      Object.assign(p, toPitch(s, at.x, at.y));
     }
-    setPiece('KICK_OFF', side, { x: 52.5, y: 34 }, 20);
+  };
+  const kickOff = (side) => {
+    lineUp(side);
+    setPiece('KICK_OFF', side, { x: 52.5, y: 34 }, 30);
   };
 
   // --- VAR ----------------------------------------------------------------
@@ -642,10 +654,7 @@ function createMatch(setup, { view: wanted = false } = {}) {
     S.shot = { side, shooter: player, keeper, kind, style, wall: null, log: null, alone, passed: new Set(), header: !!how.header };
     if (kind === 'OPEN' && S.lastPass?.toId === player.id) tally(teams[side].pitch.find((p) => p.id === S.lastPass.fromId), 'keyPasses');
     if (S.phase !== 'PENALTIES') {
-      // Chance quality from distance and angle, fitted to how often this engine scores
-      const X = config.match.chanceQuality;
-      const angle = Math.abs(from.y - P.GOAL.centreY) / Math.max(range, 1);
-      const quality = kind === 'PENALTY' ? X.penalty : clamp(X.close * Math.exp(-range / X.falloff) * (1 - X.angle * angle) * (kind === 'FREE_KICK' ? X.freeKick : 1), 0.01, 0.9);
+      const quality = xgOf(side, from, range, kind, alone);
       const local = side === 'home' ? from : { x: 105 - from.x, y: 68 - from.y };
       S.shot.log = { tick: S.tick, minute: minute(), side, playerId: player.id, x: round(local.x), y: round(local.y), quality: Math.round(quality * 100) / 100, result: 'MISS', kind, keeperId: keeper?.id ?? null, hitY: null, hitZ: null };
       shotLog.push(S.shot.log);
@@ -656,6 +665,18 @@ function createMatch(setup, { view: wanted = false } = {}) {
       S.shot.wall = { x: from.x + (gx - from.x) * d, y: from.y + (34 - from.y) * d, half: wallSize(range) * 0.28, done: false };
     }
     emit('SHOT', side, player, { kind, style });
+  }
+
+  // Expected goals: how much of the goal he sees, how far away it is, and who stands in between
+  function xgOf(side, from, range, kind, alone) {
+    const X = config.match.xg;
+    if (kind === 'PENALTY') return X.penalty;
+    const gx = goalX(side), wide = Math.abs(Math.atan2(P.GOAL.centreY + P.GOAL.halfWidth - from.y, Math.abs(gx - from.x)) - Math.atan2(P.GOAL.centreY - P.GOAL.halfWidth - from.y, Math.abs(gx - from.x)));
+    const blockers = inTheWay(teams[other(side)].pitch.filter((p) => p.position !== 'GK'), from, { x: gx, y: 34 }, false).length;
+    let value = Math.min(X.most, wide / X.angle * Math.exp(-range / X.falloff));
+    if (alone && range < 12) value = clamp(value, ...X.alone);
+    value = range > 25 ? clamp(value, ...X.far) : value - blockers * X.blocker;
+    return clamp(value, 0.01, 0.9);
   }
 
   // A defender close to the path gets something on it: it stops, goes behind, or only changes direction
@@ -792,6 +813,9 @@ function createMatch(setup, { view: wanted = false } = {}) {
     sh.log.result = 'GOAL';
     tally(sh.shooter, 'goals');
     for (const p of teams[defending].pitch) tally(p, 'conceded');
+    // The man who gave the ball away near his own goal a few seconds before
+    const gift = losses.findLast((x) => x.side === defending && S.tick - x.tick < 8 * HZ && x.x < 45 && x.reason !== 'OFFSIDE');
+    if (gift && sh.kind === 'OPEN') tally(teams[defending].pitch.find((p) => p.id === gift.playerId), 'errors');
     for (const p of teams[sh.side].pitch) shift(p, FOCUS.events.teamGoal);
     if (S.lastPass?.toId === sh.shooter.id && sh.kind === 'OPEN') {
       const maker = teams[sh.side].pitch.find((p) => p.id === S.lastPass.fromId);
@@ -849,6 +873,23 @@ function createMatch(setup, { view: wanted = false } = {}) {
     S.stops += CFG.stoppage.card;
     for (const p of t.pitch) shift(p, FOCUS.events.teamRed);
     emit('RED_CARD', player.side, player, { reason });
+    coverGap(player);
+  }
+
+  // Ten men leave no hole. A midfielder drops in for a defender; for anyone else the others close up in the middle.
+  function coverGap(gone) {
+    const t = teams[gone.side], out = gone.slotPositionOop;
+    t.short = true;
+    if (gone.position === 'GK' || !['CB', 'FB'].includes(out)) {
+      const mids = t.pitch.filter((p) => ['DM', 'CM', 'AM', 'W'].includes(p.slotPositionOop)).sort((a, b) => a.baseOop.y - b.baseOop.y || String(a.id).localeCompare(String(b.id)));
+      if (gone.position !== 'GK') mids.forEach((p, i) => { p.baseOop = { x: Math.min(p.baseOop.x, 45), y: 34 + ((i + 1) / (mids.length + 1) - 0.5) * 52 }; });
+      return;
+    }
+    const near = (p) => Math.abs(p.baseOop.y - gone.baseOop.y);
+    const cover = ['DM', 'CM', 'AM', 'W'].map((place) => t.pitch.filter((p) => p.slotPositionOop === place).sort((a, b) => near(a) - near(b) || String(a.id).localeCompare(String(b.id)))[0]).find(Boolean);
+    if (!cover) return;
+    takePlace(cover, { ...placeOf(gone), individualInstructions: [] });
+    emit('COVER', gone.side, cover, { out: gone.id, place: out });
   }
 
   function book(player, reason) {
@@ -978,6 +1019,7 @@ function createMatch(setup, { view: wanted = false } = {}) {
     if (on) { apply({ side, command: { type: 'SUB', out: p.id, in: on.id } }); return; }
     t.pitch = t.pitch.filter((x) => x !== p);
     emit('OFF_HURT', side, p);
+    coverGap(p);
   }
 
   const PENALTY_WAIT = 4 * HZ; // time to place the ball, and for the managers to see the taker's record
@@ -1117,6 +1159,9 @@ function createMatch(setup, { view: wanted = false } = {}) {
   // Clear in front of goal he shoots, unless a friend has an even better place and he is good enough to see him
   function takeChance(p) {
     const see = sight(p);
+    // The goalkeeper is on his way out: now or never
+    const keeper = keeperOf(other(p.side)), rushed = keeper && keeper.rush >= S.tick - 1 && dist(keeper, p) < 7;
+    if (rushed && see.range < 30 && !see.inWay && rng.chance(SENSE.beforeKeeper)) { shoot(p, 'OPEN'); return true; }
     if (!see.clear || see.range > SENSE.farRange) return false;
     if (see.range > SENSE.clearRange) return S.tick >= S.decideAt && rng.chance(SENSE.farShot) ? (shoot(p, 'OPEN'), true) : false;
     if (S.decideAt > S.tick + 3) S.decideAt = S.tick + 3; // no time to think
@@ -1250,7 +1295,7 @@ function createMatch(setup, { view: wanted = false } = {}) {
     if (good && behind) {
       const keeper = keeperOf(other(side)), meet = { x: side === 'home' ? Math.min(98, to.x + ticks / HZ * 8) : Math.max(7, to.x - ticks / HZ * 8), y: to.y };
       const time = dist(keeper, meet) / (5.2 + (keeper.attrs.pace ?? keeper.ovr) / 40 + (keeper.roleOop === 'GK_SWEEPER' ? 0.8 : 0));
-      if (time < ticks / HZ * PLAY.sweep.margin && rng.chance(PLAY.sweep.chance)) { good = false; end = keeper; Object.assign(keeper, meet); S.moment = { type: 'SWEEP', tick: S.tick, playerId: keeper.id }; }
+      if (upfieldOf(side, meet.x) > 105 - PLAY.sweep.from && !covered(side, to, to) && time < ticks / HZ * PLAY.sweep.margin && rng.chance(PLAY.sweep.chance)) { good = false; end = keeper; Object.assign(keeper, meet); S.moment = { type: 'SWEEP', tick: S.tick, playerId: keeper.id }; }
     }
     S.pass = {
       side, fromPlayerId: from.id, targetPlayerId: to.id,
@@ -1259,6 +1304,14 @@ function createMatch(setup, { view: wanted = false } = {}) {
       stand: line && { side, metres: Math.round(Math.abs(past(to)) * 100) / 100, off: past(to) > 0.01, playerId: to.id, defenderId: line.defender?.id ?? null, line: cm(side === 'home' ? line.x : 105 - line.x), spot: { x: to.x, y: to.y } },
     };
   }
+
+  // Is there still a defender between this attacker and the goal?
+  const covered = (side, at, self) => teams[other(side)].pitch.some((f) => f !== self && f.position !== 'GK' && up(f) && upfieldOf(side, f.x) > upfieldOf(side, at.x) && Math.abs(f.y - at.y) < PLAY.sweep.corridor);
+  // The attacker who is through on his own, near enough for the goalkeeper to come out to him
+  const through1v1 = (side) => {
+    const man = S.owner?.side === side ? S.owner : S.pass?.side === side && S.pass.behind && S.pass.to?.side === side && S.pass.to.id ? S.pass.to : null;
+    return man && !S.dead && man.position !== 'GK' && upfieldOf(side, S.ball.x) > 105 - PLAY.sweep.from && upfieldOf(side, man.x) > 105 - PLAY.sweep.from && upfieldOf(side, man.x) < 103 && !covered(side, man, man) ? man : null;
+  };
 
   function wentOut(ps) {
     recordPass(ps.fromPlayerId, ps.targetPlayerId, false);
@@ -1328,7 +1381,7 @@ function createMatch(setup, { view: wanted = false } = {}) {
       const defensive = mods(marker.side);
       const bite = marker.individualInstructions.includes('TACKLE_HARDER') ? { tackle: 1.08, foul: 1.4 }
         : marker.individualInstructions.includes('EASE_OFF_TACKLES') ? { tackle: 0.94, foul: 0.55 } : { tackle: 1, foul: 1 };
-      const risk = careful * defensive.tackling * (marker.yellow ? 0.4 : 1) * TUNE.foulRate * defensive.foul * orderOf(marker).foul * bite.foul * (S.tick < teams[marker.side].calmUntil ? FOCUS.calmFoul : 1)
+      const risk = careful * (teams[marker.side].marks.get(p.id)?.has('TACKLE_HARDER') ? PLAY.marks.foul : 1) * defensive.tackling * (marker.yellow ? 0.4 : 1) * TUNE.foulRate * defensive.foul * orderOf(marker).foul * bite.foul * (S.tick < teams[marker.side].calmUntil ? FOCUS.calmFoul : 1)
         * (0.5 + (marker.attrs.aggression ?? 50) / 200 + marker.dirtiness / 200);
       if (rng.chance(risk)) return foul(marker, p);
       // Nobody touched him, but he goes down in the box and looks at the referee
@@ -1359,9 +1412,21 @@ function createMatch(setup, { view: wanted = false } = {}) {
       S.moment = { type: 'SKILL', tick: S.tick, playerId: p.id, otherId: marker.id, slide, down };
     }
 
-    if (p.position !== 'GK' && upfieldOf(side, p.x) > 78 && takeChance(p)) return undefined;
+    if (p.position !== 'GK' && upfieldOf(side, p.x) > 74 && takeChance(p)) return undefined;
     // Somebody is coming, close to his own goal: he gets rid of it now
     if (p.position !== 'GK' && upfieldOf(side, p.x) < SENSE.ownThird && marker && dist(marker, p) < SENSE.danger - 2 && S.decideAt - S.tick < 9) { S.decideAt = S.tick + 10; return passBall(p); }
+    // The goalkeeper throws himself at his feet: he takes it, or the attacker is past him
+    const keeper = keeperOf(other(side));
+    if (keeper && keeper.rush >= S.tick - 1 && S.tick >= keeper.tackleReady && dist(keeper, p) < PLAY.sweep.reach) {
+      keeper.tackleReady = S.tick + 80;
+      if (rng.chance(clamp(PLAY.sweep.smother + (skill(keeper, 'reflexes', 'positioning') - skill(p, 'dribbling', 'technique')) / 120, 0.15, 0.85))) {
+        recordLoss(p.id, side, p.x, p.y, 'KEEPER');
+        S.lastPass = null;
+        S.moment = { type: 'SWEEP', tick: S.tick, playerId: keeper.id };
+        return winBall(keeper);
+      }
+      keeper.downUntil = S.tick + 26;
+    }
     if (S.tick < S.decideAt) return undefined;
     S.decideAt = S.tick + Math.max(4, Math.round((m.timeWasting ? 14 + 8 * m.adherence : 14)
       / (m.tempo * (traits.has('DICTATES_TEMPO') ? 0.96 : 1))))
@@ -1428,6 +1493,27 @@ function createMatch(setup, { view: wanted = false } = {}) {
     }
   }
 
+  // Tight marking: between his man and the goal, an arm's length away. In his own box every defender does it,
+  // and anywhere else only on the men the manager has pointed out.
+  function stickTo(side, aims, chasers, ballX) {
+    const foes = teams[other(side)].pitch.filter((o) => o.position !== 'GK' && o !== S.owner).map((o) => ({ o, at: seenBy(side, o) }));
+    const named = foes.filter((f) => teams[side].marks.get(f.o.id)?.has('TIGHT_MARKING')), inBox = ballX < 40 ? foes.filter((f) => f.at.u < PLAY.box.from && Math.abs(f.at.v - 34) < 20) : [];
+    const free = new Set(aims.filter((a) => a.p.position !== 'GK' && !chasers.includes(a.p) && up(a.p)));
+    for (const f of [...named, ...inBox.filter((x) => !named.includes(x)).sort((a, b) => a.at.u - b.at.u)]) {
+      const tight = named.includes(f), reach = tight ? 30 : PLAY.box.reach;
+      let best = null;
+      for (const a of free) {
+        if (tight && !['CB', 'FB', 'DM', 'CM'].includes(a.p.slotPositionOop)) continue;
+        const d = dist(a.p, f.o);
+        if (d < reach && (!best || d < best.d)) best = { a, d };
+      }
+      if (!best) continue;
+      free.delete(best.a);
+      const off = tight ? PLAY.marks.tight : PLAY.box.goalSide, long = Math.hypot(f.at.u, 34 - f.at.v) || 1;
+      best.a.tx = f.at.u - f.at.u / long * off; best.a.ty = f.at.v + (34 - f.at.v) / long * off;
+    }
+  }
+
   function movePlayers() {
     if (S.pass?.then) return meetCorner();
     for (const side of SIDES) {
@@ -1442,23 +1528,29 @@ function createMatch(setup, { view: wanted = false } = {}) {
       const hunting = tired < 0.6 && (m.press > PLAY.press.second || oop.lineEngagement === 'ALL_OVER') && S.tick - S.lostAt[side] < PLAY.press.winBackSeconds * HZ ? 2 : 1;
       // A side that does not press high lets them have it at the back, and waits in its shape until they come
       const waits = !attacking && ballX > SPACING.wait && m.press <= PLAY.press.second && !['HIGH_PRESS', 'ALL_OVER', 'HIGH'].includes(oop.lineEngagement) && S.tick - S.lostAt[side] > PLAY.press.winBackSeconds * HZ && S.owner && S.score[side] >= S.score[other(side)];
-      const chasers = attacking || executionFailed || waits ? [] : closest(ready, hunting);
+      let chasers = attacking || executionFailed || waits ? [] : closest(ready, hunting);
+      // A man the manager wants closed down is never left alone when he has the ball
+      if (!attacking && S.owner && hasOppositionInstruction(side, S.owner, 'ALWAYS_PRESS')) chasers = [...new Set([...chasers, ...closest(ready, 1).filter((p) => dist(p, S.owner) < PLAY.marks.press)])];
       const chaser = chasers[0] ?? null;
       const backs = outfield.filter((p) => ['CB', 'FB'].includes(p.slotPositionOop)), backLine = backs.reduce((sum, p) => sum + p.baseOop.x, 0) / (backs.length || 1);
       const unsettled = S.tick < (team.unsettledUntil ?? 0);
       const captain = captainOf(team), onside = attacking ? offsideLine(side).x : 0, trapped = teams[other(side)].instructions.outOfPossession.offsideTrap;
       const captainBoost = captain ? 0.98 + (captain.attrs.leadership ?? captain.ovr) * 0.0004 : 1;
+      const hasTargetedMarking = team.oppositionInstructions.some((item) => item.instructionId === 'TIGHT_MARKING' || item.instructionId === 'SHOW_WEAKER_FOOT');
       const aims = [];
       for (const p of teams[side].pitch) {
         const resist = giantKiller(side) ? 1.2 : 1;
         p.fatigue = clamp(p.fatigue + m.fatigue * weather.fatigue * orderOf(p).fatigue * workOf(p, phase).tire * (p.individualInstructions.includes('CLOSE_DOWN_MORE') || p.individualInstructions.includes('GET_FORWARD') ? 1.1
-          : p.individualInstructions.includes('HOLD_POSITION') ? 0.85 : 1) * (1.3 - (p.attrs.stamina ?? p.ovr) / 100) / (lengths.FIRST_HALF * 2) / resist, 0, 1);
+          : p.individualInstructions.includes('HOLD_POSITION') ? 0.85 : 1) * (1.3 - (p.attrs.stamina ?? p.ovr) / 100) * PLAY.tired.drain * (1 - PLAY.tired.share + PLAY.tired.share * (p.effort ?? 1)) / (lengths.FIRST_HALF * 2) / resist, 0, 1);
         if (p === S.owner) continue;
         let tx, ty;
         const base = phase === 'ip' ? p.baseIp : p.baseOop;
         if (p.position === 'GK') {
-          tx = base.x + (ballX - 45) * (p.roleOop === 'GK_SWEEPER' ? 0.12 : 0.05); // further out when the ball is far away
-          ty = base.y + (ballY - base.y) * 0.15;
+          // On his line when the ball is near, a few steps off it when it is far away, and never further than the small box
+          tx = clamp(0.8 + ballX * 0.05, 0.8, p.roleOop === 'GK_SWEEPER' ? PLAY.sweep.six : PLAY.sweep.line);
+          ty = 34 + clamp((ballY - 34) * 0.12, -3, 3);
+          const lone = attacking || S.tick < p.tackleReady ? null : through1v1(other(side));
+          if (lone) { const at = seenBy(side, lone); tx = at.u; ty = at.v; p.rush = S.tick; } // nobody else can stop him: out, and make the goal small
         }
         else {
           const overlap = attacking && m.finalThird.includes('LOOK_FOR_OVERLAP') && p.slotPositionIp === 'FB' ? 7 : 0;
@@ -1495,9 +1587,6 @@ function createMatch(setup, { view: wanted = false } = {}) {
             const wideY = 34 + Math.sign(base.y - 34 || (p.id.length % 2 ? -1 : 1)) * 18;
             ty += (wideY - ty) * 0.65 * adherence;
           }
-          const hasTargetedMarking = team.oppositionInstructions.some((item) => (
-            item.instructionId === 'TIGHT_MARKING' || item.instructionId === 'SHOW_WEAKER_FOOT'
-          ));
           if (!attacking && (roleId === 'MAN_MARKER' || p.individualInstructions.includes('TIGHT_MARKING')
             || hasTargetedMarking)) {
             const opponents = teams[other(side)].pitch.filter((candidate) => candidate.position !== 'GK');
@@ -1517,6 +1606,11 @@ function createMatch(setup, { view: wanted = false } = {}) {
         aims.push({ p, tx, ty });
       }
       if (attacking && !S.dead) keepShape(side, aims, ballX, ballY);
+      if (!attacking && !S.dead) stickTo(side, aims, chasers, ballX);
+      // The seconds after the ball changes hands: forwards run into the space, and everyone else runs back
+      const T = PLAY.transition, flip = S.tick - S.lostAt[attacking ? other(side) : side] < T.seconds * HZ;
+      if (flip && attacking) for (const a of aims) if (['ST', 'W'].includes(a.p.slotPositionIp)) a.tx = Math.max(a.tx, Math.min(onside + T.beyond, 97));
+      const hurry = (p, up, tx) => (!flip || p.position === 'GK' ? 1 : up ? (['ST', 'W', 'AM'].includes(p.slotPositionIp) ? T.attack : 1) : upfieldOf(side, p.x) > tx + 2 ? T.defend : 1);
       for (const aim of aims) {
         const { p, ty } = aim;
         let { tx } = aim;
@@ -1528,10 +1622,14 @@ function createMatch(setup, { view: wanted = false } = {}) {
         const d = dist(p, to);
         const workRate = 0.75 + ((p.attrs.stamina ?? p.ovr) + (p.attrs.teamwork ?? p.ovr)) / 800;
         const press = chasers.includes(p) ? m.press * workRate * team.workRateMultiplier * captainBoost : 1;
-        const step = Math.min(d, (3 + (p.attrs.pace ?? p.ovr) / 20) * (1 - 0.2 * p.fatigue - 0.3 * Math.max(0, p.fatigue - 0.6))
+        const step = Math.min(d, (3 + (p.attrs.pace ?? p.ovr) / 20) * (1 - 0.05 * p.fatigue - PLAY.tired.speed * Math.min(1, worn(p, PLAY.tired.slowBelow) * 1.6))
           * (p.knock ? PLAY.knock.speed : 1) * (S.tick < p.freshUntil ? PLAY.fresh.speed : 1) * (up(p) ? 1 : 0) * (unsettled ? 0.88 : 1)
-          * press * (through ? TUNE.behind.sprint : 1) * (executionFailed ? 0.6 : 1) * P.DT);
+          * press * (through ? TUNE.behind.sprint : 1) * hurry(p, attacking, tx) * (p.rush === S.tick ? 1.15 : 1) * (executionFailed ? 0.6 : 1) * P.DT);
         if (d > 0.01) { p.x += (to.x - p.x) / d * step; p.y += (to.y - p.y) / d * step; }
+        // Running flat out costs about three and a half times as much as jogging
+        const pace = step / P.DT;
+        p.effort = chasers.includes(p) || pace > 5.5 ? PLAY.tired.sprint : pace > 2 ? 1 : 0.5;
+        p.aim = to;
       }
     }
   }
@@ -1552,9 +1650,9 @@ function createMatch(setup, { view: wanted = false } = {}) {
   }
 
   // --- live inputs ----------------------------------------------------------
-  // Strategy, mentality and quick changes can be chosen at any time, but the team only takes them on when
+  // Strategy and mentality work at once. A new formation or a quick change waits: the team only takes it on when
   // the ball is out of play: a goal, foul, corner, goal kick, VAR check or break. One of each kind waits.
-  const PLANS = ['STRATEGY', 'MENTALITY', 'TWEAK', 'FORMATION'];
+  const PLANS = ['TWEAK', 'FORMATION'];
   const stopped = () => !!S.dead || !playing();
   function takeOnPlans() {
     if (S.hurt && playing()) treat();
@@ -1683,6 +1781,15 @@ function createMatch(setup, { view: wanted = false } = {}) {
       p.individualInstructions = on ? [...p.individualInstructions.filter((id) => !item.excludes?.includes(id)), item.id] : p.individualInstructions.filter((id) => id !== item.id);
       return emit('JOB', side, p, { value: item.id, on });
     }
+    if (command.type === 'MARK') { // one of theirs to watch: at most three of them
+      const foe = teams[other(side)].pitch.find((p) => p.id === command.player);
+      if (!foe || foe.position === 'GK') return reject('PLAYER_NOT_AVAILABLE');
+      const now = new Set(t.marks.get(foe.id) ?? []), on = !now.has(command.value);
+      if (on && !t.marks.has(foe.id) && [...t.marks.keys()].filter((id) => teams[other(side)].pitch.some((p) => p.id === id)).length >= PLAY.marks.maximum) return reject('TOO_MANY_MARKS');
+      if (on) now.add(command.value); else now.delete(command.value);
+      if (now.size) t.marks.set(foe.id, now); else t.marks.delete(foe.id);
+      return emit('MARK', side, foe, { value: command.value, on });
+    }
     if (command.type === 'TEAM') {
       const { key, value } = command, phase = PHASE_OF[key], now = t.instructions[phase];
       t.instructions = { ...t.instructions, [phase]: { ...now, [key]: key !== 'finalThird' ? value : now.finalThird.includes(value) ? now.finalThird.filter((x) => x !== value) : [...now.finalThird, value] } };
@@ -1742,7 +1849,7 @@ function createMatch(setup, { view: wanted = false } = {}) {
     return emit('SUBSTITUTION', side, on, { out: out.id });
   }
 
-  const PHASE_OF = { passingStyle: 'inPossession', passingFocus: 'inPossession', finalThird: 'inPossession', gkDistribution: 'inPossession',
+  const PHASE_OF = { passingStyle: 'inPossession', passingFocus: 'inPossession', finalThird: 'inPossession', gkDistribution: 'inPossession', width: 'inPossession',
     defensiveLine: 'outOfPossession', lineEngagement: 'outOfPossession', tackling: 'outOfPossession', offsideTrap: 'outOfPossession', timeWasting: 'outOfPossession' };
   const isTeamOrder = (c) => (['offsideTrap', 'timeWasting'].includes(c.key) ? typeof c.value === 'boolean' : Object.hasOwn(PHASE_OF, c.key ?? '') && tacticRules.instructionOptions[c.key].includes(c.value));
   const isFormation = (id) => { try { return !!formation(id); } catch { return false; } };
@@ -1756,6 +1863,7 @@ function createMatch(setup, { view: wanted = false } = {}) {
       (c.type === 'ROLE' && c.player != null && roles.some((x) => x.id === c.value)) ||
       (c.type === 'JOB' && c.player != null && playerInstructions.some((x) => x.id === c.value)) ||
       (c.type === 'TEAM' && isTeamOrder(c)) ||
+      (c.type === 'MARK' && c.player != null && ['TIGHT_MARKING', 'ALWAYS_PRESS', 'TACKLE_HARDER'].includes(c.value)) ||
       (c.type === 'FORMATION' && typeof c.value === 'string' && isFormation(c.value)) ||
       (c.type === 'MOVE' && c.player != null && cellById.has(c.value)) ||
       ((c.type === 'SUB' || c.type === 'SWAP') && c.out != null && c.in != null));
@@ -1771,13 +1879,13 @@ function createMatch(setup, { view: wanted = false } = {}) {
     if (ended === 'PRE_MATCH' && setup.penaltiesOnly) return startShootout();
     if (ended === 'PRE_MATCH') { kickOff(firstKick); return to('FIRST_HALF'); }
     S.minuteMark = mark;
-    if (ended === 'FIRST_HALF') return to('HALF_TIME');
+    if (ended === 'FIRST_HALF') { lineUp(other(firstKick)); return to('HALF_TIME'); }
     if (ended === 'HALF_TIME') {
       for (const s of SIDES) for (const p of teams[s].pitch) p.fatigue *= 0.82 - (p.attrs.stamina ?? p.ovr) * 0.002; // the fittest recover most
       kickOff(other(firstKick));
       return to('SECOND_HALF');
     }
-    if (ended === 'SECOND_HALF' && knockout && level) return to('ET_BREAK');
+    if (ended === 'SECOND_HALF' && knockout && level) { lineUp('home'); return to('ET_BREAK'); }
     if (ended === 'ET_BREAK') { kickOff('home'); return to('ET_FIRST'); }
     if (ended === 'ET_FIRST') { kickOff('away'); return to('ET_SECOND'); }
     if (ended === 'ET_SECOND' && level) return startShootout();
@@ -1824,7 +1932,7 @@ function createMatch(setup, { view: wanted = false } = {}) {
       } else if (playing()) {
         for (const s of SIDES) if (teams[s].tweak && S.tick >= teams[s].tweak.until) teams[s].tweak = null;
         if (S.dead && WALKS.has(S.dead.kind)) takePlaces();
-        else movePlayers();
+        else if (S.dead?.kind !== 'KICK_OFF') movePlayers(); // at a kick-off everyone keeps his place until the whistle
         if (S.dead) { if (S.tick >= S.dead.at) takeSetPiece(); }
         else if (S.shot) flyShot();
         else if (S.pass?.then) {
@@ -1876,6 +1984,7 @@ function createMatch(setup, { view: wanted = false } = {}) {
     view?.step();
     return S.phase !== 'FULL_TIME';
   }
+  if (!setup.penaltiesOnly) lineUp(firstKick); // legal places from the first picture on
   const view = wanted ? createView({ S, teams, events, takerOf, keeperOf, goalX }) : null;
   view?.step();
 
@@ -1897,6 +2006,7 @@ function createMatch(setup, { view: wanted = false } = {}) {
     snapshot: () => ({
       dead: S.dead && S.phase !== 'VAR_CHECK' ? { kind: S.dead.kind, side: S.dead.side, takerId: S.dead.taker?.id ?? null, from: S.dead.from, left: S.dead.at - S.tick + S.pause, x: S.dead.spot.x, y: S.dead.spot.y } : null,
       moment: S.moment ?? null, // the last thing worth a word over the pitch; it changes nothing
+      target: S.pass?.to?.side === S.pass?.side ? S.pass?.to?.id ?? null : null, // who the pass is meant for
       tick: S.tick, phase: S.phase, minute: minute(), score: { ...S.score },
       ball: view ? view.ball() : { x: S.ball.x, y: S.ball.y, z: S.ball.z },
       players: view?.players() ?? SIDES.flatMap((s) => teams[s].pitch.map((p) => ({ id: p.id, side: s, x: p.x, y: p.y }))),
@@ -1914,9 +2024,25 @@ function createMatch(setup, { view: wanted = false } = {}) {
     },
     // Where a side's players are meant to stand, for its own manager only
     shape: (side) => ({
-      formation: teams[side].formation, instructions: teams[side].instructions,
+      formation: teams[side].formation, instructions: teams[side].instructions, marks: Object.fromEntries([...teams[side].marks].map(([id, set]) => [id, [...set]])),
       places: teams[side].pitch.map((p) => ({ id: p.id, x: p.baseIp.x, y: p.baseIp.y, position: p.slotPositionIp, positionOop: p.slotPositionOop, roleIp: placeOf(p).roleIp, roleOop: placeOf(p).roleOop, jobs: [...p.individualInstructions] })),
     }),
+    // Is there something worth watching? An attack near goal, a dangerous dead ball, a card, a check or a break.
+    // Everything else is play in the middle, which a manager may choose to see as numbers only.
+    highlight() {
+      if (!playing()) return true;
+      if (S.shot || S.hurt) return true;
+      const last = events.findLast((e) => BIG.has(e.type));
+      if (last && S.tick - last.tick < 5 * HZ) return true;
+      const side = possessionSide();
+      if (S.dead) return S.dead.kind === 'KICK_OFF' ? S.pause > 0 : ['CORNER', 'PENALTY'].includes(S.dead.kind) || (['FREE_KICK', 'INDIRECT'].includes(S.dead.kind) && dist(S.dead.spot, { x: goalX(side), y: 34 }) < 28);
+      if (!side) return false;
+      const up = upfieldOf(side, S.ball.x);
+      if (up < 72) return false;
+      return dist(S.ball, { x: goalX(side), y: 34 }) < 24 || teams[other(side)].pitch.filter((p) => p.position !== 'GK' && upfieldOf(side, p.x) > up).length <= 1;
+    },
+    // For the test account only: where the engine sends each man
+    debug: () => SIDES.flatMap((s) => teams[s].pitch.map((p) => ({ id: p.id, side: s, x: cm(p.aim?.x ?? p.x), y: cm(p.aim?.y ?? p.y) }))),
     dataHub,
     result: () => ({
       engineVersion: CFG.engineVersion, ticks: S.tick, seconds: S.tick / HZ, phase: S.phase,
