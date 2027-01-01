@@ -525,6 +525,8 @@ function createMatch(setup, { view: wanted = false } = {}) {
     const { side, spot } = d, step = P.DT;
     // Nobody starts without him: they wait until the taker is there
     if (left <= 14 && playing() && up(d.taker) && dist(d.taker, spot) > 3.6 && S.tick - d.from < 260) d.at = Math.max(d.at, S.tick + 14);
+    // Nor does anyone take a penalty while another man is still walking out of the box
+    if (left <= 14 && d.kind === 'PENALTY' && playing() && S.tick - d.from < 340 && SIDES.some((s) => teams[s].pitch.some((p) => p !== d.taker && p.position !== 'GK' && dist(p, spot) < 9.5))) d.at = Math.max(d.at, S.tick + 20);
     // He stands behind the ball, and runs up to it at the very end
     const ready = d.kind === 'THROW_IN' || left <= 9 ? spot : { x: clamp(spot.x - dir(side) * (d.kind === 'CORNER' ? 1.4 : 2.8), -1.5, 106.5), y: d.kind === 'CORNER' ? (spot.y < 34 ? -1.2 : 69.2) : spot.y + (d.kind === 'PENALTY' || d.kind === 'SHOOTOUT' ? 0.8 : 1.2) };
     for (const s of SIDES) for (const p of teams[s].pitch) {
@@ -718,7 +720,7 @@ function createMatch(setup, { view: wanted = false } = {}) {
     const lead = S.score[side] - S.score[sh.side], matters = minute() >= 85 && (lead === 0 || lead === 1);
     if (!rng.chance((matters ? DRAMA.lineHandLate : DRAMA.lineHand) * (0.5 + (man.attrs.aggression ?? 50) / 100))) return false;
     Object.assign(man, { x: line.x - dir(sh.side) * 0.6, y: clamp(line.y, 30.6, 37.4) });
-    if (sh.log) sh.log.result = 'BLOCKED';
+    if (sh.log) Object.assign(sh.log, { result: 'BLOCKED', hitY: null, hitZ: null });
     emit('HANDBALL', side, man, { late: matters, x: cm(man.x), y: cm(man.y) });
     S.stats[side].fouls += 1;
     sendOff(man, 'GOAL_HAND');

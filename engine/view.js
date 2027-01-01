@@ -112,7 +112,7 @@ function createView({ S, teams, events, takerOf, keeperOf, goalX }) {
     // Making room never brings an opponent nearer to the ball than the laws allow
     const d = S.dead;
     if (d && ['FREE_KICK', 'INDIRECT', 'PENALTY', 'KICK_OFF', 'CORNER'].includes(d.kind)) for (const a of aims) {
-      if (a.p.side === d.side || a.fixed) continue;
+      if ((a.p.side === d.side && d.kind !== 'PENALTY') || a.fixed) continue;
       const x = a.x - d.spot.x, y = a.y - d.spot.y, far = Math.hypot(x, y), was = Math.hypot(a.p.x - d.spot.x, a.p.y - d.spot.y);
       if (was >= 9.1 && far < 9.3 && far > 0.1) { a.x = d.spot.x + x / far * 9.3; a.y = d.spot.y + y / far * 9.3; }
     }
