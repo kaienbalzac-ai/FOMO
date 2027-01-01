@@ -1297,7 +1297,7 @@ function createMatch(setup, { view: wanted = false } = {}) {
     if (good && behind) {
       const keeper = keeperOf(other(side)), meet = { x: side === 'home' ? Math.min(98, to.x + ticks / HZ * 8) : Math.max(7, to.x - ticks / HZ * 8), y: to.y };
       const time = dist(keeper, meet) / (5.2 + (keeper.attrs.pace ?? keeper.ovr) / 40 + (keeper.roleOop === 'GK_SWEEPER' ? 0.8 : 0));
-      if (upfieldOf(side, meet.x) > 105 - PLAY.sweep.from && !covered(side, to, to) && time < ticks / HZ * PLAY.sweep.margin && rng.chance(PLAY.sweep.chance)) { good = false; end = keeper; Object.assign(keeper, meet); S.moment = { type: 'SWEEP', tick: S.tick, playerId: keeper.id }; }
+      if (upfieldOf(side, meet.x) > 105 - PLAY.sweep.claim && !covered(side, to, to) && time < ticks / HZ * PLAY.sweep.margin && rng.chance(PLAY.sweep.chance)) { good = false; end = keeper; Object.assign(keeper, meet); S.moment = { type: 'SWEEP', tick: S.tick, playerId: keeper.id }; }
     }
     S.pass = {
       side, fromPlayerId: from.id, targetPlayerId: to.id,
@@ -1612,7 +1612,7 @@ function createMatch(setup, { view: wanted = false } = {}) {
       // The seconds after the ball changes hands: forwards run into the space, and everyone else runs back
       const T = PLAY.transition, flip = S.tick - S.lostAt[attacking ? other(side) : side] < T.seconds * HZ;
       if (flip && attacking) for (const a of aims) if (['ST', 'W'].includes(a.p.slotPositionIp)) a.tx = Math.max(a.tx, Math.min(onside + T.beyond, 97));
-      const hurry = (p, up, tx) => (!flip || p.position === 'GK' ? 1 : up ? (['ST', 'W', 'AM'].includes(p.slotPositionIp) ? T.attack : 1) : upfieldOf(side, p.x) > tx + 2 ? T.defend : 1);
+      const hurry = (p, up, tx) => (p.position === 'GK' ? (p.rush !== S.tick && upfieldOf(side, p.x) > tx + 5 ? 1.4 : 1) : !flip ? 1 : up ? (['ST', 'W', 'AM'].includes(p.slotPositionIp) ? T.attack : 1) : upfieldOf(side, p.x) > tx + 2 ? T.defend : 1);
       for (const aim of aims) {
         const { p, ty } = aim;
         let { tx } = aim;

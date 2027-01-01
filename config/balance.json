@@ -1524,7 +1524,7 @@
       "cross": { "aerial": 0.55, "gap": 170, "cutBack": 1.9, "firstTime": 0.55 },
       "block": { "reach": 1.6, "height": 2, "chance": 0.4, "corner": 0.4, "deflect": 0.12 },
       "spill": { "base": 0.12, "attacker": 0.45 },
-      "sweep": { "margin": 0.85, "chance": 0.5, "oneOnOne": 0.05, "from": 32, "corridor": 5, "line": 4, "six": 5.5, "reach": 1.6, "smother": 0.35 },
+      "sweep": { "claim": 24, "margin": 0.85, "chance": 0.5, "oneOnOne": 0.05, "from": 32, "corridor": 5, "line": 4, "six": 5.5, "reach": 1.6, "smother": 0.35 },
       "tenMen": { "narrow": 0.82 },
       "box": { "from": 18, "goalSide": 1.25, "reach": 9 },
       "transition": { "seconds": 3, "attack": 1.14, "defend": 1.14, "beyond": 5 },
